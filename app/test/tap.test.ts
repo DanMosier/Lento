@@ -68,4 +68,18 @@ describe("playing from a tapped note", () => {
     expect(p.currentBeat()).toBeCloseTo(from + 3.25, 2);
     p.stop();
   });
+
+  it("counts in as many bars as asked, accenting the first click of each bar", async () => {
+    const s = parseScore(scoreXml(60));
+    const ctx = fakeCtx();
+    const p = new Player(ctx);
+    const clicks: [number, number][] = [];
+    p.click = (t: number, level: number) => void clicks.push([t, level]);
+    await p.play({ parts: [s], fromMeasure: 0, toMeasure: s.measures.length - 1, tempoFactor: 1, countIn: true, countInBars: 2, loop: false, click: 0, mute: true });
+    const beats = s.timeSignature[0];
+    expect(clicks).toHaveLength(2 * beats);
+    expect(clicks.filter(([, level]) => level === 2).map(([t]) => t)).toEqual([10.1, 10.1 + beats]);
+    expect(p.firstBeatTime).toBeCloseTo(10.1 + 2 * beats, 3);
+    p.stop();
+  });
 });

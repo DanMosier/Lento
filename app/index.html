@@ -67,7 +67,7 @@
       </div>
       <div class="group checks">
         <label><input id="loop" type="checkbox" /> Loop</label>
-        <label><input id="count-in" type="checkbox" checked /> Count-in</label>
+        <label title="How many bars it counts is set in Settings"><input id="count-in" type="checkbox" checked /> Count-in<span id="count-in-bars"></span></label>
         <label title="Tap a note in the score to play from it. Hold a note to set where a loop starts, then hold another to set where it ends."><input id="tap-play" type="checkbox" checked /> Tap a note to play</label>
         <label id="accomp-label" hidden><input id="accomp" type="checkbox" /> Play other shown parts</label>
       </div>
@@ -484,6 +484,18 @@
         <label class="inline">On time within ± <input id="set-timing-ms" type="number" min="20" max="400" step="5" value="100" inputmode="numeric" /> ms</label>
         <p id="set-tolerance-status" class="status" role="status" aria-live="polite"></p>
         <p class="hint">Further out than "slightly off" is out of tune, and past 70 cents a note counts as a wrong note. Real bowing is rarely closer than about 60 ms to the beat, so very tight timing flags most notes.</p>
+
+        <h2>Count-in</h2>
+        <label>Bars counted before playing
+          <select id="set-count-in">
+            <option value="1">1 bar</option>
+            <option value="2">2 bars</option>
+            <option value="3">3 bars</option>
+            <option value="4">4 bars</option>
+          </select>
+        </label>
+        <p id="set-count-in-status" class="status" role="status" aria-live="polite"></p>
+        <p class="hint">Clicks played before Practice starts, when its Count-in box is ticked. The first click of each bar is louder.</p>
 
         <h2>Instrument sounds</h2>
         <label>Playback sound

@@ -45,6 +45,7 @@ export interface PlayOptions {
   toMeasure: number; // measure index, inclusive
   tempoFactor: number; // 0.5 = half speed
   countIn: boolean;
+  countInBars?: number; // bars of count-in clicks (default 1); the first click of each bar is accented
   loop: boolean;
   click: number; // metronome step in quarter notes (4 whole, 2 half, 1 quarter, 0.5 eighth, 0.25 16th); 0 off
   mute?: boolean; // count-in and clicks only (for recording without the part sounding)
@@ -143,8 +144,9 @@ export class Player {
     const tempo = s.tempos.findLast?.((t) => t[0] <= firstBeat)?.[1] ?? s.tempos[0][1];
     const clickSec = (60 / (tempo * opts.tempoFactor)) * clickBeat;
     if (opts.countIn) {
-      for (let i = 0; i < beatsPerBar; i++) this.click(now + i * clickSec, i === 0 ? 2 : 1);
-      this.firstSound = now + beatsPerBar * clickSec;
+      const clicks = beatsPerBar * Math.max(1, Math.round(opts.countInBars ?? 1));
+      for (let i = 0; i < clicks; i++) this.click(now + i * clickSec, i % beatsPerBar === 0 ? 2 : 1);
+      this.firstSound = now + clicks * clickSec;
     } else {
       this.firstSound = now;
     }
