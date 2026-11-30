@@ -148,7 +148,7 @@ input[type="number"] { width: 5.5em; padding: 6px 8px; min-height: 36px; }
 .parts-actions .spacer { flex: 1; }
 .trainer p { flex-basis: 100%; margin: 4px 0; }
 .trainer label { margin-right: 10px; }
-#tr-go.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#tr-go.on, #mini-trainer { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .tr-log { flex-basis: 100%; margin: 4px 0; padding-left: 1.6em; font-variant-numeric: tabular-nums; }
 .tr-log li { margin: 2px 0; }
 .tr-log .clean { color: var(--in_tune); }
@@ -268,6 +268,11 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 #focus-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 @media (max-width: 420px) {
   .mini-bar button { padding: 6px 9px; }
+}
+/* While the speed trainer runs on a narrow screen, its pass line gets a row of its own under the buttons. */
+@media (max-width: 600px) {
+  .mini-bar.training { flex-wrap: wrap; }
+  .mini-bar.training .mini-info { order: 9; flex-basis: 100%; padding: 0 2px 2px; }
 }
 
 .tuner {

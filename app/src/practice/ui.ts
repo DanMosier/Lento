@@ -282,7 +282,7 @@ const scoreFocus = setUpFocus({
   view: ui.view,
   play: ui.play,
   record: ui.record,
-  info: () => (score ? `${ui.tempo.value}% · m. ${score.measures[+ui.from.value]}–${score.measures[+ui.to.value]}` : ""),
+  info: () => (training() ? trainerInfo : score ? `${ui.tempo.value}% · m. ${score.measures[+ui.from.value]}–${score.measures[+ui.to.value]}` : ""),
 });
 for (const el of [ui.tempo, ui.from, ui.to]) el.addEventListener("change", scoreFocus.refresh);
 
@@ -1043,9 +1043,28 @@ const tr = {
   go: $<HTMLButtonElement>("tr-go"),
   best: $("tr-best"),
   log: $("tr-log"),
+  miniStop: $<HTMLButtonElement>("mini-trainer"),
+  miniPlay: $<HTMLButtonElement>("mini-play"),
+  miniRecord: $<HTMLButtonElement>("mini-record"),
 };
 let trainer: SpeedTrainer | null = null;
 let trainerTimer = 0;
+/** What the slim bar says while the trainer runs (the status line is hidden then). */
+let trainerInfo = "";
+/** True when starting the trainer hid the controls, so stopping it brings them back. */
+let trainerHidControls = false;
+
+function setTrainerInfo(text: string): void {
+  trainerInfo = text;
+  scoreFocus.refresh();
+}
+
+/** While the trainer runs, the slim bar shows Stop trainer instead of Play/Record (they're disabled anyway). */
+function showTrainerBar(on: boolean): void {
+  tr.miniStop.hidden = !on;
+  tr.miniPlay.hidden = tr.miniRecord.hidden = on;
+  tr.miniStop.parentElement!.classList.toggle("training", on);
+}
 
 for (const sel of [tr.start, tr.target]) for (let p = 30; p <= 120; p += 5) sel.append(new Option(`${p}%`, String(p)));
 {
@@ -1079,6 +1098,13 @@ function startTrainer(): void {
   tr.go.textContent = "Stop trainer";
   tr.go.classList.add("on");
   ui.play.disabled = ui.record.disabled = ui.wait.disabled = true;
+  // Get the panel out of the way of the passage: fold it and give the score the screen. "Show controls" or
+  // "Stop trainer" in the slim bar bring everything back.
+  tr.box.open = false;
+  trainerHidControls = !scoreFocus.on;
+  trainerInfo = "Speed trainer";
+  showTrainerBar(true);
+  scoreFocus.set(true);
   void runPass();
 }
 
@@ -1092,6 +1118,7 @@ async function runPass(): Promise<void> {
     recordStartedAt = c.currentTime;
     await startPlayback(!ui.playWhileRecording.checked);
     status(`Pass ${trainer.passes.length + 1} at ${trainer.tempo}%. ${ui.countIn.checked ? "Start after the count-in." : "Play now."}`);
+    setTrainerInfo(`Pass ${trainer.passes.length + 1} at ${trainer.tempo}%`);
   } catch (e) {
     stopTrainer();
     status(`Could not record: ${(e as Error).message}`, "error");
@@ -1103,6 +1130,7 @@ async function trainerPass(t: Float32Array): Promise<void> {
   if (!trainer || !score) return;
   const tempo = trainer.tempo;
   status(`Listening to pass ${trainer.passes.length + 1}…`);
+  setTrainerInfo(`Listening to pass ${trainer.passes.length + 1}…`);
   try {
     const s = settings();
     const pitch = await timed("track-pitch", () => trackPitchAsync(t, s.a4));
@@ -1119,6 +1147,7 @@ async function trainerPass(t: Float32Array): Promise<void> {
     showBest();
     if (verdict === "done") return finishTrainer(`Done: a clean pass at ${tempo}%.`);
     status(`Pass ${trainer.passes.length}: ${why}. Next pass at ${trainer.tempo}% in 3 seconds…`);
+    setTrainerInfo(`${tempo}%: ${p.clean ? "clean" : why}. Next: ${trainer.tempo}%`);
     trainerTimer = window.setTimeout(() => void runPass(), 3000);
   } catch (e) {
     if (!trainer) return;
@@ -1138,16 +1167,23 @@ function stopTrainer(): void {
   tr.go.textContent = "Start trainer";
   tr.go.classList.remove("on");
   ui.play.disabled = ui.record.disabled = ui.wait.disabled = false;
+  showTrainerBar(false);
+  if (trainerHidControls) scoreFocus.set(false);
+  trainerHidControls = false;
+  scoreFocus.refresh();
 }
 
 function finishTrainer(message: string): void {
   const best = trainer?.best;
+  const showResults = trainerHidControls;
   stopTrainer();
+  if (showResults) tr.box.open = true; // the pass list, where the trainer was started
   status(best ? `${message} Fastest clean pass: ${best}%.` : message);
   if (analysis) showFeedback(analysis); // the last pass, in detail
 }
 
 tr.go.addEventListener("click", () => (training() ? finishTrainer("Trainer stopped.") : startTrainer()));
+tr.miniStop.addEventListener("click", () => training() && finishTrainer("Trainer stopped."));
 for (const sel of [tr.start, tr.target, tr.step, tr.need]) sel.addEventListener("change", trainerConfig);
 ui.from.addEventListener("change", showBest);
 ui.to.addEventListener("change", showBest);
