@@ -27,5 +27,7 @@
   "review-page-ms": 1000,
   "review-tempo-ms": 1500,
   "split-open-ms": 1000,
-  "split-longest-block-ms": 200
+  "split-longest-block-ms": 200,
+  "split-suggest-ms": 30000,
+  "split-suggest-longest-block-ms": 200
 }

@@ -31,10 +31,15 @@ queue PDFs (one or a batch) for MusicXML conversion on your PC.
 Scores you've opened work offline. Setup: [docs/library.md](../docs/library.md).
 
 **Split a PDF** (in Convert PDF > Review > To split): a PDF holding several pieces opens as a grid of its pages; tap
-the page where each piece starts (the PDF's own bookmarks are suggested first), name the pieces, and save them to the
-library's `inbox/` in Drive, named the way the PC's splitter names them. It runs on the phone too: pdf.js reads and
-copies the pages in the browser, loaded only when the splitter opens. A PDF from the device can be split and
-downloaded the same way.
+the page where each piece starts (the PDF's own bookmarks are suggested first), or press **Suggest splits** to have the
+pages read for where pieces start: an indented first line, a title block, a final barline before it, large text or a
+tempo word. Suggestions are dashed and say why; nothing is cut until you save. ✂ on a page opens it large, where a tap
+between two lines of music starts a piece partway down the page (it snaps to the gap), ⠿ drags a cut and ✕ removes it;
+✕ in the list of pieces joins a piece onto the one before. Name the pieces and save them to the library's `inbox/` in
+Drive, named the way the PC's splitter names them. A piece that starts or ends partway down a page keeps that page cut
+to its part (the page's visible area is made smaller; the music isn't redrawn). It runs on the phone too: pdf.js reads
+and copies the pages in the browser, loaded only when the splitter opens, and the page reading for suggestions runs in
+a worker. A PDF from the device can be split and downloaded the same way.
 
 **Tuner:** live note and cents from the microphone, with reference tones for the open strings.
 
@@ -86,8 +91,10 @@ screen. Features never import each other.
 - `src/library/` Library: browse and open scores. It hands a score to Practice with `requestOpenScore` from core.
 - `src/convert/` Convert PDF: queue PDFs for the PC's watcher and show its status; `review.ts` is the Review window,
   and `review-play.ts` plays the score being reviewed (loaded only when Play is pressed).
-- `src/split/` the PDF splitter: `plan.ts` (pages and file names, like `lento_convertpdf/pdf_splitter.py`), `pdf.ts`
-  (pdf.js: page pictures, bookmarks, copying pages), `ui.ts` (the window).
+- `src/split/` the PDF splitter: `plan.ts` (cuts, pieces and file names, like `lento_convertpdf/pdf_splitter.py`),
+  `pdf.ts` (pdf.js: page pictures, bookmarks, copying pages), `crop.ts` (cutting a page partway down), `detect.ts`
+  (finding lines of music and where pieces start, run in `detect.worker.ts`), `scan.ts` (reads the pages for it),
+  `ui.ts` (the window and its page view).
 - `src/tuner/` Tuner. `src/settings/` Settings (library connection, tuning, headphone delay, judging windows, sounds).
 - `src/main.ts` the shell. Each feature's code loads the first time its screen opens (or, for Practice, when the
   Library sends it a score), so the app starts with about 2 KB of script however many features there are. To add a

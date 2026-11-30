@@ -1,5 +1,7 @@
 /** Convert PDF: choose PDFs and queue them, the Review window (play, fix, flag for splitting), the To split list. */
+import type { Page } from "@playwright/test";
 import { expectOpensDriveFolder, openScreen, pdfBytes, test, expect } from "./fixtures";
+import { sheetPdf } from "../perf/fixtures.mjs";
 
 test.beforeEach(async ({ page }) => {
   await openScreen(page, "convert");
@@ -128,6 +130,63 @@ test("the PDF splitter splits a PDF from this device into pieces", async ({ page
   await expect(page.locator("#sp-download")).toHaveText("Download 2 PDFs");
   await page.click("#sp-close");
   await expect(page.locator("#sp")).toBeHidden();
+});
+
+async function openSplitterWith(page: Page, name: string, buffer: Buffer) {
+  await page.click("#cv-tab-review");
+  await page.click("#cv-split-open").catch(() => {});
+  if (!(await page.locator("#cv-split").isVisible())) await page.evaluate(() => (document.getElementById("cv-split") as HTMLDialogElement).showModal());
+  await page.setInputFiles("#cv-split-file", { name, mimeType: "application/pdf", buffer });
+}
+
+test("the PDF splitter suggests where pieces start, inside pages too", async ({ page }) => {
+  // pieces start on page 1, partway down page 2, at the top of page 4 and partway down page 5; no bookmarks
+  const book = Buffer.from(sheetPdf(6, [], [[1, 0], [2, 4], [4, 0], [5, 2]]));
+  await openSplitterWith(page, "book.pdf", book);
+  await expect(page.locator("#sp .sp-page")).toHaveCount(6, { timeout: 20_000 });
+  await page.click("#sp-suggest");
+  await expect(page.locator("#sp-status")).toContainText("Suggested 3 splits (2 inside a page)", { timeout: 20_000 });
+  await expect(page.locator("#sp-parts li")).toHaveCount(4);
+  await expect(page.locator("#sp-parts .sp-range")).toHaveText(["p. 1–2 (upper part)", "p. 2 (lower part)–3", "p. 4–5 (upper part)", "p. 5 (lower part)–6"]);
+  await expect(page.locator("#sp-parts li").nth(1)).toContainText("Suggested: first line indented");
+  await expect(page.locator('#sp .sp-page[data-page="2"] .sp-cutmark')).toHaveCount(1);
+});
+
+test("the page view adds, moves and removes a cut inside a page", async ({ page }) => {
+  await openSplitterWith(page, "book.pdf", Buffer.from(sheetPdf(3)));
+  await expect(page.locator("#sp .sp-page")).toHaveCount(3, { timeout: 20_000 });
+  await page.click('#sp .sp-page[data-page="2"] .sp-open');
+  await expect(page.locator("#sp-view")).toBeVisible();
+  await expect(page.locator("#sp-view-page")).toHaveText("Page 2 of 3");
+  const sheet = page.locator("#sp-sheet");
+  await expect(sheet.locator("canvas")).toBeVisible();
+  await expect(sheet.locator(".sp-guide").first()).toBeAttached({ timeout: 15_000 }); // the gaps between lines, to snap to
+  const box = (await sheet.boundingBox())!;
+  await sheet.click({ position: { x: box.width / 2, y: box.height * 0.5 } });
+  await expect(sheet.locator(".sp-line")).toHaveCount(1);
+  await expect(page.locator("#sp-parts li")).toHaveCount(2);
+  await expect(page.locator("#sp-parts .sp-range").nth(1)).toHaveText("p. 2 (lower part)–3");
+  // drag it up a few lines
+  const handle = sheet.locator(".sp-handle");
+  await handle.scrollIntoViewIfNeeded();
+  const h = (await handle.boundingBox())!;
+  const before = await sheet.locator(".sp-line").evaluate((e) => parseFloat((e as HTMLElement).style.top));
+  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2 - box.height * 0.2, { steps: 5 });
+  await page.mouse.up();
+  const after = await sheet.locator(".sp-line").evaluate((e) => parseFloat((e as HTMLElement).style.top));
+  expect(after).toBeLessThan(before - 10);
+  // the top of the page, then remove both
+  await page.click("#sp-top");
+  await expect(page.locator("#sp-parts li")).toHaveCount(3);
+  await sheet.locator(".sp-line:not(.at-top) .sp-del").click();
+  await expect(page.locator("#sp-parts li")).toHaveCount(2);
+  await page.click("#sp-view-done");
+  await expect(page.locator("#sp-grid")).toBeVisible();
+  await page.locator("#sp-parts .sp-join").click(); // ✕ in the list joins piece 2 back onto piece 1
+  await expect(page.locator("#sp-parts li")).toHaveCount(1);
+  await page.click("#sp-close");
 });
 
 test("a conversion the converter flagged shows a Check badge and what it found", async ({ page }) => {

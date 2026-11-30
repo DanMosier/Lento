@@ -71,26 +71,44 @@ export function takeWav(measures, bpm = 120, rate = 22050) {
  * drawn as vectors, for the PDF splitter. Built by hand so the tests need no PDF library or checked-in score.
  * `titled` lists the pages that start a piece; each gets a bookmark, as an anthology's table of contents would.
  */
-export function sheetPdf(pages, titled = []) {
+export function sheetPdf(pages, titled = [], mid = []) {
+  // `titled`: pages a piece starts on (with a bookmark each). `mid`: [page, line] pairs where another piece starts
+  // partway down a page, before that line of music (no bookmark: only the page shows it). A piece's first line is
+  // indented, it has a title above, and the line before it ends with a final barline, as engravers do.
   const objs = []; // object number - 1 -> body
   const add = (body) => objs.push(body) && objs.length;
   const catalog = add(""); // filled in below
   const pagesObj = add("");
   const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
   const kids = [];
+  // where every line of music goes, page by page: [y, starts a piece]
+  const layout = [];
+  for (let p = 1; p <= pages; p++) {
+    const lines = [];
+    let y = titled.includes(p) ? 680 : 760;
+    for (let line = 0; ; line++) {
+      const starts = mid.some(([mp, ml]) => mp === p && ml === line);
+      if (starts) y -= 70; // room for the title
+      if (y < 60) break;
+      lines.push([y, starts || (line === 0 && titled.includes(p))]);
+      y -= 72;
+    }
+    layout.push(lines);
+  }
+  let piece = 0;
   for (let p = 1; p <= pages; p++) {
     let s = "";
-    let top = 760;
-    const start = titled.indexOf(p);
-    if (start >= 0) {
-      s += `BT /F1 22 Tf 180 740 Td (Piece ${start + 1}) Tj ET\n`;
-      top = 680;
-    }
-    for (let staff = 0; staff < 9 && top - staff * 72 > 60; staff++) {
-      const y0 = top - staff * 72;
-      for (let l = 0; l < 5; l++) s += `40 ${y0 - l * 6} m 572 ${y0 - l * 6} l S\n`;
-      for (let n = 0; n < 16; n++) s += `${60 + n * 32} ${y0 - 12 + ((n * 7 + p) % 9) * 3} 5 4 re f\n`;
-    }
+    const lines = layout[p - 1];
+    if (titled.includes(p)) s += `BT /F1 22 Tf 180 740 Td (Piece ${titled.indexOf(p) + 1}) Tj ET\n`;
+    lines.forEach(([y0, starts], i) => {
+      if (starts) piece++;
+      if (starts && !(i === 0 && titled.includes(p))) s += `BT /F1 22 Tf 180 ${y0 + 34} Td (Mid piece ${piece}) Tj ET\n`;
+      const x0 = starts ? 90 : 40;
+      for (let l = 0; l < 5; l++) s += `${x0} ${y0 - l * 6} m 572 ${y0 - l * 6} l S\n`;
+      for (let n = 0; n < 16 - (starts ? 2 : 0); n++) s += `${x0 + 20 + n * 32} ${y0 - 12 + ((n * 7 + p) % 9) * 3} 5 4 re f\n`;
+      const next = lines[i + 1] ?? (p < pages ? layout[p][0] : null);
+      if (next?.[1] || !next) s += `567 ${y0 - 24} m 567 ${y0} l S\n569 ${y0 - 24} 3 24 re f\n`; // final barline
+    });
     s += `BT /F1 9 Tf 300 30 Td (${p}) Tj ET\n`;
     const content = add(`<< /Length ${s.length} >>\nstream\n${s}endstream`);
     kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`));

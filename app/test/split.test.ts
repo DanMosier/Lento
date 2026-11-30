@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { sheetPdf } from "../perf/fixtures.mjs";
-import { bookmarks, extract, type PdfDoc } from "../src/split/pdf";
+import { croppedBox } from "../src/split/crop";
+import { bookmarks, cropToPart, extract, type PdfDoc } from "../src/split/pdf";
 import { fileName, fileNames, fromBookmarks, normalizeStarts, pageRange, partsFor, sanitize, splitFolder, toggleStart } from "../src/split/plan";
 
 const title = (n: number) => `Book - Piece ${n}`;
@@ -115,5 +116,55 @@ describe("splitting a real PDF file", () => {
   it("has no bookmarks to suggest for a PDF without them", async () => {
     const doc = await open(new Uint8Array(sheetPdf(3)));
     expect(await bookmarks(doc)).toEqual([]);
+  });
+});
+
+describe("cutting a page partway down", () => {
+  const open = (bytes: Uint8Array) => pdfjs.getDocument({ data: bytes, isEvalSupported: false }).promise as unknown as Promise<PdfDoc>;
+  const words = async (doc: PdfDoc, n: number) => {
+    const page = await doc.getPage(n);
+    const [, y0, , y1] = page.view;
+    // only text inside the page's visible area
+    return ((await page.getTextContent()).items as { str: string; transform: number[] }[])
+      .filter((i) => i.transform[5] >= y0 && i.transform[5] <= y1)
+      .map((i) => i.str)
+      .join(" ");
+  };
+
+  it("keeps the lower part of the first page and the upper part of the last, sharp (not redrawn)", async () => {
+    // a piece starts before line 4 of page 2 and the next before line 3 of page 4
+    const book = await open(new Uint8Array(sheetPdf(5, [1], [[2, 4], [4, 3]])));
+    const part = { start: 2, end: 4, startY: 0.4, endY: 0.33 };
+    const bytes = await cropToPart(await extract(book, 2, 4), part, open);
+    const doc = await open(bytes);
+    expect(doc.numPages).toBe(3);
+    const first = await doc.getPage(1);
+    expect(first.view.map(Math.round)).toEqual([0, 0, 612, 475]); // the lower 60%
+    expect(await words(doc, 1)).toContain("Mid piece 2");
+    const last = await doc.getPage(3);
+    expect(last.view.map(Math.round)).toEqual([0, 531, 612, 792]); // the top third
+    expect((await doc.getPage(2)).view).toEqual([0, 0, 612, 792]); // pages in between untouched
+    expect(await words(doc, 3)).not.toContain("Mid piece 3");
+  });
+
+  it("cuts both ends of a piece that's all on one page", async () => {
+    const book = await open(new Uint8Array(sheetPdf(2)));
+    const bytes = await cropToPart(await extract(book, 2, 2), { start: 2, end: 2, startY: 0.25, endY: 0.75 }, open);
+    const page = await (await open(bytes)).getPage(1);
+    expect(page.view.map(Math.round)).toEqual([0, 198, 612, 594]);
+  });
+
+  it("measures the cut the way the page is shown, when the page is turned", () => {
+    const view = [0, 0, 600, 800];
+    expect(croppedBox({ num: 1, view, rotate: 0, top: 0.25, bottom: 1 })).toEqual([0, 0, 600, 600]);
+    expect(croppedBox({ num: 1, view, rotate: 180, top: 0.25, bottom: 1 })).toEqual([0, 200, 600, 800]);
+    expect(croppedBox({ num: 1, view, rotate: 90, top: 0.5, bottom: 1 })).toEqual([300, 0, 600, 800]);
+    expect(croppedBox({ num: 1, view, rotate: 270, top: 0.5, bottom: 1 })).toEqual([0, 0, 300, 800]);
+  });
+
+  it("leaves a piece of whole pages alone", async () => {
+    const book = await open(new Uint8Array(sheetPdf(3)));
+    const bytes = await extract(book, 1, 2);
+    expect(await cropToPart(bytes, { start: 1, end: 2, startY: 0, endY: 1 }, open)).toBe(bytes);
   });
 });

@@ -315,6 +315,12 @@ try {
   const download = page.waitForEvent("download");
   await page.click("#sp-download");
   if (!(await download).suggestedFilename().endsWith("(split).zip")) errors.push("the splitter's download isn't the zip of pieces");
+  // Suggest splits reads all 80 pages (drawn small, measured in a worker): the page must stay responsive meanwhile
+  t = await now();
+  await page.click("#sp-suggest");
+  await page.waitForFunction(() => /Suggested|No clear/.test(document.getElementById("sp-status")?.textContent ?? ""), null, { timeout: 120_000 });
+  results["split-suggest-ms"] = (await measure("split-suggest"))[0];
+  results["split-suggest-longest-block-ms"] = await longestTask(t);
   await page.click("#sp-close");
 } finally {
   await browser.close();
