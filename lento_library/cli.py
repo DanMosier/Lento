@@ -35,6 +35,12 @@
       organize-plan.csv (nothing moves; edit ids there, or set action to skip); "status" lists the batches;
       "apply" moves one batch and logs it to organize-log.csv; "undo" puts a batch back.
 
+  lento-library join PIECE_ID [--part VARIANT] [--score VARIANT] [--instrument NAME] [--root FOLDER]
+      Puts a separately printed instrument part (say pieces/<id>/<id>__cello.musicxml) together with the piano from
+      the full score (<id>__score.musicxml or <id>__piano.musicxml), lined up bar by bar, as <id>__cello-piano.musicxml
+      (or cello-score), so Practice can play one and show or hide the other. Where one reading has a bar the other
+      lacks, a bar of rest goes in, and it prints where. --part and --score also take MusicXML file paths, with --out.
+
   lento-library details SHEET.csv [--apply] [--overwrite] [--root FOLDER]
       Fills each piece's year, genre, instrumentation and level in catalog.csv from a spreadsheet saved as CSV
       (Composer and Title columns, or "Composer & Piece Title"). Matches by surname and closest title, fills only
@@ -62,7 +68,7 @@ from lento_library.library import Library
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lento-library", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck"):
+    for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -96,6 +102,12 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--overwrite", action="store_true", help="replace details already in catalog.csv")
         if name == "recheck":
             p.add_argument("--force", action="store_true", help="check again even if this version of the checks already ran")
+        if name == "join":
+            p.add_argument("piece_id", nargs="?", help="the piece folder under pieces/ (leave out when giving file paths)")
+            p.add_argument("--part", help="the part's variant, e.g. cello, or a MusicXML file (default: the one-staff part)")
+            p.add_argument("--score", help="the score's variant, e.g. score or piano, or a MusicXML file")
+            p.add_argument("--instrument", default="", help="the part's instrument (default: its name in the part's MusicXML)")
+            p.add_argument("--out", help="where to write it (default: beside them, as <id>__<part>-<score>.musicxml)")
         if name == "add":
             p.add_argument("file")
             p.add_argument("piece_id")
@@ -138,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
             return code
         if args.cmd == "organize":
             return organize(lib, args.step, args.batch, args.fresh)
+        if args.cmd == "join":
+            return join(lib, args)
         if args.cmd == "details":
             from lento_library import metadata
 
@@ -165,6 +179,61 @@ def main(argv: list[str] | None = None) -> int:
         print("PROBLEM:", p)
     print(f"{len(rep.problems)} problem(s), {len(rep.notes)} note(s)")
     return 1 if rep.problems else 0
+
+
+def _staves(xml: Path) -> list[int]:
+    """How many staves each part of a MusicXML file has."""
+    import xml.etree.ElementTree as ET
+
+    root = ET.parse(xml).getroot()
+    return [max([int(s.text) for s in p.iter("staves") if (s.text or "").strip().isdigit()] or [1]) for p in root.findall("part")]
+
+
+def join(lib: Library, args: argparse.Namespace) -> int:
+    from lento_library import join as joiner
+
+    def pick(given: str | None, folder: Path | None, want_part: bool) -> Path | None:
+        if given and Path(given).suffix.lower() in (".musicxml", ".xml") and Path(given).is_file():
+            return Path(given)
+        if folder is None:
+            return None
+        if given:
+            path = folder / f"{folder.name}__{given}.musicxml"
+            return path if path.is_file() else None
+        found = []
+        for path in sorted(folder.glob(f"{folder.name}__*.musicxml")):
+            variant = path.stem.split("__", 1)[1]
+            try:
+                staves = _staves(path)
+            except Exception:
+                continue
+            if want_part and staves == [1]:
+                found.append(path)
+            elif not want_part and variant in ("score", "piano") and any(n > 1 for n in staves):
+                found.append(path)
+        return found[0] if len(found) == 1 else None
+
+    folder = lib.pieces / args.piece_id if args.piece_id else None
+    if folder is not None and not folder.is_dir():
+        raise ValueError(f"no piece folder {folder}")
+    part, score = pick(args.part, folder, True), pick(args.score, folder, False)
+    if part is None or score is None:
+        missing = "part" if part is None else "score"
+        raise ValueError(f"can't tell which MusicXML is the {missing}: give --{missing} (a variant such as "
+                         f"{'cello' if missing == 'part' else 'score'}, or a file)")
+    if args.out:
+        out = Path(args.out)
+    else:
+        pv = part.stem.split("__", 1)[-1]
+        sv = score.stem.split("__", 1)[-1]
+        stem = part.stem.split("__", 1)[0] if "__" in part.stem else part.stem
+        out = part.with_name(f"{stem}__{pv}-{sv}.musicxml")
+    report = joiner.join(part, score, out, args.instrument)
+    print(f"wrote {out}: {report.summary()}")
+    if folder is not None:
+        path, n = lib.write_index()
+        print(f"wrote {path} ({n} pieces)")
+    return 0
 
 
 def organize(lib: Library, step: str, batch: str | None, fresh: bool = False) -> int:
