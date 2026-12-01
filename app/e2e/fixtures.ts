@@ -136,7 +136,7 @@ export async function expectOpensDriveFolder(page: Page, selector: string, piece
 
 // ---- moving around ----
 
-export const SCREENS = ["practice", "library", "convert", "tuner", "settings"] as const;
+export const SCREENS = ["practice", "library", "convert", "exercises", "tuner", "settings"] as const;
 
 /** Opens a feature from the home screen. */
 export async function openScreen(page: Page, screen: (typeof SCREENS)[number]): Promise<void> {

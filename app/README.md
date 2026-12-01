@@ -44,6 +44,13 @@ to its part (the page's visible area is made smaller; the music isn't redrawn). 
 and copies the pages in the browser, loaded only when the splitter opens, and the page reading for suggestions runs in
 a worker. A PDF from the device can be split and downloaded the same way.
 
+**Exercises:** makes practice material in any key, right on the device. Pick an exercise (two- or three-octave scale,
+two- or three-octave arpeggio, or a Galamian day: about 100 bars of one-string scales, bowings, rhythms, accelerations,
+arpeggios, the other mode, chromatic and double stops, with Feuillard scale fingering) and a key (major, natural minor,
+harmonic minor or melodic minor; scales and arpeggios also come as all twelve keys round the circle of fifths). **Open in
+Practice** plays it, slows it down and checks your playing like any score; **Save MusicXML** downloads it, to keep in
+the Drive library. Nothing is downloaded to make it: `src/exercises/` writes the MusicXML in a few milliseconds.
+
 **Tuner:** live note and cents from the microphone, with reference tones for the open strings.
 
 It installs as an app (PWA), works offline, and keeps everything on the device.
@@ -67,6 +74,7 @@ flowchart TD
     Main -- "loads on first open" --> Library["library/"]
     Main -- "loads on first open" --> Convert["convert/"]
     Convert -- "loads when a splitter opens" --> Split["split/ (and pdf.js)"]
+    Main -- "loads on first open" --> Exercises["exercises/"]
     Main -- "loads on first open" --> Tuner["tuner/"]
     Main -- "loads on first open" --> Settings["settings/"]
     Practice --> Core["core/: score reading, sounds, mic pitch, settings, Drive library"]
@@ -74,7 +82,9 @@ flowchart TD
     Convert --> Core
     Tuner --> Core
     Settings --> Core
+    Exercises --> Core
     Library -. "requestOpenScore (through core/app.ts)" .-> Practice
+    Exercises -. "requestOpenScore" .-> Practice
 ```
 
 Arrows into `core/` are imports. Features never import each other: the Library asks the core to open a score, and
@@ -98,6 +108,10 @@ screen. Features never import each other.
   `pdf.ts` (pdf.js: page pictures, bookmarks, copying pages), `crop.ts` (cutting a page partway down), `detect.ts`
   (finding lines of music and where pieces start, run in `detect.worker.ts`), `scan.ts` (reads the pages for it),
   `ui.ts` (the window and its page view).
+- `src/exercises/` Exercises: `music.ts` (spelling notes in a key, clefs, MusicXML pieces), `circle.ts` (scales and
+  arpeggios, one key or the circle of fifths), `galamian.ts` (the Galamian day), `catalog.ts` (the menu of types and
+  keys), `ui.ts`. Ported from the Python generators (`lento_library/exercises.py` writes the same Galamian days on the PC);
+  unit tests in `test/exercises.test.ts` make every exercise in every key and check every bar adds up.
 - `src/tuner/` Tuner. `src/settings/` Settings (library connection, tuning, headphone delay, judging windows, sounds).
 - `src/main.ts` the shell. Each feature's code loads the first time its screen opens (or, for Practice, when the
   Library sends it a score), so the app starts with about 2 KB of script however many features there are. To add a

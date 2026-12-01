@@ -61,7 +61,7 @@ repository.
 
 | Part | What it does | Runs on | Code |
 | --- | --- | --- | --- |
-| **Lento app** | Home screen with one module per job: Practice, Library, Convert PDF, Tuner, Settings | Any modern browser | [`app/`](app/) ([details](app/README.md)) |
+| **Lento app** | Home screen with one module per job: Practice, Library, Convert PDF, Exercises, Tuner, Settings | Any modern browser | [`app/`](app/) ([details](app/README.md)) |
 | **lento-library** | Files scores into the library folder, builds `library.json`, and runs the **watcher** that converts PDFs you queue from the app | Windows PC | [`lento_library/`](lento_library/) ([details](docs/library.md)) |
 | **Lento_ConvertPDF** | Turns PDFs into MusicXML using **homr** (music-reading software that needs a graphics card). Also has its own desktop window | Windows PC | [`lento_convertpdf/`](lento_convertpdf/) ([details](docs/convertpdf.md)) |
 | **lento-practice** | The original practice analyzer in Python. The app's Practice module is a copy of it that runs in the browser | Any PC | [`lento_practice/`](lento_practice/) ([details](docs/practice.md)) |
