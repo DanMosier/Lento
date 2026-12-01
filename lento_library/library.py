@@ -130,7 +130,10 @@ class Library:
             if fname != expected:
                 rep.problems.append(f"{where}: file '{fname}' should be named '{expected}'")
             if not (self.pieces / pid / fname).is_file():
-                rep.problems.append(f"{where}: file not found at pieces/{pid}/{fname}")
+                if (self.pieces / pid / fname).with_suffix(".musicxml").is_file():  # generated exercises: MusicXML only
+                    rep.notes.append(f"{where}: {pid} has MusicXML but no PDF yet")
+                else:
+                    rep.problems.append(f"{where}: file not found at pieces/{pid}/{fname}")
             if (pid, fname) in catalogued:
                 rep.problems.append(f"{where}: duplicate row for {fname}")
             catalogued.add((pid, fname))

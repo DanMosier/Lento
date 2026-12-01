@@ -89,6 +89,37 @@ installed, the app's Convert PDF screen says so. All the files go in one MuseSco
 MusicXML that already exists, clears the finished requests and rebuilds `library.json`. You can still use
 Lento_ConvertPDF's own window for a batch; run `lento-library build` afterwards so the app sees the results.
 
+## Generated practice days (scales and arpeggios)
+
+Lento can write a full Galamian-style practice day for any major key straight into the library, on your own PC, with
+no notation program needed. Open PowerShell in the library folder and run:
+
+```powershell
+cd "G:\My Drive\Lento Library"            # wherever Drive for Desktop shows the folder
+lento-library exercise --key g              # one key: G major
+lento-library exercise --key d-flat f       # several keys
+lento-library exercise                      # all 12 keys
+lento-library exercise --key c --overwrite  # write one again (for example after Lento updates the exercise)
+```
+
+Keys are written `c g d a e b f-sharp d-flat a-flat e-flat b-flat f`. Each day goes into
+`pieces/exercises_galamian-day-<key>-major/` as `..._score.musicxml`, gets a catalog row (composer "Exercises",
+genre "Exercises, scales and arpeggios", so searching **exercises** in the app's Library finds it), and
+`library.json` is rebuilt, so it shows up on the phone after a Refresh. A day that is already there is left alone
+unless you add `--overwrite`; its catalog row is never duplicated.
+
+What's in a day (about 100 bars): one-octave scales on each string; the three-octave scale détaché, martelé,
+spiccato, dotted, reversed dotted and with a moving accent, then accelerating from 2 to 24 notes per beat (with
+Feuillard's No. 19 fingering); five arpeggios (major, 6, 6/4, dominant 7th, diminished 7th); the parallel melodic
+minor with its arpeggio in three positions; a two-octave chromatic scale; and thirds, sixths and octaves.
+
+**PDFs.** If MuseScore is installed, a PDF is made beside each MusicXML (found in the usual install folder, or give
+`--musescore "C:\path\to\MuseScore4.exe"`). Without MuseScore you get no PDF, but the app still shows and plays the
+day from its MusicXML, and `lento-library check` only notes the missing PDF.
+
+The code is `lento_library/exercises.py`; the tests are `tests/library/test_exercises.py`
+(`python -m pytest tests/library/test_exercises.py`).
+
 ## Piece details: genre, era, year, instrumentation, level
 
 `catalog.csv` has columns for `year`, `genre`, `instrumentation` and `level`, which the app's Library table shows,
