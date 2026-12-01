@@ -50,12 +50,18 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 6_000_000,
         // The SoundFont synthesizer (~300 KB) is only for people who choose "My own SoundFont": it isn't installed
         // with the app, but kept for offline use once it has loaded.
-        globIgnores: ["**/soundfont-*.js", "**/spessasynth_processor*.js"],
+        // Likewise Ask Claude's code (~90 KB: the API library and the take report), only for people who use it.
+        globIgnores: ["**/soundfont-*.js", "**/spessasynth_processor*.js", "**/claude-*.js", "**/ai-ask-*.js", "**/node.browser-*.js"],
         runtimeCaching: [
           {
             urlPattern: /\/assets\/(soundfont-|spessasynth_processor)[^/]*\.js$/,
             handler: "CacheFirst",
             options: { cacheName: "lento-soundfont-code", expiration: { maxEntries: 6 } },
+          },
+          {
+            urlPattern: /\/assets\/(claude-|ai-ask-|node\.browser-)[^/]*\.js$/,
+            handler: "CacheFirst",
+            options: { cacheName: "lento-claude-code", expiration: { maxEntries: 4 } },
           },
         ],
       },

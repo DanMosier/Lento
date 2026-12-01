@@ -17,6 +17,7 @@ import { partInstrument, Player } from "../core/player";
 import { reportedDelay, TapTest } from "./latency";
 import { decodeFile, encodeWav, Recorder, toAnalysisRate } from "./recorder";
 import { coloredScore, describe, LABELS, problemSpots, summarize, type Spot } from "./report";
+import { aiPanel } from "./ai-panel";
 import { celloWhere, stepName, WaitJudge, waitSteps } from "./wait";
 import { clearNote, emptyMarks, marksIn, newer, parseMarks, toggleMark, type MarkKind, type MarkSet } from "./marks";
 import { drawMarks, nearestNote, notePlaces, type NotePlace } from "./marks-view";
@@ -884,6 +885,7 @@ function showFeedback(a: Analysis): void {
     }
     box.append(list);
   }
+  box.append(aiPanel(a));
 
   const issues = a.results.filter((r) => r.status !== "not_played" && r.status !== "double_stop" && (r.status !== "in_tune" || r.timing));
   if (issues.length) {

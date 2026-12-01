@@ -14,6 +14,7 @@ import { fermataLabel, pauseLabel } from "../core/holds";
 import { customPitch, customTiming, saveCustomPitch, saveCustomTiming } from "../core/tolerance";
 import { publishedVersion, reloadToNewest, VERSION, versionLabel } from "../core/version";
 import { clearProblems, problems } from "../core/diag";
+import { showAiSettings } from "./ai";
 
 const ui = {
   folder: $<HTMLInputElement>("set-folder"),
@@ -299,5 +300,6 @@ export function enterSettings(): void {
   showHolds();
   showTolerance();
   showProblems();
+  showAiSettings();
   if (!ui.driveStatus.textContent) say(ui.driveStatus, library() ? "A library folder is set." : "No library folder yet.");
 }

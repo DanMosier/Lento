@@ -627,6 +627,29 @@
           </ul>
         </details>
 
+        <h2>AI feedback</h2>
+        <p class="hint">After a recording is checked, Practice can ask an AI model what to work on. It reads the note-by-note report (it doesn't hear the recording) and answers in a few sentences, with follow-up questions if you like.</p>
+        <label>Ask
+          <select id="set-ai-provider">
+            <option value="off">Nobody (off)</option>
+            <option value="claude">Claude, online (your own API key)</option>
+          </select>
+        </label>
+        <div id="set-ai-claude" class="own-sound" hidden>
+          <p class="hint">Make a key at <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com → API keys</a> (API use is billed there, separately from a Claude subscription). The key is kept on this device only and sent nowhere but to Claude, so enter it once on each device.</p>
+          <label>Claude API key
+            <input id="set-ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" />
+          </label>
+          <label>Model
+            <select id="set-ai-model"></select>
+          </label>
+          <div class="tools">
+            <button id="set-ai-test" type="button" class="primary">Test the key</button>
+            <button id="set-ai-forget" type="button" hidden>Remove the key from this device</button>
+          </div>
+        </div>
+        <p id="set-ai-status" class="status" role="status" aria-live="polite"></p>
+
         <h2>About this app</h2>
         <p>Version <strong id="set-version"></strong></p>
         <div class="tools"><button id="set-check-update" type="button">Check for a new version</button></div>
