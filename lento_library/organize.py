@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import json
 import re
 import shutil
 import unicodedata
@@ -584,6 +585,149 @@ def undo(lib: Library, batch: str) -> list[str]:
     if (lib.root / INDEX_NAME).exists() or back:
         lib.write_index()
     return back
+
+
+# ---- requests from the app ----
+# The app can't change organize-plan.csv (Drive lets it change only files it made), so it leaves
+# requests/organize__<id>.json: edits to plan rows, then one step. The watcher does it and answers in
+# requests/_organize.json, which the app reads.
+ORG_PREFIX = "organize__"
+ORG_RESULT = "_organize.json"
+EDITABLE = ("piece_id", "variant", "action", "composer", "title")
+ACTIONS = {"move", "check", "skip"}
+STEPS = {"save", "plan", "apply", "undo"}
+
+
+def _now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def edit_plan(lib: Library, edits: dict) -> tuple[int, list[str]]:
+    """Writes the app's edits ({source: {field: value}}) into organize-plan.csv. Returns (rows changed, problems):
+    a row that is gone (filed or deleted since) or a value that can't be right is left as it was and reported."""
+    path = lib.root / PLAN
+    rows = read_csv(path)
+    by_source = {r["source"]: r for r in rows}
+    changed, problems = 0, []
+    for source, fields in (edits or {}).items():
+        r = by_source.get(source)
+        if r is None:
+            problems.append(f"{source}: no longer in the plan")
+            continue
+        if not isinstance(fields, dict):
+            continue
+        new = {k: str(v).strip() for k, v in fields.items() if k in EDITABLE and v is not None}
+        if "action" in new:
+            new["action"] = new["action"].lower()
+            if new["action"] not in ACTIONS:
+                problems.append(f"{source}: action '{new['action']}' should be move, check or skip")
+                continue
+        if "piece_id" in new and not ID_RE.match(new["piece_id"]):
+            problems.append(f"{source}: piece_id '{new['piece_id']}' should be composer_title (lowercase, hyphens)")
+            continue
+        if "variant" in new and not VARIANT_RE.match(new["variant"]):
+            problems.append(f"{source}: variant '{new['variant']}' should be lowercase words joined by hyphens")
+            continue
+        if any(r.get(k, "") != v for k, v in new.items()):
+            r.update(new)
+            changed += 1
+    if changed:
+        write_csv(path, PLAN_COLUMNS, rows)
+    return changed, problems
+
+
+def filed_batches(lib: Library) -> list[dict]:
+    """The batches that can be put back with undo: how many files each moved."""
+    counts: dict[str, int] = {}
+    for r in read_csv(lib.root / LOG):
+        if r.get("moved") == "yes" and not r["source"].endswith(".quality.json"):
+            counts[r["batch"]] = counts.get(r["batch"], 0) + 1
+    return [{"batch": b, "files": n} for b, n in sorted(counts.items())]
+
+
+def organize_requests(lib: Library) -> list[Path]:
+    d = lib.root / REQUESTS
+    return sorted(d.glob(f"{ORG_PREFIX}*.json")) if d.is_dir() else []
+
+
+def write_result(lib: Library, last: dict | None) -> None:
+    path = lib.root / REQUESTS / ORG_RESULT
+    data: dict = {"format": "lento-organize", "version": 1}
+    try:
+        data.update(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+    if last is not None:
+        data["last"] = last
+    data["at"] = _now()
+    data["filed"] = filed_batches(lib)
+    path.parent.mkdir(exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def handle_request(lib: Library, req: dict) -> dict:
+    """Does one request from the app: its edits, then its step. Returns what to tell the app."""
+    step = str(req.get("step") or "save")
+    batch = str(req.get("batch") or "")
+    out: dict = {"id": str(req.get("id") or ""), "step": step, "batch": batch, "ok": True, "problems": [], "at": _now()}
+    if step not in STEPS:
+        return {**out, "ok": False, "message": f"unknown step '{step}'"}
+    changed, problems = edit_plan(lib, req.get("edits") or {})
+    out["changed"] = changed
+    out["problems"] = problems
+    msg = f"saved {changed} change{'s' if changed != 1 else ''}" if changed or step == "save" else ""
+    if step == "plan":
+        _, n = plan(lib, fresh=bool(req.get("fresh")))
+        msg = (msg + "; " if msg else "") + (f"made a new plan: {n} files" if req.get("fresh") else f"looked for new files: {n} in the plan")
+    elif step == "apply":
+        if not batch:
+            return {**out, "ok": False, "message": "no batch named"}
+        try:
+            moved, bad = apply(lib, batch)
+        except ValueError as e:
+            return {**out, "ok": False, "message": str(e)}
+        if bad:
+            return {**out, "ok": False, "problems": problems + bad, "message": f"nothing was moved: {len(bad)} row(s) need fixing"}
+        plan(lib)  # filed rows drop out of the plan; new files in the meantime are added
+        out["moved"] = len(moved)
+        msg = (msg + "; " if msg else "") + f"filed {len(moved)} file{'s' if len(moved) != 1 else ''}"
+    elif step == "undo":
+        if not batch:
+            return {**out, "ok": False, "message": "no batch named"}
+        back = undo(lib, batch)
+        plan(lib)  # the files put back are planned again
+        out["moved"] = len(back)
+        msg = f"put back {len(back)} file{'s' if len(back) != 1 else ''}"
+    out["message"] = msg
+    if problems and step == "save":
+        out["ok"] = False
+    return out
+
+
+def handle_requests(lib: Library) -> list[dict]:
+    """Does every organize request from the app, oldest first, deleting each once done. Returns the results."""
+    results = []
+    for path in organize_requests(lib):
+        try:
+            if path.stat().st_size == 0:
+                continue  # Drive still downloading it
+            req = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue  # half-written: next look
+        try:
+            res = handle_request(lib, req if isinstance(req, dict) else {})
+        except Exception as e:  # a request must never stop the watcher
+            res = {"id": str(req.get("id") or "") if isinstance(req, dict) else "", "ok": False, "at": _now(),
+                   "step": str(req.get("step") or "") if isinstance(req, dict) else "", "message": f"failed: {e}", "problems": []}
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        write_result(lib, res)
+        results.append(res)
+    return results
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:

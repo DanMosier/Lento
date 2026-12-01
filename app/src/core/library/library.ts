@@ -179,6 +179,40 @@ export class DriveLibrary {
   }
 
   /**
+   * A text file in the library folder itself, such as organize-plan.csv (written on the PC). Null if there isn't one.
+   * Downloaded only when it changed since this device last read it.
+   */
+  async readRootText(name: string): Promise<{ text: string; modifiedTime?: string } | null> {
+    const f = await this.drive.child(this.rootId, name);
+    if (!f) return null;
+    const key = `root/${name}`;
+    const saved = await this.cache.get(key);
+    let data = saved?.data;
+    if (!data || !saved?.modifiedTime || saved.modifiedTime !== f.modifiedTime) {
+      data = await this.drive.download(f.id);
+      await this.cache.put(key, { data, modifiedTime: f.modifiedTime });
+    }
+    return { text: new TextDecoder().decode(data), modifiedTime: f.modifiedTime };
+  }
+
+  /** A JSON file the PC's watcher writes in requests/ (such as _organize.json), fetched fresh. Null if not there. */
+  async readRequestsJson(name: string): Promise<unknown | null> {
+    const requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+    if (!requests) return null;
+    this.ids.set("requests", requests);
+    const f = await this.drive.child(requests, name);
+    return f ? (JSON.parse(new TextDecoder().decode(await this.drive.download(f.id))) as unknown) : null;
+  }
+
+  /** Leaves a request for the PC's watcher in requests/ (made if needed), e.g. organize__<id>.json. */
+  async sendRequest(name: string, content: object): Promise<void> {
+    let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+    if (!requests) requests = (await this.drive.create(this.rootId, "requests")).id;
+    this.ids.set("requests", requests);
+    await this.drive.create(requests, name, content);
+  }
+
+  /**
    * Saves a corrected score as `<score>.fixed` beside it. The app can't change the PC's files, so the PC's watcher
    * puts it in place of the score (keeping the converter's version as `<score>.orig`).
    */
