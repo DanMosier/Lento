@@ -73,3 +73,17 @@ test("filing a folder asks first, then sends the request with any changes", asyn
   expect(req).toMatchObject({ step: "apply", batch: "New downloads (to file)", edits: { "New downloads (to file)/Major scales 2 octave.pdf": { action: "skip" } } });
   await expect(page.locator("#lib-org-apply")).toBeDisabled(); // one request at a time
 });
+
+test("the list has room on a short screen (phone on its side)", async ({ page }) => {
+  await page.setViewportSize({ width: 915, height: 380 });
+  await page.locator("#lib-org").evaluate((d) => d.scrollBy(0, 250));
+  const seen = await page.evaluate(() => {
+    const top = document.querySelector("#lib-org .lib-sets-top")!.getBoundingClientRect().bottom;
+    const bottom = document.querySelector("#lib-org .org-foot")!.getBoundingClientRect().top;
+    return [...document.querySelectorAll("#lib-org-list .org-item")].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.top >= top - 1 && r.bottom <= bottom + 1;
+    }).length;
+  });
+  expect(seen, "at least one file should show whole between the title and the buttons").toBeGreaterThan(0);
+});

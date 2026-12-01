@@ -593,8 +593,9 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 
 /* Library > To file: filing new downloads */
 #lib-org-open { flex: none; }
-.lib-org { width: min(640px, calc(100vw - 16px)); height: 92dvh; max-height: 92dvh; }
-.lib-org[open] { display: flex; flex-direction: column; overflow: hidden; }
+/* one scroll for the whole window, so the list never gets squeezed to nothing (landscape, large text, a long status) */
+.lib-org { width: min(640px, calc(100vw - 16px)); max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; }
+.lib-org .lib-sets-top { z-index: 2; }
 .org-head { padding: 8px 16px 0; display: flex; flex-direction: column; gap: 8px; }
 .org-pc { margin: 0; font-size: 0.85rem; color: var(--muted); flex: 1 1 12em; min-width: 0; }
 .org-pc[data-on="true"]::before { content: "●"; color: var(--in_tune); margin-right: 6px; }
@@ -604,7 +605,7 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .org-tabs { margin: 0; overflow-x: auto; scrollbar-width: none; }
 .org-tabs button { white-space: nowrap; padding: 0 10px; }
 .org-hint { margin: 6px 16px 4px; font-size: 0.85rem; }
-.org-list { list-style: none; margin: 0; padding: 4px 16px 12px; overflow-y: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; overscroll-behavior: contain; }
+.org-list { list-style: none; margin: 0; padding: 4px 16px 12px; display: flex; flex-direction: column; gap: 6px; }
 .org-item { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); content-visibility: auto; contain-intrinsic-size: auto 64px; }
 .org-item.edited { border-color: var(--accent); }
 .org-item.bad { border-color: var(--out_of_tune); }
@@ -632,7 +633,7 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .org-filed-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .org-filed-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .org-filed-list span { overflow-wrap: anywhere; min-width: 0; }
-.org-foot { border-top: 1px solid var(--line); padding: 8px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); display: grid; gap: 6px; }
+.org-foot { position: sticky; bottom: 0; z-index: 2; border-top: 1px solid var(--line); padding: 8px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); display: grid; gap: 6px; }
 .org-foot .status { margin: 0; font-size: 0.85rem; }
 .org-foot .status:empty { display: none; }
 .org-actions { display: flex; gap: 8px; justify-content: flex-end; }
