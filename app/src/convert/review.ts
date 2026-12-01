@@ -16,6 +16,7 @@ import { timed } from "../core/perf";
 import { beatAt, beatPlaces, type BeatPlace } from "../core/tap";
 import { DEFAULT_TEMPO, scoreText } from "../core/score";
 import { isFlagged, setSplit } from "./split-list";
+import { saveVerdict } from "./verdict";
 import { changeSplit, currentSplit, onSplitChanged } from "./split-store";
 import { barPage, CLEFS, INSTRUMENTS, KEYS, measureCount, measureNumber, pageXml, serialize, setClef, setInstrument, setKey, setTempo, setTime, staves, tempoAt, unknownParts, warnings, type Clef } from "./fixes";
 
@@ -337,7 +338,6 @@ onSplitChanged(() => {
   if (ui.dialog.open) showSplit();
 });
 
-const stem = (name: string) => name.replace(/\.(musicxml|mxl|xml)$/i, "");
 const canFix = (it: ReviewItem) => !/\.mxl$/i.test(it.xml.name); // the PC replaces the score with plain MusicXML
 
 async function load(i: number): Promise<void> {
@@ -465,14 +465,7 @@ async function decide(verdict: "approved" | "rejected"): Promise<void> {
   try {
     const fixes = verdict === "approved" ? changes : [];
     if (fixes.length) await lib.writeFixedScore(it.piece.id, it.xml.name, serialize(doc));
-    const record: Record<string, unknown> = { status: verdict, at: new Date().toISOString() };
-    if (ui.note.value.trim()) record.note = ui.note.value.trim();
-    if (fixes.length) record.fixes = fixes;
-    if (it.xml.quality) record.quality = it.xml.quality;
-    await lib.writeSidecar(it.piece.id, `${stem(it.xml.name)}.review.json`, record);
-    const mine = reviewedHere.all();
-    mine[it.xml.name] = verdict;
-    reviewedHere.save(mine);
+    await saveVerdict(lib, it.piece, it.xml, verdict, { note: ui.note.value.trim(), fixes });
     onDone(it.xml.name, verdict);
     changes = [];
     history = [];

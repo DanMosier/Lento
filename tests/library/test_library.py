@@ -153,6 +153,63 @@ def test_watch_once_converts_queue_and_reports_status(tmp_path: Path) -> None:
     assert not (req / "failed__fail_piece__imslp.json").exists()
 
 
+def test_reconvert_sets_the_old_score_aside_and_converts_again(tmp_path: Path) -> None:
+    """Reconvert in the app's Review tab: a request with "reconvert" for a PDF that already has MusicXML."""
+    import sys as _sys
+
+    make_library(tmp_path)
+    for pid in ("redo_piece", "fail_piece"):
+        d = tmp_path / "pieces" / pid
+        d.mkdir()
+        (d / f"{pid}__imslp.pdf").write_bytes(b"%PDF")
+        (d / f"{pid}__imslp.musicxml").write_text("<old/>")
+        (d / f"{pid}__imslp.review.json").write_text(json.dumps({"status": "rejected"}))
+        (d / f"{pid}__imslp.quality.json").write_text(json.dumps({"level": "UNRELIABLE"}))
+    req = tmp_path / "requests"
+    req.mkdir()
+    for pid in ("redo_piece", "fail_piece"):
+        (req / f"convert__{pid}__imslp.json").write_text(json.dumps({"pdf": f"{pid}__imslp.pdf", "reconvert": True}))
+    lib = Library(tmp_path)
+    pieces = {p["id"]: p for p in lib.index()["pieces"]}
+    assert pieces["redo_piece"]["files"][0]["requested"] is True  # shown as waiting in the app
+    assert pieces["redo_piece"]["files"][0]["review"] == "rejected"
+    # like the real converter, skips a PDF that already has MusicXML; fails in a folder named fail_piece
+    fake = tmp_path / "fake_convert.py"
+    fake.write_text(
+        "import sys, pathlib\n"
+        "d = pathlib.Path(sys.argv[1])\n"
+        "for p in d.glob('*.pdf'):\n"
+        "    if d.name != 'fail_piece' and not p.with_suffix('.musicxml').exists(): p.with_suffix('.musicxml').write_text('<new/>')\n"
+    )
+    assert main(["watch", "--root", str(tmp_path), "--once", "--converter", f'"{_sys.executable}" "{fake}"']) == 0
+    redo = tmp_path / "pieces" / "redo_piece"
+    assert (redo / "redo_piece__imslp.musicxml").read_text() == "<new/>"
+    assert (redo / "redo_piece__imslp.musicxml.prev").read_text() == "<old/>"
+    assert not (redo / "redo_piece__imslp.review.json").exists()  # to be reviewed afresh
+    assert (redo / "redo_piece__imslp.review.json.prev").is_file()
+    assert not (req / "convert__redo_piece__imslp.json").exists()
+    # a failed reconversion puts the earlier score back, verdict and all
+    fail = tmp_path / "pieces" / "fail_piece"
+    assert (fail / "fail_piece__imslp.musicxml").read_text() == "<old/>"
+    assert (fail / "fail_piece__imslp.review.json").is_file()
+    assert not list(fail.glob("*.prev"))
+    assert (req / "failed__fail_piece__imslp.json").is_file()
+    pieces = {p["id"]: p for p in json.loads((tmp_path / "library.json").read_text(encoding="utf-8"))["pieces"]}
+    assert "review" not in pieces["redo_piece"]["files"][0] and "requested" not in pieces["redo_piece"]["files"][0]
+
+
+def test_a_plain_request_never_replaces_existing_musicxml(tmp_path: Path) -> None:
+    make_library(tmp_path)
+    d = tmp_path / "pieces" / "keep_piece"
+    d.mkdir()
+    (d / "keep_piece__imslp.pdf").write_bytes(b"%PDF")
+    (d / "keep_piece__imslp.musicxml").write_text("<old/>")
+    (tmp_path / "requests").mkdir()
+    (tmp_path / "requests" / "convert__keep_piece__imslp.json").write_text("{}")
+    lib = Library(tmp_path)
+    assert not lib.reconvert_requested("keep_piece__imslp")
+
+
 def test_request_names_cannot_point_outside_pieces(tmp_path: Path) -> None:
     make_library(tmp_path)
     lib = Library(tmp_path)

@@ -226,6 +226,8 @@ class Library:
                     review = review_status(folder / f"{p.stem}{REVIEW_SUFFIX}")
                     if review:
                         entry["review"] = review
+                    if p.stem in requested:  # asked to convert again (Reconvert in the app's Review tab)
+                        entry["requested"] = True
                 elif p.stem in requested:
                     entry["requested"] = True
                 elif p.stem in failed:
@@ -287,6 +289,36 @@ class Library:
     def clear_request(self, stem: str) -> None:
         (self.root / REQUESTS / f"failed__{stem}.json").unlink(missing_ok=True)
         (self.root / REQUESTS / f"convert__{stem}.json").unlink(missing_ok=True)
+
+    def reconvert_requested(self, stem: str) -> bool:
+        """The request asks to convert a PDF again although it already has MusicXML (Reconvert in the app)."""
+        try:
+            data = json.loads((self.root / REQUESTS / f"convert__{stem}.json").read_text(encoding="utf-8") or "{}")
+        except (OSError, ValueError):
+            return False
+        return isinstance(data, dict) and data.get("reconvert") is True
+
+    def set_aside(self, pdf: Path) -> list[Path]:
+        """Before converting a PDF again: renames its MusicXML and the files that describe it (quality report,
+        review verdict, unapplied fixes) to <name>.prev, so the converter makes a fresh one and the new score is
+        reviewed afresh. Returns the files set aside, for put_back. An older .prev is replaced."""
+        names = [f"{pdf.stem}{ext}" for ext in (".musicxml", ".mxl", ".xml", ".quality.json", REVIEW_SUFFIX)]
+        names += [f"{n}.fixed" for n in names[:3]]
+        moved = []
+        for name in names:
+            src = pdf.parent / name
+            if src.is_file():
+                dest = src.with_name(f"{name}.prev")
+                src.replace(dest)
+                moved.append(dest)
+        return moved
+
+    def put_back(self, moved: list[Path]) -> None:
+        """Undoes set_aside when the new conversion failed or was stopped, so the earlier score isn't lost."""
+        for p in moved:
+            dest = p.with_name(p.name.removesuffix(".prev"))
+            if p.is_file() and not dest.exists():
+                p.replace(dest)
 
     def is_requested(self, stem: str) -> bool:
         """Still queued: the app removes a request by deleting its file."""

@@ -368,7 +368,17 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 /* ---- Convert PDF: reviewing a conversion against its PDF ---- */
 .cv-rv-list li { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; }
 .cv-rv-list li > small { grid-column: 1; }
+.cv-rv-list .cv-row { grid-column: 1; min-height: 44px; }
+.cv-rv-list .cv-row input:disabled { opacity: 0.35; }
 .cv-rv-open { grid-column: 2; grid-row: 1 / span 2; min-height: 40px; }
+.cv-rv-pick button { min-height: 40px; }
+/* the batch buttons stay in reach at the bottom of the screen while the list scrolls */
+.cv-rv-acts { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+.cv-rv-acts[hidden] { display: none; }
+.cv-rv-acts span { flex: 1 0 100%; color: var(--muted); font-size: 0.9rem; }
+.cv-rv-acts button { flex: 1 1 0; min-height: 44px; white-space: nowrap; }
+@media (min-width: 521px) { .cv-rv-acts span { flex: 1 1 auto; } .cv-rv-acts button { flex: 0 0 auto; } }
+.rv-badge.reconverting { color: var(--accent); }
 .rv-badge.split { color: var(--slightly_off); }
 #rv-split { white-space: nowrap; }
 #rv-split[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); font-weight: 600; }

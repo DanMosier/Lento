@@ -88,6 +88,50 @@ test("Approve takes a score off the To review list", async ({ page }) => {
   await expect(page.locator("#cv-rv-list li .cv-rv-open")).toHaveCount(before - 1);
 });
 
+test("Review tab: select all and reject, then select all rejected and reconvert", async ({ page }) => {
+  await page.click("#cv-tab-review");
+  await expect(page.locator("#cv-rv-acts")).toBeHidden();
+  await page.click("#cv-rv-all");
+  await expect(page.locator("#cv-rv-count")).toHaveText("2 selected");
+  await expect(page.locator(".cv-rv-box:checked")).toHaveCount(2);
+  await page.click("#cv-rv-reject");
+  await expect(page.locator("#cv-status")).toHaveText("Rejected 2.");
+  await expect(page.locator("#cv-rv-list")).toContainText("Nothing left to review.");
+  await expect(page.locator("#cv-rv-acts")).toBeHidden();
+
+  await page.click("#cv-rv-rejected");
+  await expect(page.locator("#cv-rv-filter")).toHaveValue("rejected");
+  await expect(page.locator("#cv-rv-count")).toHaveText("2 selected");
+  await expect(page.locator("#cv-rv-redo")).toHaveText("Reconvert 2");
+  await page.click("#cv-rv-redo"); // all rejected: no second tap needed
+  await expect(page.locator("#cv-status")).toContainText("Queued 2 to reconvert");
+  expect(await page.evaluate(() => (window as unknown as { lastRequest: unknown }).lastRequest)).toEqual({ count: 2, reconvert: true });
+  // back under To review, waiting for the PC: marked, and nothing to tick until the new MusicXML arrives
+  await page.selectOption("#cv-rv-filter", "todo");
+  await expect(page.locator("#cv-rv-list .rv-badge.reconverting")).toHaveCount(2);
+  await expect(page.locator(".cv-rv-box:disabled")).toHaveCount(2);
+  await expect(page.locator("#cv-tab-review")).toHaveText("Review");
+  await page.click("#cv-tab-queue");
+  await expect(page.locator("#cv-q-pickup")).toContainText("Saint-Saens Swan");
+});
+
+test("Review tab: batch Approve, and Reconvert of approved scores asks for a second tap", async ({ page }) => {
+  await page.click("#cv-tab-review");
+  await page.locator("#cv-rv-list li", { hasText: "Bach Suite" }).locator(".cv-rv-box").check();
+  await expect(page.locator("#cv-rv-count")).toHaveText("1 selected");
+  await page.click("#cv-rv-approve");
+  await expect(page.locator("#cv-status")).toHaveText("Approved 1.");
+  await expect(page.locator("#cv-rv-list li .cv-rv-open")).toHaveCount(1);
+  await page.selectOption("#cv-rv-filter", "approved");
+  await page.click("#cv-rv-all");
+  await page.click("#cv-rv-redo");
+  await expect(page.locator("#cv-rv-redo")).toHaveText("Sure? Reconvert 1");
+  await expect(page.locator("#cv-status")).toContainText("Tap again");
+  expect(await page.evaluate(() => (window as unknown as { lastRequest?: unknown }).lastRequest)).toBeUndefined();
+  await page.click("#cv-rv-redo");
+  await expect(page.locator("#cv-status")).toContainText("Queued 1 to reconvert");
+});
+
 test("Flag for splitting moves a PDF to the bottom and onto the To split list (PR #46, #51)", async ({ page }) => {
   await page.click("#cv-tab-review");
   await page.click(".cv-rv-open");
