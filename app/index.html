@@ -20,13 +20,14 @@
 
     <main id="view-home" class="home" aria-label="Home">
       <nav class="home-grid" aria-label="Features">
-        <button type="button" class="home-card" data-go="practice"><strong>Practice</strong><span>Play along slowly, loop passages, record and get note-by-note feedback</span></button>
-        <button type="button" class="home-card" data-go="library"><strong>Library</strong><span>Your scores in Google Drive, ready to practise on any device</span></button>
-        <button type="button" class="home-card" data-go="convert"><strong>Convert PDF</strong><span>Queue PDFs to turn into MusicXML on your PC</span></button>
-        <button type="button" class="home-card" data-go="exercises"><strong>Exercises</strong><span>Make scales, arpeggios and Galamian practice days in any key</span></button>
-        <button type="button" class="home-card" data-go="tuner"><strong>Tuner</strong><span>Tune your strings and play reference notes</span></button>
-        <button type="button" class="home-card" data-go="settings"><strong>Settings</strong><span>Library connection, tuning, headphone delay and instrument sounds</span></button>
+        <button type="button" class="home-card" data-go="practice"><strong>Practice</strong><span>Play along slowly, loop passages, record and get note-by-note feedback</span><small class="where where-device">This device</small></button>
+        <button type="button" class="home-card" data-go="library"><strong>Library</strong><span>Your scores in Google Drive, ready to practise on any device</span><small class="where where-drive">Google Drive</small></button>
+        <button type="button" class="home-card" data-go="convert"><strong>Convert PDF</strong><span>Queue PDFs to turn into MusicXML on your PC</span><small class="where where-pc">Needs your PC</small></button>
+        <button type="button" class="home-card" data-go="exercises"><strong>Exercises</strong><span>Make scales, arpeggios and Galamian practice days in any key</span><small class="where where-device">This device</small></button>
+        <button type="button" class="home-card" data-go="tuner"><strong>Tuner</strong><span>Tune your strings and play reference notes</span><small class="where where-device">This device</small></button>
+        <button type="button" class="home-card" data-go="settings"><strong>Settings</strong><span>Library connection, your PC, tuning, headphone delay and instrument sounds</span></button>
       </nav>
+      <p class="home-where hint">“This device” works in the browser on its own. “Needs your PC” waits for Lento's desktop part on a Windows PC: <button type="button" class="link" data-go="settings">see Settings → Your PC</button>.</p>
     </main>
 
     <div id="view-practice" class="view" aria-label="Practice" hidden>
@@ -540,6 +541,18 @@
         </div>
         <p id="set-drive-status" class="status" role="status" aria-live="polite"></p>
         <p class="hint">The app reads your library and only ever creates its own small request files in <code>requests/</code>. Scores you open are saved on this device so they work offline.</p>
+
+        <h2 id="set-pc-head">Your PC</h2>
+        <p class="hint">Some jobs can't run in a browser, so a Windows PC of yours does them: converting PDFs to MusicXML, filing new scores and keeping the library list up to date. It needs Lento's desktop part (the watcher) installed once. Everything else runs on this device.</p>
+        <div id="set-pc" class="set-pc" data-state="none" aria-live="polite">
+          <strong id="set-pc-name">No PC yet</strong>
+          <span id="set-pc-text">Connect your Google Drive library above to see which PC works for it.</span>
+        </div>
+        <div class="tools"><button id="set-pc-check" type="button">Check now</button><a class="button" href="https://github.com/DanMosier/Lento/blob/main/docs/pc-setup.md" target="_blank" rel="noopener">PC setup guide</a></div>
+        <details class="advanced where-list">
+          <summary>What runs where</summary>
+          <ul id="set-where" class="where-rows"></ul>
+        </details>
 
         <h2>Tuning</h2>
         <label class="inline">A = <input id="set-a4" type="number" min="415" max="466" step="0.5" value="440" /> Hz</label>

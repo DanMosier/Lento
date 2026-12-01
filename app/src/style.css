@@ -64,6 +64,18 @@ body {
 }
 .home-card strong { font-size: 1.2rem; color: var(--accent); }
 .home-card span { color: var(--muted); font-size: 0.95rem; }
+/* Where a feature runs: the same tags on the home cards and in Settings → What runs where. */
+.where { display: inline-block; margin-top: auto; padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; border: 1px solid var(--line); color: var(--muted); background: var(--bg); }
+.where-pc { color: var(--accent); border-color: var(--accent); }
+.home-where { max-width: 960px; margin: 14px 0 0; font-size: 0.92rem; }
+.set-pc { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 8px; padding: 8px 12px; margin: 8px 0; background: var(--panel); }
+.set-pc span { color: var(--muted); }
+.set-pc[data-state="on"], .set-pc[data-state="busy"] { border-left-color: #2e8b57; }
+.set-pc[data-state="off"] { border-left-color: var(--accent); }
+.where-rows { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 10px; }
+.where-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.where-rows li strong { margin-right: 2px; }
+.where-rows li p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 0.92rem; }
 .page { padding: 12px max(16px, env(safe-area-inset-left)) 32px; max-width: 760px; }
 .settings h2 { font-size: 1.05rem; margin: 22px 0 8px; }
 .settings h2:first-child { margin-top: 4px; }
@@ -653,3 +665,4 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .org-actions button { min-height: 44px; flex: 1; max-width: 240px; }
 .org-confirm p { margin: 0 0 6px; font-size: 0.9rem; }
 #lib-org-search { flex: none; }
+a.button { text-decoration: none; }
