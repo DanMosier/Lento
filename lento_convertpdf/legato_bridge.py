@@ -146,32 +146,79 @@ def read_legato2(pages: list[Path], work: Path, folder: Path, device: str, whole
     log(f"LENTO_NOTE {len(systems)} systems on {len(sources)} page(s)")
 
     tokenizer = omr.processor.tokenizer
-    config = GenerationConfig(max_new_tokens=SYSTEM_TOKENS, num_beams=omr.beam_size, repetition_penalty=omr.repetition_penalty)
-    predicted: list[str] = []
-    shown = 0
-    for n, path in systems:
-        if n != shown:
-            log(f"LENTO_PAGE {n}/{len(sources)}")
-            shown = n
-        prefix = "".join(predicted)
+    try:
+        from utils.merge_abc import merge_abc, merge_abc_by_voice  # type: ignore[import-not-found]
+    except ImportError:
+        merge_abc = merge_abc_by_voice = None
+
+    def generate(path: str, prefix: str, beams: int) -> str:
         ids = tokenizer(prefix, add_special_tokens=False)["input_ids"]
         if len(ids) > CONTEXT_TOKENS:
             prefix = tokenizer.decode(ids[-CONTEXT_TOKENS:])
+        config = GenerationConfig(max_new_tokens=SYSTEM_TOKENS, num_beams=beams, repetition_penalty=omr.repetition_penalty)
         with Image.open(path) as img:
             inputs = omr.processor(images=[img], prefixes=[prefix], return_tensors="pt", padding=True, truncation=True)
         inputs.pop("token_type_ids", None)
         inputs = {k: v.to(device) for k, v in inputs.items()}
         with torch.no_grad():
             out = omr.model.generate(**inputs, generation_config=config, use_model_defaults=False)
-        new = out[0][len(inputs["input_ids"][0]):]
-        predicted.append(tokenizer.decode(new, skip_special_tokens=True))
-    try:
-        from utils.merge_abc import merge_abc  # type: ignore[import-not-found]
+        return tokenizer.decode(out[0][len(inputs["input_ids"][0]):], skip_special_tokens=True)
 
-        return [merge_abc(predicted)]
-    except Exception as exc:
-        log(f"LENTO_NOTE systems joined as they are: {exc}")
-        return ["".join(predicted)]
+    def fits(kept: list[str], text: str) -> bool:
+        if not text.strip() or text.count('"') % 2:
+            return False  # an annotation that never closes: the model lost its way (often at a rehearsal letter)
+        if merge_abc_by_voice is None:
+            return True
+        try:
+            merge_abc_by_voice(kept + [text])
+            return True
+        except Exception:
+            return False
+
+    kept: list[str] = []
+    shown = 0
+    for k, (n, path) in enumerate(systems, start=1):
+        if n != shown:
+            log(f"LENTO_PAGE {n}/{len(sources)}")
+            shown = n
+        prefix = "".join(kept)
+        text = generate(path, prefix, omr.beam_size)
+        if not fits(kept, text):
+            retry = generate(path, prefix, RETRY_BEAMS)
+            if fits(kept, retry):
+                log(f"LENTO_NOTE system {k} read again with {RETRY_BEAMS} beams")
+                text = retry
+            else:
+                # keep the bars before the point where it went wrong, if they make sense on their own
+                cut = salvage(text)
+                if cut and fits(kept, cut):
+                    log(f"LENTO_NOTE system {k} only partly read")
+                    text = cut
+                else:
+                    log(f"LENTO_NOTE system {k} could not be read and is left out")
+                    continue
+        kept.append(text)
+    if not kept:
+        raise RuntimeError("Legato-2 could not read any system")
+    if merge_abc is not None:
+        try:
+            return [merge_abc(kept)]
+        except Exception as exc:
+            log(f"LENTO_NOTE systems joined as they are: {exc}")
+    return ["".join(kept)]
+
+
+RETRY_BEAMS = 4
+
+
+def salvage(text: str) -> str:
+    """A system's ABC up to its last bar line before an annotation that never closes ("" if nothing is left)."""
+    if text.count('"') % 2:
+        text = text[: text.rfind('"')]
+    end = text.rfind("|")
+    if end <= 0:
+        return ""
+    return text[: end + 1] + "\n"
 
 
 def read_legato1(pages: list[Path], model: str, device: str, beams: int) -> list[str]:
