@@ -62,6 +62,23 @@ export const LIBRARY = {
   ],
 };
 
+/** A filing plan like the one the PC writes for a folder of new downloads (organize-plan.csv). */
+export const ORGANIZE_PLAN =
+  "\uFEFFbatch,source,piece_id,variant,action,composer,title,note\r\n" +
+  [
+    ["Elgar - Salut d'amour, Op. 12 (cello & piano).pdf", "elgar_salut-damour-op-12", "cello-piano", "move", "Elgar", "Salut d'amour, Op. 12", ""],
+    ["Elgar - Salut d'amour (1).pdf", "elgar_salut-damour-op-12", "cello-piano-2", "check", "Elgar", "Salut d'amour", "second download of Elgar - Salut d'amour.pdf"],
+    ["Popper - Hungarian Rhapsody Op.68.pdf", "popper_hungarian-rhapsody-op-68", "score", "move", "Popper", "Hungarian Rhapsody Op.68", ""],
+    ["Popper - Hungarian Rhapsody Op.68.mxl", "popper_hungarian-rhapsody-op-68", "score", "move", "Popper", "Hungarian Rhapsody Op.68", ""],
+    ["Major scales 2 octave.pdf", "exercises_major-scales-2-octave", "score", "move", "", "Major scales 2 octave", ""],
+    ["Gabriel's Oboe.mxl", "unknown_gabriels-oboe", "score", "move", "", "Gabriel's Oboe", "no composer found: add one to piece_id and composer if it has one"],
+    ["Faure - Elegie.pdf", "faure_elegie", "score", "check", "Fauré", "Elegie", "may already be in the library as faure_elegie"],
+    ["IMG_0042.pdf", "unknown_img-0042", "score", "check", "", "IMG_0042", "a scan without a name: open it and give it one"],
+  ]
+    .map(([f, ...rest]) => ["New downloads (to file)", `New downloads (to file)/${f}`, ...rest].map((c) => (/[",]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(","))
+    .join("\r\n") +
+  "\r\n";
+
 /** Replaces the Google Drive library with LIBRARY, keeping anything the app saves in memory for this test. */
 export async function useFakeLibrary(page: Page): Promise<void> {
   // a piece's folder in Drive (Open in Drive), in this page or a new tab
@@ -87,6 +104,16 @@ export async function useFakeLibrary(page: Page): Promise<void> {
       P.readSidecar = async (id: string, name: string) => saved.get(`${id}/${name}`) ?? null;
       P.writeSidecar = async (id: string, name: string, content: unknown) => void saved.set(`${id}/${name}`, content);
       P.writeFixedScore = async () => {};
+      // filing new downloads: the PC's plan, the requests the app leaves, and the PC's answer (see ORGANIZE_PLAN)
+      P.readRootText = async (name: string) => {
+        const text = saved.get(`root/${name}`) ?? (window as unknown as { __orgPlan?: string }).__orgPlan;
+        return typeof text === "string" ? { text, modifiedTime: "1" } : null;
+      };
+      P.readRequestsJson = async (name: string) => saved.get(`requests/${name}`) ?? null;
+      P.sendRequest = async (name: string, content: unknown) => {
+        saved.set(`requests/${name}`, content);
+        (window as unknown as { __orgSent?: unknown[] }).__orgSent = [...((window as unknown as { __orgSent?: unknown[] }).__orgSent ?? []), content];
+      };
       P.requestConversion = async (items: unknown[], _when?: Date, reconvert = false) => {
         (window as unknown as { lastRequest: unknown }).lastRequest = { count: items.length, reconvert };
         return items.length;

@@ -1,0 +1,75 @@
+/** Library > To file: the PC's plan for filing new downloads, checked, renamed and filed from the phone. */
+import { expect, test } from "./fixtures";
+import { openScreen, ORGANIZE_PLAN, useFakeLibrary } from "./fixtures";
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript((plan) => ((window as unknown as { __orgPlan: string }).__orgPlan = plan), ORGANIZE_PLAN);
+  await useFakeLibrary(page);
+  await openScreen(page, "library");
+  await page.click("#lib-org-open");
+  await expect(page.locator("#lib-org")).toBeVisible();
+});
+
+const sent = (page: import("@playwright/test").Page) => page.evaluate(() => (window as unknown as { __orgSent?: Record<string, unknown>[] }).__orgSent ?? []);
+
+test("shows the plan by what will happen to each file", async ({ page }) => {
+  await expect(page.locator("#lib-org-list .org-item")).toHaveCount(5);
+  await expect(page.locator('#lib-org [data-show="move"]')).toContainText("5");
+  await expect(page.locator("#lib-org-apply")).toHaveText("File 5 files");
+  await page.click('#lib-org [data-show="check"]');
+  await expect(page.locator("#lib-org-list .org-item")).toHaveCount(3);
+  await expect(page.locator("#lib-org-list")).toContainText("second download");
+  await page.click('#lib-org [data-show="move"]');
+  await page.fill("#lib-org-search", "popper");
+  await expect(page.locator("#lib-org-list .org-item")).toHaveCount(2);
+});
+
+test("a name can be changed and saved to the PC; a bad one blocks filing", async ({ page }) => {
+  await page.locator("#lib-org-list .org-row", { hasText: "Gabriel" }).click();
+  const id = page.locator('#lib-org .org-edit label:has-text("piece_id") input');
+  await id.fill("Gabriel's Oboe");
+  await expect(page.locator("#lib-org .org-edit .org-problem")).toContainText("composer_title");
+  await expect(page.locator("#lib-org-apply")).toBeDisabled();
+  await id.fill("morricone_gabriels-oboe");
+  await page.getByRole("textbox", { name: "Composer", exact: true }).fill("Morricone");
+  await page.click('#lib-org .org-edit button:has-text("Done")');
+  await expect(page.locator("#lib-org-list .org-item.edited")).toContainText("morricone_gabriels-oboe");
+  await expect(page.locator("#lib-org-save")).toHaveText("Save 1 change");
+  await page.click("#lib-org-save");
+  await expect(page.locator("#lib-org-status")).toContainText("Waiting for your PC");
+  const [req] = await sent(page);
+  expect(req).toMatchObject({
+    step: "save",
+    edits: { "New downloads (to file)/Gabriel's Oboe.mxl": { piece_id: "morricone_gabriels-oboe", composer: "Morricone" } },
+  });
+  // the edit stays shown until the PC has written it into the plan
+  await page.click("#lib-org-close");
+  await page.click("#lib-org-open");
+  await expect(page.locator("#lib-org-list .org-item.edited")).toContainText("morricone_gabriels-oboe");
+});
+
+test("two files given the same name are caught before filing", async ({ page }) => {
+  await page.locator("#lib-org-list .org-row", { hasText: "Popper - Hungarian Rhapsody Op.68.pdf" }).click();
+  await page.locator('#lib-org .org-edit label:has-text("piece_id") input').fill("elgar_salut-damour-op-12");
+  await page.locator('#lib-org .org-edit label:has-text("variant") input').fill("cello-piano");
+  await page.click('#lib-org .org-edit button:has-text("Done")');
+  await expect(page.locator('#lib-org [data-show="problems"]')).toBeVisible();
+  await expect(page.locator("#lib-org-apply")).toBeDisabled();
+});
+
+test("filing a folder asks first, then sends the request with any changes", async ({ page }) => {
+  await page.locator("#lib-org-list .org-row", { hasText: "Major scales" }).click();
+  await page.locator("#lib-org .org-edit select").selectOption("skip");
+  await page.click('#lib-org .org-edit button:has-text("Done")');
+  await expect(page.locator("#lib-org-apply")).toHaveText("File 4 files");
+  await page.click("#lib-org-apply");
+  await expect(page.locator("#lib-org-confirm")).toContainText("Move 4 files");
+  await page.click("#lib-org-no");
+  expect(await sent(page)).toHaveLength(0);
+  await page.click("#lib-org-apply");
+  await page.click("#lib-org-yes");
+  await expect(page.locator("#lib-org-status")).toContainText("Waiting for your PC to file them");
+  const [req] = await sent(page);
+  expect(req).toMatchObject({ step: "apply", batch: "New downloads (to file)", edits: { "New downloads (to file)/Major scales 2 octave.pdf": { action: "skip" } } });
+  await expect(page.locator("#lib-org-apply")).toBeDisabled(); // one request at a time
+});

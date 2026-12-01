@@ -223,3 +223,70 @@ def test_variants_of_duos_and_orchestra_versions() -> None:
     assert variant("marche-funebre-funeral-march-by-frederic-chopin-for-orchestra-woodwinds-strings-choir-piano") == "score"
     assert variant("nocturne-in-c-op-posthume-f-chopin-violin-cello") == "score"
     assert variant("Can Can Cello") == "cello"
+
+
+def _ask(root: Path, name: str, req: dict) -> None:
+    (root / "requests").mkdir(exist_ok=True)
+    (root / "requests" / f"organize__{name}.json").write_text(json.dumps(req), encoding="utf-8")
+
+
+def test_app_requests_edit_then_apply_then_undo(tmp_path: Path) -> None:
+    messy(tmp_path)
+    lib = Library(tmp_path)
+    org.plan(lib)
+    src = "Siklós, Albert/Etude.pdf"
+    _ask(tmp_path, "1", {"id": "a1", "step": "save", "edits": {src: {"piece_id": "siklos-a_etude-1", "variant": "cello"}}})
+    [res] = org.handle_requests(lib)
+    assert res["ok"] and res["changed"] == 1 and res["id"] == "a1"
+    rows = {r["source"]: r for r in org.read_csv(tmp_path / org.PLAN)}
+    assert (rows[src]["piece_id"], rows[src]["variant"]) == ("siklos-a_etude-1", "cello")
+    assert not list((tmp_path / "requests").glob("organize__*"))  # done requests go
+
+    _ask(tmp_path, "2", {"id": "a2", "step": "apply", "batch": "Siklós, Albert"})
+    [res] = org.handle_requests(lib)
+    assert res["ok"] and res["moved"] == 1
+    assert (tmp_path / "pieces" / "siklos-a_etude-1" / "siklos-a_etude-1__cello.pdf").is_file()
+    assert src not in {r["source"] for r in org.read_csv(tmp_path / org.PLAN)}  # filed rows leave the plan
+    result = json.loads((tmp_path / "requests" / org.ORG_RESULT).read_text(encoding="utf-8"))
+    assert result["last"]["id"] == "a2" and {"batch": "Siklós, Albert", "files": 1} in result["filed"]
+
+    _ask(tmp_path, "3", {"id": "a3", "step": "undo", "batch": "Siklós, Albert"})
+    [res] = org.handle_requests(lib)
+    assert res["moved"] == 1 and (tmp_path / src).is_file()
+    assert src in {r["source"] for r in org.read_csv(tmp_path / org.PLAN)}
+
+
+def test_app_edits_that_cant_be_right_are_refused(tmp_path: Path) -> None:
+    messy(tmp_path)
+    lib = Library(tmp_path)
+    org.plan(lib)
+    before = (tmp_path / org.PLAN).read_text(encoding="utf-8-sig")
+    _ask(tmp_path, "1", {"id": "b", "edits": {"Siklós, Albert/Etude.pdf": {"piece_id": "Not An Id"}, "gone.pdf": {"action": "skip"},
+                                               "Villa-Lobos, Heitor/Aria (Bachianas 5).pdf": {"action": "maybe"}}})
+    [res] = org.handle_requests(lib)
+    assert not res["ok"] and res["changed"] == 0 and len(res["problems"]) == 3
+    assert (tmp_path / org.PLAN).read_text(encoding="utf-8-sig") == before
+
+
+def test_apply_from_the_app_with_a_clash_moves_nothing(tmp_path: Path) -> None:
+    messy(tmp_path)
+    lib = Library(tmp_path)
+    org.plan(lib)
+    _ask(tmp_path, "1", {"id": "c", "step": "apply", "batch": "Villa-Lobos, Heitor",
+                         "edits": {"Villa-Lobos, Heitor/Aria (Bachianas 5).musicxml": {"variant": "x"}}})
+    (tmp_path / "Villa-Lobos, Heitor" / "Aria (Bachianas 5).musicxml").unlink()
+    [res] = org.handle_requests(lib)
+    assert not res["ok"] and "nothing was moved" in res["message"]
+    assert (tmp_path / "Villa-Lobos, Heitor" / "Aria (Bachianas 5).pdf").is_file()
+
+
+def test_app_can_start_the_plan_over(tmp_path: Path) -> None:
+    messy(tmp_path)
+    lib = Library(tmp_path)
+    org.plan(lib)
+    org.edit_plan(lib, {"Siklós, Albert/Etude.pdf": {"piece_id": "siklos_other"}})
+    _ask(tmp_path, "1", {"id": "f", "step": "plan", "fresh": True})
+    [res] = org.handle_requests(lib)
+    assert res["ok"] and "new plan" in res["message"]
+    rows = {r["source"]: r for r in org.read_csv(tmp_path / org.PLAN)}
+    assert rows["Siklós, Albert/Etude.pdf"]["piece_id"] == "siklos_etude"

@@ -125,6 +125,14 @@ Open it in Excel or Sheets, fix any ids (files with the same `piece_id` become e
 quality report move with it), adds catalog rows with the composer and the original name as the title, logs every
 move to `organize-log.csv` and rebuilds `library.json`.
 
+**From the phone:** Library > **To file** shows the same plan, a tab each for files to file, to check and skipped.
+Tap a file to change its `piece_id`, variant, composer or what to do with it; the app warns about a bad id or two
+files that would get the same name. **Save** and **File N files** leave a request in `requests/organize__*.json`;
+the PC's watcher writes your changes into `organize-plan.csv`, files the batch, re-plans what's left and answers in
+`requests/_organize.json`. **Look for new files** re-runs `plan`; under **More** you can put a filed batch back
+(`undo`) or start the plan over (`plan --fresh`). Your PC has to be on with the watcher running; until then the
+request waits in Drive.
+
 ## In the app
 
 On a new device, press **Connect to Google Drive** (in the Library, or Settings > Google Drive library) and sign in:

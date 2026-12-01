@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from lento_library import organize
 from lento_library.library import REQUESTS, Library
 
 STATUS = "_status.json"
@@ -231,6 +232,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     next_update = time.monotonic() + min(UPDATE_EVERY, 60)
     tried: dict[Path, float] = {}  # MuseScore file -> its modified time when last exported or tried
     built: tuple | None = None  # the library's fingerprint when library.json was last written
+    told_organize = False  # requests/_organize.json written once this run
     rechecked = False  # scores converted earlier have been put through the converter's latest checks
     print(f"watching {lib.root / REQUESTS} every {interval:g} s (Ctrl+C to stop)", flush=True)
     try:
@@ -278,6 +280,18 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 if recheck(lib, status, stop):
                     lib.write_index()
                     wrote = True
+            for res in organize.handle_requests(lib):  # filing new downloads, asked for in the app's Library
+                print(f"organize {res.get('step')} {res.get('batch') or ''}: {res.get('message')}"
+                      + (f" ({len(res.get('problems') or [])} problem(s))" if res.get("problems") else ""), flush=True)
+                if res.get("moved"):
+                    wrote = True  # apply and undo rebuild library.json
+            if not told_organize:
+                told_organize = True  # the app's Undo list, before any request has been made
+                try:
+                    if (lib.root / organize.PLAN).is_file() or (lib.root / organize.LOG).is_file():
+                        organize.write_result(lib, None)
+                except OSError as e:
+                    print(f"couldn't write {organize.ORG_RESULT}: {e}", flush=True)
             fixes = lib.apply_fixes()  # scores corrected in the app's Review window
             if fixes:
                 print(f"applied fixes from the app: {', '.join(fixes)}", flush=True)
