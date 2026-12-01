@@ -21,6 +21,7 @@ import { clearNote, emptyMarks, marksIn, newer, parseMarks, toggleMark, type Mar
 import { drawMarks, nearestNote, notePlaces, type NotePlace } from "./marks-view";
 import { library } from "../core/library/connection";
 import { openPieceFolder } from "../core/library/library";
+import { scaleTempos } from "../core/tempo";
 import { DEFAULT_TRAINER, judgePass, SpeedTrainer, type TrainerConfig } from "./trainer";
 import { pageLayout, parseScoreSize, phoneScreen, SCORE_SIZES } from "./layout";
 import { setUpFocus } from "./focus";
@@ -36,6 +37,7 @@ const ui = {
   controls: $("controls"),
   tempo: $<HTMLInputElement>("tempo"),
   tempoOut: $<HTMLOutputElement>("tempo-out"),
+  tempoSave: $<HTMLButtonElement>("tempo-save"),
   from: $<HTMLSelectElement>("from"),
   to: $<HTMLSelectElement>("to"),
   loop: $<HTMLInputElement>("loop"),
@@ -124,6 +126,7 @@ function writtenTempo(): number {
 function updateTempoLabel(): void {
   const pct = +ui.tempo.value;
   ui.tempoOut.textContent = `${pct}% · ${Math.round((writtenTempo() * pct) / 100)} bpm`;
+  ui.tempoSave.disabled = !score || pct === 100 || savingTempo;
   store.set("tempo", pct);
 }
 
@@ -427,6 +430,65 @@ ui.partsBtn.addEventListener("click", async () => {
   if (c) await openScore(fileName, xml, c).catch((e) => status((e as Error).message, "error"));
 });
 ui.tempo.addEventListener("input", updateTempoLabel);
+
+// ---- save as default tempo: the slider's speed written into the score, so it opens at that speed next time ----
+
+let savingTempo = false;
+
+ui.tempoSave.addEventListener("click", () => void saveDefaultTempo());
+
+async function saveDefaultTempo(): Promise<void> {
+  if (!score || !fullDoc || !choice || savingTempo) return;
+  const pct = +ui.tempo.value;
+  if (pct === 100) return;
+  if (training()) stopTrainer();
+  if (player?.playing) stopPlayback();
+  if (waiting()) stopWait();
+  const before = Math.round((writtenTempo() * pct) / 100);
+  const doc = fullDoc.cloneNode(true) as Document;
+  scaleTempos(doc, pct / 100);
+  const body = new XMLSerializer().serializeToString(doc);
+  const text = body.startsWith("<?xml") ? body : `<?xml version="1.0" encoding="UTF-8"?>\n${body}`;
+  savingTempo = true;
+  ui.tempoSave.disabled = true;
+  ui.tempoSave.textContent = "Saving…";
+  let where: string;
+  try {
+    const lib = pieceId ? library() : null;
+    if (lib && pieceId) {
+      try {
+        await lib.saveScore(pieceId, fileName, text);
+        where = "Saved to your library; your PC puts it into the MusicXML.";
+      } catch (e) {
+        where = `Couldn't reach your library (${(e as Error).message}), so only this session uses it. Press Save again when you're online.`;
+      }
+    } else {
+      download(new Blob([text], { type: "application/vnd.recordare.musicxml+xml" }), fileName.replace(/\.mxl$/i, ".musicxml") || "score.musicxml");
+      where = "This score isn't from your library, so the changed MusicXML was downloaded.";
+    }
+    // Use it here now. The page is drawn again only when that is quick, to show the new ♩ mark; a long score keeps
+    // its drawing (the mark updates next time it opens) rather than freezing for seconds.
+    const keep = [ui.from.value, ui.to.value];
+    xml = text;
+    fullDoc = doc;
+    if (layoutMs <= AUTO_FIT_MS) await openScore(fileName, text, choice);
+    else {
+      const s = readScore(doc, view, score.title, choice);
+      s.parts = score.parts;
+      score = s;
+      plainXml = partXml(s.doc, choice.shown);
+    }
+    [ui.from.value, ui.to.value] = keep;
+    ui.tempo.value = "100";
+    status(`Default tempo saved: ${before} bpm here, with every tempo change in the piece scaled by ${pct}%. ${where}`);
+  } catch (e) {
+    status(`Couldn't save the tempo: ${(e as Error).message}`, "error");
+  } finally {
+    savingTempo = false;
+    ui.tempoSave.textContent = "Save as default tempo";
+    updateTempoLabel();
+  }
+}
 ui.from.addEventListener("change", () => {
   if (+ui.to.value < +ui.from.value) ui.to.value = ui.from.value;
   updateTempoLabel();
@@ -771,7 +833,7 @@ function download(blob: Blob, name: string): void {
 
 function loopSpot(sp: Spot): void {
   loopMeasures(sp.fromIndex, sp.toIndex);
-  if (sp.loopBpm) ui.tempo.value = String(Math.max(30, Math.min(120, Math.round((sp.loopBpm / writtenTempo()) * 20) * 5)));
+  if (sp.loopBpm) ui.tempo.value = String(Math.max(10, Math.min(200, Math.round((sp.loopBpm / writtenTempo()) * 20) * 5)));
   updateTempoLabel();
 }
 
@@ -1069,7 +1131,7 @@ function showTrainerBar(on: boolean): void {
   tr.miniStop.parentElement!.classList.toggle("training", on);
 }
 
-for (const sel of [tr.start, tr.target]) for (let p = 30; p <= 120; p += 5) sel.append(new Option(`${p}%`, String(p)));
+for (const sel of [tr.start, tr.target]) for (let p = 10; p <= 200; p += 5) sel.append(new Option(`${p}%`, String(p)));
 {
   const saved = { ...DEFAULT_TRAINER, ...(store.get<Partial<TrainerConfig>>("trainer") ?? {}) };
   tr.start.value = String(saved.start);

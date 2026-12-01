@@ -83,3 +83,21 @@ test("Open in Drive opens the piece's folder, from its window and from Practice"
   await expect(page.locator("#drive-btn")).toBeVisible();
   await expectOpensDriveFolder(page, "#drive-btn", "bach_suite");
 });
+
+test("Save as default tempo writes the slider's speed into the library score and resets the slider", async ({ page }) => {
+  await page.locator(".lib-body .lib-row", { hasText: "Bach Suite" }).click();
+  await page.locator('#lib-detail button:has-text("Practice")').click();
+  await scoreReady(page);
+  await page.locator("#tempo").fill("100");
+  await expect(page.locator("#tempo-save")).toBeDisabled(); // nothing to save at 100%
+  await page.locator("#tempo").fill("60");
+  await expect(page.locator("#tempo-out")).toContainText("60% · 54 bpm"); // the stand-in score has no tempo: 90
+  await page.click("#tempo-save");
+  await expect(page.locator("#status")).toContainText("Default tempo saved: 54 bpm");
+  await expect(page.locator("#tempo")).toHaveValue("100");
+  await expect(page.locator("#tempo-out")).toContainText("100% · 54 bpm");
+  const saved = await page.evaluate(() => (window as unknown as { __savedScore: { id: string; xml: string } }).__savedScore);
+  expect(saved.id).toBe("bach_suite");
+  expect(saved.xml).toContain('<sound tempo="54"/>');
+  expect(saved.xml).toContain("<per-minute>54</per-minute>");
+});

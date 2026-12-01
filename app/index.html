@@ -57,8 +57,9 @@
     <section id="controls" class="controls" hidden>
       <div class="group">
         <label for="tempo">Tempo</label>
-        <input id="tempo" type="range" min="30" max="120" step="1" value="70" />
+        <input id="tempo" type="range" min="10" max="200" step="1" value="70" />
         <output id="tempo-out" for="tempo"></output>
+        <button id="tempo-save" type="button" title="Writes this speed into the score itself: every tempo mark is scaled by the slider, and the slider goes back to 100%." disabled>Save as default tempo</button>
       </div>
       <div class="group">
         <label for="from">Measures</label>
