@@ -290,3 +290,61 @@ def test_app_can_start_the_plan_over(tmp_path: Path) -> None:
     assert res["ok"] and "new plan" in res["message"]
     rows = {r["source"]: r for r in org.read_csv(tmp_path / org.PLAN)}
     assert rows["Siklós, Albert/Etude.pdf"]["piece_id"] == "siklos_etude"
+
+
+def _mxl(path: Path, work: str = "", movement: str = "", composer: str = "") -> None:
+    import zipfile
+
+    xml = "<score-partwise>"
+    if work:
+        xml += f"<work><work-title>{work}</work-title></work>"
+    if movement:
+        xml += f"<movement-title>{movement}</movement-title>"
+    if composer:
+        xml += f'<identification><creator type="composer">{composer}</creator></identification>'
+    xml += "</score-partwise>"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("score.xml", xml)
+
+
+def test_titles_are_tidy_words() -> None:
+    assert org.tidy_title("Cello-Scales-and-Arpeggios") == "Cello Scales and Arpeggios"
+    assert org.tidy_title("Op. 22 serenade - tempo di valse") == "Op. 22 serenade, tempo di valse"
+    assert org.tidy_title("- mahler-symphony-no-4-1st-movement", "mahler") == "Symphony No 4 1st Movement"
+    assert org.tidy_title("30 ESCALAS PARA CELLO") == "30 Escalas para Cello"
+    assert org.tidy_title("the planets ii venus") == "The Planets II Venus"
+    assert org.tidy_title("Concerto mvt 1-4") == "Concerto mvt 1-4"  # a range stays
+    assert org.tidy_composer("Antonin_Dvorak") == "Antonin Dvorak"
+    assert org.tidy_composer("Saint-Saëns, Camille") == "Saint-Saëns, Camille"
+
+
+def test_plan_writes_clean_names_from_messy_downloads(tmp_path: Path) -> None:
+    d = tmp_path / "New downloads"
+    d.mkdir()
+    for name in ["--mahler-symphony-no-4-1st-movement.mxl", "J_S_Bach__Cello_Suite_No_1_Menuet_1795992603620.pdf",
+                 "Antonin_Dvorak_-_Symphony_No._7.pdf"]:
+        (d / name).write_bytes(b"")
+    rows = {Path(r["source"]).name: r for r in org.read_csv(org.plan(Library(tmp_path))[0])}
+    m = rows["--mahler-symphony-no-4-1st-movement.mxl"]
+    assert (m["piece_id"], m["composer"], m["title"]) == ("mahler_symphony-no-4-1st-movement", "Mahler", "Symphony No 4 1st Movement")
+    b = rows["J_S_Bach__Cello_Suite_No_1_Menuet_1795992603620.pdf"]
+    assert "1795992603620" not in b["piece_id"] and "_" not in b["title"]
+    assert rows["Antonin_Dvorak_-_Symphony_No._7.pdf"]["title"] == "Symphony No. 7"
+    for r in rows.values():
+        assert r["piece_id"].count("_") == 1 and "_" not in r["title"] + r["composer"]
+
+
+def test_title_from_inside_the_musicxml_names_it_and_its_pdf(tmp_path: Path) -> None:
+    d = tmp_path / "New downloads"
+    d.mkdir()
+    _mxl(d / "8347261_score.mxl", work="Salut d'Amour", movement="Untitled score", composer="Edward Elgar")
+    (d / "8347261_score.pdf").write_bytes(b"%PDF")
+    _mxl(d / "Symphony_No._5_4th_Movement.mxl", work="Symphony No. 5")
+    _mxl(d / "Placeholder.mxl", work="Untitled score")
+    rows = {Path(r["source"]).name: r for r in org.read_csv(org.plan(Library(tmp_path))[0])}
+    assert rows["8347261_score.mxl"]["piece_id"] == "elgar_salut-damour"
+    assert rows["8347261_score.pdf"]["piece_id"] == "elgar_salut-damour"  # the PDF beside it goes with it
+    assert "title from inside" in rows["8347261_score.mxl"]["note"]
+    sym = rows["Symphony_No._5_4th_Movement.mxl"]  # the file name says more: it stays
+    assert sym["piece_id"].endswith("symphony-no-5-4th-movement")
+    assert rows["Placeholder.mxl"]["title"] == "Placeholder"

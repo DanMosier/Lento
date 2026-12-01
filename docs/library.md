@@ -125,6 +125,13 @@ Open it in Excel or Sheets, fix any ids (files with the same `piece_id` become e
 quality report move with it), adds catalog rows with the composer and the original name as the title, logs every
 move to `organize-log.csv` and rebuilds `library.json`.
 
+**Names:** the composer and title columns are written as plain words (no dashes or underscores standing in for
+spaces, no download numbers, the composer not repeated in the title; all-caps or all-lowercase titles get title
+case), so filed pieces look like the rest of the library. For a MusicXML file the planner also reads the title the
+file gives itself (`work-title`, `movement-title`; placeholders like "Untitled score" are ignored) and uses it,
+for the PDF of the same name too, when it says more than the file name. When the file name says more, it is kept
+and the note column shows the title inside the file.
+
 **From the phone:** Library > **To file** shows the same plan, a tab each for files to file, to check and skipped.
 Tap a file to change its `piece_id`, variant, composer or what to do with it; the app warns about a bad id or two
 files that would get the same name. **Save** and **File N files** leave a request in `requests/organize__*.json`;

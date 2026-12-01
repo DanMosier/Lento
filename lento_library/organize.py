@@ -42,7 +42,7 @@ SKIP_TOP = {"pieces", REQUESTS, "inbox"}
 
 
 def slug(text: str) -> str:
-    text = re.sub(r"['’](?=\w)", "", text)  # "Fiddl'osophy" -> "fiddlosophy"
+    text = re.sub(r"['’`´](?=\w)", "", text)  # "Fiddl'osophy" -> "fiddlosophy"
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", "-", text).strip("-")
 
@@ -76,6 +76,7 @@ WORKS = [(r"nutcracker|swan lake|1812", "tchaikovsky"), (r"danse macabre", "sain
 GIVEN = set("""
 frederic francois f gustav sergei pyotr ptr ili ilyich antonin antonn claude gabriel camille johann sebastian j s js
 wolfgang amadeus ludwig van d dmitri david julius nikolai w h edward felix franz giuseppe george max ozzy
+bela béla jean joseph carl karl modest edvard leos johannes robert richard igor maurice sergey sergej anton
 """.split())
 # Library prefixes that are not composers to look for in a file name (they are common words or initials)
 _NOT_SURNAMES = {"strings", "version", "solo", "part", "clef", "institute", "david", "music", "suite", "cello", "unknown",
@@ -118,6 +119,8 @@ class Name:
     first: str  # initials
     title: str  # what is left of the file name
     variant: str
+    from_inside: bool = False  # the title came from inside the MusicXML
+    inside_title: str = ""  # the MusicXML's own title, when the file name's was kept
 
 
 def _clean(stem: str) -> tuple[str, bool]:
@@ -126,6 +129,8 @@ def _clean(stem: str) -> tuple[str, bool]:
     text = re.sub(r"\s*\(\d\)$", "", stem.strip())  # "Aerials (1)": a second download of the same file
     while (m := re.match(r"^(IMSLP\d+|PMLP\d+|\d{5,})[-_ ]+", text, flags=re.IGNORECASE)):
         text = text[m.end():]  # IMSLP and download-site numbers
+    text = re.sub(r"(?<![A-Za-z0-9])\d{9,}(?![A-Za-z0-9])", " ", text)  # "..._1795992603620": a download's timestamp
+    text = text.strip(" -_.+")  # "--Ravel - la valse", "-Cello Scales-"
     text = re.sub(r"-{2,}", " - ", text.replace("_", " ").replace("+", " "))
     if " " not in text.strip():
         text = re.sub(r"(?<=[A-Za-z0-9])-(?=[A-Za-z])|(?<=[A-Za-z])-(?=\d)", " ", text)  # "holst-the-planets-op-32"
@@ -162,6 +167,8 @@ def find_composer(text: str, known: set[str]) -> tuple[str, str] | None:
             start, end = i, i + n
             while start > 0 and (slug(words[start - 1]) in GIVEN or re.fullmatch(r"([A-Za-z]\.)+[A-Za-z]?\.?", words[start - 1])):
                 start -= 1  # "Pyotr Ilyich Tchaikovsky", "frederic chopin": the given names go too
+            if start > 0 and words[start - 1].lower() in ("by", "de", "di", "von", "-by"):
+                start -= 1  # "funeral march by chopin", "melancolie de chopin"
             while end < len(words) and slug(words[end]) in GIVEN and end + 1 < len(words) and _surname(words[end + 1], known):
                 end += 1
             rest = [w for w in words[:start] + words[end:] if _surname(w, known) != cand]
@@ -265,6 +272,77 @@ def title_slug(text: str) -> str:
     if len(s) > MAX_TITLE:
         s = s[:MAX_TITLE].rsplit("-", 1)[0]
     return s
+
+
+_SMALL_WORDS = {"a", "an", "and", "the", "of", "for", "in", "on", "to", "from", "with", "by", "de", "la", "le", "les", "et", "da",
+                "di", "del", "en", "y", "para", "per", "pour", "und", "zu", "am", "im"}
+
+
+def tidy_title(text: str, surname: str = "") -> str:
+    """A title as words for the catalog, with no dashes or underscores used as spaces:
+    "Cello-Scales-and-Arpeggios" -> "Cello Scales and Arpeggios", "Op. 22 Mvt 2 - tempo di valse" -> "Op. 22 Mvt 2,
+    tempo di valse", "- mahler-symphony-no-4" (composer mahler) -> "symphony no 4". Number ranges ("1-4") stay."""
+    text = text.replace("_", " ")
+    text = re.sub(r"\s+[-–—]+\s+", ", ", f" {text} ")  # "Mvt 2 - tempo": a dash between parts
+    text = re.sub(r"-(?!(?<=\d-)\d+(?![^\W\d_]))", " ", text)  # "Cello-Scales", "No-4", "9-2nd"; a range "1-4" stays
+    text = re.sub(r"\s+", " ", text).strip(" ,.-–—")
+    letters = re.sub(r"[^A-Za-zÀ-ÿ]", "", text)
+    upper = sum(c.isupper() for c in letters) / len(letters) if letters else 0
+    if letters and (letters.islower() or (upper > 0.7 and len(letters) > 4)):  # "symphony no 9", "30 ESCALAS PARA CELLO"
+        text = " ".join(w.lower() if i and w.lower() in _SMALL_WORDS else (w.upper() if re.fullmatch(r"[ivxIVX]{1,4}\.?", w) and w.lower() not in ("i",) or w in ("I",) else w[:1].upper() + w[1:].lower() if w[:1].isalpha() else w.lower())
+                        for i, w in enumerate(text.split(" ")))
+    if surname:  # the composer again at the start of the title: "Mahler Symphony No 4" under mahler
+        words = text.split(" ")
+        k = 0
+        while k < len(words) and (slug(words[k]) in GIVEN or slug(words[k]) == surname or slug(words[k]) in surname.split("-")):
+            k += 1
+        if 0 < k < len(words) and any(slug(w) in (surname, *surname.split("-")) for w in words[:k]):
+            text = " ".join(words[k:]).strip(" ,.-–—")
+    return text[:1].upper() + text[1:]
+
+
+def tidy_composer(text: str) -> str:
+    """Underscores and stray dashes off a composer as written ("Antonin_Dvorak" -> "Antonin Dvorak"); a hyphen inside a
+    name stays ("Saint-Saëns", "Villa-Lobos")."""
+    text = re.sub(r"\s*[-–—]\s+|\s+[-–—]\s*", " ", text.replace("_", " "))
+    return re.sub(r"\s+", " ", text).strip(" ,.-–—")
+
+
+def display_surname(surname: str) -> str:
+    """'saint-saens' -> 'Saint-Saens', for the composer column when only the surname is known."""
+    return "-".join(w.capitalize() for w in surname.split("-"))
+
+
+_PLACEHOLDER_TITLES = {"title", "untitled", "untitled score", "score", "composer", "subtitle", "new score", "piece", "song",
+                       "sheet music", "music", "cello", "my score", "partitura", "sans titre", "titel", "unbenannt"}
+
+
+def embedded_title(path: Path) -> str:
+    """The title a MusicXML file gives itself: <work-title>, with <movement-title> when that adds to it. "" when there
+    is none, or only a placeholder that notation programs fill in ("Untitled score", "Title")."""
+    try:
+        root = _musicxml_root(path)
+    except Exception:
+        return ""
+    if root is None:
+        return ""
+    found: dict[str, str] = {}
+    for el in root.iter():
+        tag = el.tag.rsplit("}", 1)[-1]
+        if tag in ("work-title", "movement-title") and tag not in found and (el.text or "").strip():
+            found[tag] = " ".join((el.text or "").split())
+        if len(found) == 2:
+            break
+
+    def real(t: str) -> bool:
+        low = t.lower().strip(" .:-")
+        return bool(low) and low not in _PLACEHOLDER_TITLES and bool(re.search(r"[A-Za-zÀ-ÿ]{2}", t)) and not low.endswith((".mscz", ".xml", ".mxl"))
+
+    work, movement = found.get("work-title", ""), found.get("movement-title", "")
+    work, movement = (work if real(work) else ""), (movement if real(movement) else "")
+    if work and movement and slug(movement) not in slug(work) and slug(work) not in slug(movement):
+        return f"{work}, {movement}"
+    return work or movement
 
 
 def scan(lib: Library) -> list[Path]:
@@ -431,6 +509,39 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
     from_lib = filed | set(prefixes)
     known = COMPOSERS | {k for k in from_lib if len(k) >= 4 and k not in _NOT_SURNAMES and k not in GIVEN}
     names = {p: parse(p.relative_to(lib.root).parts, p.stem, known) for p in files}
+    # a MusicXML file's own title (and composer) names it and the PDF beside it with the same name, so the two still
+    # share a piece_id. Read for new files only.
+    inside: dict[tuple[Path, str], tuple[str, str]] = {}
+    for p in files:
+        rel = p.relative_to(lib.root).as_posix()
+        if rel in old or p.suffix.lower() not in (".mxl", ".musicxml", ".xml"):
+            continue
+        key = (p.parent, p.stem.lower())
+        if key in inside and inside[key][0]:
+            continue
+        t = embedded_title(p)
+        if t:
+            inside[key] = (t, embedded_composer(p, known))
+    for p in files:
+        got = inside.get((p.parent, p.stem.lower()))
+        if not got or p.relative_to(lib.root).as_posix() in old:
+            continue
+        t, who = got
+        nm = names[p]
+        if who and nm.surname in _KINDS_WITHOUT_COMPOSER and _surname_of(who):
+            nm.composer, nm.surname = who, _surname_of(who)
+        elif nm.surname in _KINDS_WITHOUT_COMPOSER:  # the composer may be in the title: "Bach - Cello Suite No. 1"
+            found = find_composer(t, known)
+            if found:
+                nm.surname, t = found
+        # the title inside wins only when it says more than the file name, or the file name says next to nothing
+        # ("Symphony No. 5" inside a file called "Symphony No. 5 4th Movement" would lose the movement)
+        mine, theirs = set(_words(nm.title)), set(_words(t))
+        if not mine or len([w for w in mine if not w.isdigit()]) < 2 or mine <= theirs:
+            nm.title = t
+            nm.from_inside = True
+        elif theirs - mine:  # it knows something the file name doesn't: show it, to copy in if it's right
+            nm.inside_title = t
     # a surname shared by composers with different first names (the Bachs, the Rombergs) gets their initials
     firsts: dict[str, set[str]] = {}
     for n in names.values():
@@ -461,6 +572,11 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
             comp = f"{nm.surname}-{nm.first}"
         else:
             comp = prefixes.get(nm.surname, nm.surname) if nm.surname not in _KINDS_WITHOUT_COMPOSER else nm.surname
+        nm.title = tidy_title(nm.title, nm.surname if nm.surname not in _KINDS_WITHOUT_COMPOSER else "")
+        if nm.composer:
+            nm.composer = tidy_composer(nm.composer)
+        elif nm.surname not in _KINDS_WITHOUT_COMPOSER:
+            nm.composer = display_surname(nm.surname)
         pid = f"{comp}_{title_slug(nm.title)}"
         variant = nm.variant
         ext = p.suffix.lower()
@@ -476,6 +592,10 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
             note = "no composer found: add one to piece_id and composer if it has one"
         elif from_inside:
             note = f"composer from inside the file: {from_inside}"
+        if nm.from_inside:
+            note = "; ".join(filter(None, [note, "title from inside the MusicXML"]))
+        elif nm.inside_title:
+            note = "; ".join(filter(None, [note, f"title inside the MusicXML: {nm.inside_title}"]))
         n, base = 2, variant
         while (pid, variant, ext) in taken:  # two files would get the same name: number the later one
             variant, n = f"{base}-{n}", n + 1
