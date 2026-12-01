@@ -54,6 +54,14 @@ describe("convert queue", () => {
     expect(v.recent[0]).toMatchObject({ title: "x__imslp", ok: true, seconds: 230 }); // unknown names keep the file name
   });
 
+  it("lists a converted PDF as waiting only when asked to reconvert it", () => {
+    expect(buildQueue(status(), INDEX, namesOf(INDEX), new Set(["convert__e__imslp.json"]), NOW).pickup).toEqual([]);
+    const v = buildQueue(status(), INDEX, namesOf(INDEX), new Set(), NOW, new Set(), new Set(["e__imslp.pdf"]));
+    expect(v.pickup.map((i) => i.title)).toEqual(["Done"]);
+    const gone = buildQueue(status(), INDEX, namesOf(INDEX), new Set(), NOW, new Set(["e__imslp.pdf"]), new Set(["e__imslp.pdf"]));
+    expect(gone.pickup).toEqual([]); // taken off the queue here
+  });
+
   it("caps the estimate and has none before any timings", () => {
     const slow = buildQueue(status({ started: "2026-11-25T11:00:00Z" }), INDEX, namesOf(INDEX), new Set(), NOW);
     expect(slow.now[0].fraction).toBe(0.95);

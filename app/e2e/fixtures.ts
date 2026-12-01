@@ -87,7 +87,10 @@ export async function useFakeLibrary(page: Page): Promise<void> {
       P.readSidecar = async (id: string, name: string) => saved.get(`${id}/${name}`) ?? null;
       P.writeSidecar = async (id: string, name: string, content: unknown) => void saved.set(`${id}/${name}`, content);
       P.writeFixedScore = async () => {};
-      P.requestConversion = async (items: unknown[]) => items.length;
+      P.requestConversion = async (items: unknown[], _when?: Date, reconvert = false) => {
+        (window as unknown as { lastRequest: unknown }).lastRequest = { count: items.length, reconvert };
+        return items.length;
+      };
       P.cancelConversion = async (names: string[]) => ({ removed: names, failed: [] });
       P.open = async (_piece: unknown, file: { kind: string }) =>
         file.kind === "pdf" ? { link: "https://drive.example/file/d/1/view", offline: false } : { data: new TextEncoder().encode(xml).buffer, offline: false };

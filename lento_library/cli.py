@@ -378,13 +378,17 @@ def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_fo
                 continue
         if on_folder:
             on_folder(i, len(folders), folder, here)
+        # asked to convert again: the converter skips a PDF that has MusicXML, so the old score is set aside first
+        aside = {pdf: lib.set_aside(pdf) for pdf in here if lib.reconvert_requested(pdf.stem)}
         print(f"[{i}/{len(folders)}] {folder.name}: converting…", flush=True)
         run_converter([*cmd, str(folder), "--no-recursive", "--gpu", gpu], line, on_tick, stop=stop, on_page=on_page)
         stopped = stop is not None and stop.is_set()
         for pdf in here:
             if any((folder / f"{pdf.stem}{ext}").is_file() for ext in (".musicxml", ".mxl", ".xml")):
                 lib.clear_request(pdf.stem)
-            elif not stopped:  # one cut short stays queued for next time
+                continue
+            lib.put_back(aside.get(pdf, []))  # the earlier score comes back if there's no new one
+            if not stopped:  # one cut short stays queued for next time
                 lib.fail_request(pdf.stem, reasons.get(pdf.name) or "no MusicXML was written (see the log)")
                 failed.append(pdf.name)
         if stopped:

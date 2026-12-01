@@ -4,11 +4,13 @@
  * this screen writes the small request files it picks up and shows what is waiting and what is done.
  */
 import { $ } from "../core/app";
-import { library, libraryChanged, onLibraryChanged, requestedHere, reviewedHere } from "../core/library/connection";
+import { library, libraryChanged, onLibraryChanged, reconvertHere, requestedHere, reviewedHere } from "../core/library/connection";
+import { timed } from "../core/perf";
 import type { LibraryFile, LibraryIndex, Piece } from "../core/library/model";
 import { fold, musicxmlOf, pcOnline, requestName, requestNameOf, type PcStatus } from "../core/library/model";
 import { buildQueue, duration, item, namesOf, type Names, type QueueItem } from "./queue";
 import type { ReviewItem } from "./review";
+import { saveVerdict, type Verdict } from "./verdict";
 import { flagged, isFlagged, recentlyDone, setSplit, type SplitEntry } from "./split-list";
 import { changeSplit, currentSplit, onSplitChanged, splitSyncNote, syncSplit } from "./split-store";
 
@@ -31,6 +33,14 @@ const ui = {
   reviews: $("cv-reviews"),
   rvFilter: $<HTMLSelectElement>("cv-rv-filter"),
   rvList: $<HTMLUListElement>("cv-rv-list"),
+  rvAll: $<HTMLButtonElement>("cv-rv-all"),
+  rvRejected: $<HTMLButtonElement>("cv-rv-rejected"),
+  rvNone: $<HTMLButtonElement>("cv-rv-none"),
+  rvActs: $("cv-rv-acts"),
+  rvCount: $("cv-rv-count"),
+  rvApprove: $<HTMLButtonElement>("cv-rv-approve"),
+  rvReject: $<HTMLButtonElement>("cv-rv-reject"),
+  rvRedo: $<HTMLButtonElement>("cv-rv-redo"),
   splitOpen: $<HTMLButtonElement>("cv-split-open"),
   split: $<HTMLDialogElement>("cv-split"),
   splitTitle: $("cv-split-title"),
@@ -188,8 +198,33 @@ function conversions(): ReviewItem[] {
   return out;
 }
 
-const verdict = (it: ReviewItem, mine: Record<string, string>) => mine[it.xml.name] ?? it.xml.review ?? "";
+/** Asked to be converted again, and the PC hasn't finished yet: its old verdict no longer counts. */
+const reconverting = (it: ReviewItem, here: Record<string, string>) => !!it.pdf && (!!it.pdf.requested || !!here[it.pdf.name]);
+const verdict = (it: ReviewItem, mine: Record<string, string>, here: Record<string, string> = {}) =>
+  reconverting(it, here) ? "" : (mine[it.xml.name] ?? it.xml.review ?? "");
 const QUALITY_ORDER: Record<string, number> = { UNRELIABLE: 0, REVIEW: 1 };
+
+const rvSelected = new Map<string, ReviewItem>(); // ticked in the Review tab, by MusicXML name
+let rvList: ReviewItem[] = []; // every conversion the filter and search show (the first SHOWN have rows)
+let redoArmed = false; // Reconvert of scores that weren't rejected needs a second tap
+let rvBusy = false;
+
+/** Forgets Reconvert requests made here once an index built after them no longer marks the PDF requested. */
+function tidyReconvert(all: ReviewItem[]): Record<string, string> {
+  const here = reconvertHere.all();
+  const built = Date.parse(index?.generated ?? "") || 0;
+  const pdfs = new Map(all.filter((it) => it.pdf).map((it) => [it.pdf!.name, it.pdf!] as const));
+  let changed = false;
+  for (const [name, at] of Object.entries(here)) {
+    const f = pdfs.get(name);
+    if (!f || (!f.requested && built > Date.parse(at))) {
+      delete here[name];
+      changed = true;
+    }
+  }
+  if (changed) reconvertHere.save(here);
+  return here;
+}
 
 function renderReviews(): void {
   const mine = reviewedHere.all();
@@ -202,37 +237,182 @@ function renderReviews(): void {
       tidy = true;
     }
   if (tidy) reviewedHere.save(mine);
-  const todo = all.filter((it) => !verdict(it, mine)).length;
+  const here = tidyReconvert(all);
+  const todo = all.filter((it) => !verdict(it, mine, here) && !reconverting(it, here)).length;
   ui.tabReview.textContent = todo ? `Review (${todo})` : "Review";
   renderSplitButton();
   if (ui.reviews.hidden) return;
+  void timed("review-list", () => drawReviews(all, mine, here));
+}
+
+function drawReviews(all: ReviewItem[], mine: Record<string, string>, here: Record<string, string>): void {
   const want = ui.rvFilter.value;
   const q = fold(ui.search.value.trim());
   const l = currentSplit();
   const toSplit = (it: ReviewItem) => !!it.pdf && isFlagged(l, it.piece.id, it.pdf.name);
+  const v = (it: ReviewItem) => verdict(it, mine, here);
   const list = all
-    .filter((it) => (want === "all" ? true : want === "todo" ? !verdict(it, mine) : verdict(it, mine) === want))
+    .filter((it) => (want === "all" ? true : want === "todo" ? !v(it) : v(it) === want))
     .filter((it) => !q || fold(`${it.piece.title} ${it.piece.composer}`).includes(q))
-    .sort((a, b) => Number(toSplit(a)) - Number(toSplit(b)) || (QUALITY_ORDER[a.xml.quality ?? ""] ?? 2) - (QUALITY_ORDER[b.xml.quality ?? ""] ?? 2) || a.piece.title.localeCompare(b.piece.title));
+    .sort(
+      (a, b) =>
+        Number(reconverting(a, here)) - Number(reconverting(b, here)) ||
+        Number(toSplit(a)) - Number(toSplit(b)) ||
+        (QUALITY_ORDER[a.xml.quality ?? ""] ?? 2) - (QUALITY_ORDER[b.xml.quality ?? ""] ?? 2) ||
+        a.piece.title.localeCompare(b.piece.title),
+    );
+  rvList = list.filter((it) => !reconverting(it, here));
+  // keep only what is still on show, so a batch button never acts on something out of sight
+  const open = new Map(rvList.map((it) => [it.xml.name, it] as const));
+  for (const k of [...rvSelected.keys()]) {
+    const it = open.get(k);
+    if (it) rvSelected.set(k, it);
+    else rvSelected.delete(k);
+  }
   const rows = list.slice(0, SHOWN).map((it, i) => {
+    const redo = reconverting(it, here);
     const row = li(it.piece.title, [it.piece.composer, it.xml.edition || it.xml.variant].filter(Boolean).join(" · "));
-    const v = verdict(it, mine);
-    const badge = v || (it.xml.quality === "UNRELIABLE" ? "unreliable" : it.xml.quality === "REVIEW" ? "review" : "");
+    const verdictNow = v(it);
+    const badge = redo ? "reconverting" : verdictNow || (it.xml.quality === "UNRELIABLE" ? "unreliable" : it.xml.quality === "REVIEW" ? "review" : "");
     if (toSplit(it))
       row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: "rv-badge split", textContent: "To split" }));
     if (badge) {
-      const b = Object.assign(document.createElement("span"), { className: `rv-badge ${badge}`, textContent: { approved: "Approved", rejected: "Rejected", unreliable: "Likely wrong", review: "Check" }[badge] ?? badge });
+      const b = Object.assign(document.createElement("span"), {
+        className: `rv-badge ${badge}`,
+        textContent: { approved: "Approved", rejected: "Rejected", unreliable: "Likely wrong", review: "Check", reconverting: "Reconverting" }[badge] ?? badge,
+      });
       row.firstElementChild?.append(b);
     }
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.className = "cv-rv-box";
+    box.checked = rvSelected.has(it.xml.name);
+    box.disabled = redo; // waiting for the PC: nothing to approve or reject yet
+    box.setAttribute("aria-label", `Select ${it.piece.title}`);
+    box.addEventListener("change", () => {
+      if (box.checked) rvSelected.set(it.xml.name, it);
+      else rvSelected.delete(it.xml.name);
+      redoArmed = false;
+      updateRvActs();
+    });
+    const lab = document.createElement("label");
+    lab.className = "cv-row";
+    lab.append(box, ...Array.from(row.childNodes));
     const open = Object.assign(document.createElement("button"), { type: "button", className: "cv-rv-open", textContent: "Review" });
     open.setAttribute("aria-label", `Review ${it.piece.title}`);
     open.addEventListener("click", () => void openAt(list, i));
-    row.append(open);
+    row.replaceChildren(lab, open);
     return row;
   });
   ui.rvList.replaceChildren(...rows);
   if (list.length > SHOWN) ui.rvList.append(li(`…and ${list.length - SHOWN} more. Search to narrow the list.`));
   if (!list.length) ui.rvList.append(li(want === "todo" ? (all.length ? "Nothing left to review." : "No conversions yet.") : "None."));
+  updateRvActs();
+}
+
+/** The batch buttons: shown while anything is ticked, with how many each one would act on. */
+function updateRvActs(): void {
+  const n = rvSelected.size;
+  const pdfs = [...rvSelected.values()].filter((it) => it.pdf).length;
+  ui.rvActs.hidden = n === 0;
+  ui.rvNone.disabled = n === 0 || rvBusy;
+  ui.rvAll.disabled = !rvList.length || rvBusy;
+  ui.rvCount.textContent = `${n} selected`;
+  ui.rvApprove.textContent = `Approve ${n}`;
+  ui.rvReject.textContent = `Reject ${n}`;
+  ui.rvRedo.textContent = redoArmed ? `Sure? Reconvert ${pdfs}` : `Reconvert ${pdfs}`;
+  ui.rvApprove.disabled = ui.rvReject.disabled = n === 0 || rvBusy;
+  ui.rvRedo.disabled = pdfs === 0 || rvBusy;
+}
+
+/** Ticks every conversion on show (not only the first rows drawn). */
+function selectAllReviews(): void {
+  for (const it of rvList) rvSelected.set(it.xml.name, it);
+  redoArmed = false;
+  for (const b of ui.rvList.querySelectorAll<HTMLInputElement>(".cv-rv-box")) if (!b.disabled) b.checked = true;
+  updateRvActs();
+}
+
+/** Shows the rejected conversions (if the filter hid them) and ticks them all, ready for Reconvert. */
+function selectRejected(): void {
+  if (ui.rvFilter.value !== "rejected" && ui.rvFilter.value !== "all") ui.rvFilter.value = "rejected";
+  renderReviews();
+  const mine = reviewedHere.all();
+  const here = reconvertHere.all();
+  const rejected = rvList.filter((it) => verdict(it, mine, here) === "rejected");
+  for (const it of rejected) rvSelected.set(it.xml.name, it);
+  redoArmed = false;
+  renderReviews();
+  status(rejected.length ? `Selected ${rejected.length} rejected conversion${rejected.length > 1 ? "s" : ""}.` : "Nothing rejected to select.");
+}
+
+/** Approves or rejects every ticked conversion as it is (no fixes, no note), one small file each. */
+async function batchVerdict(v: Verdict): Promise<void> {
+  const lib = library();
+  const items = [...rvSelected.values()];
+  if (!lib || !items.length || rvBusy) return;
+  rvBusy = true;
+  updateRvActs();
+  const word = v === "approved" ? "Approv" : "Reject";
+  let done = 0;
+  try {
+    for (const it of items) {
+      status(`${word}ing ${done + 1} of ${items.length}…`);
+      await saveVerdict(lib, it.piece, it.xml, v);
+      rvSelected.delete(it.xml.name);
+      done++;
+    }
+    status(`${word}ed ${done}.`);
+  } catch (e) {
+    status(`${word}ed ${done} of ${items.length}, then: ${(e as Error).message}`, "error");
+  } finally {
+    rvBusy = false;
+    redoArmed = false;
+    renderReviews();
+  }
+}
+
+/**
+ * Asks the PC to convert the ticked PDFs again. It sets the old MusicXML aside (as <name>.prev) first, and puts it
+ * back if the new conversion fails, so nothing is lost. Scores that weren't rejected take a second tap.
+ */
+async function batchReconvert(): Promise<void> {
+  const lib = library();
+  const items = [...rvSelected.values()].filter((it) => it.pdf);
+  if (!lib || !items.length || rvBusy) return;
+  const mine = reviewedHere.all();
+  const kept = items.filter((it) => verdict(it, mine) !== "rejected").length;
+  if (kept && !redoArmed) {
+    redoArmed = true;
+    updateRvActs();
+    status(`${kept} of these ${kept > 1 ? "weren't" : "wasn't"} rejected. Reconverting replaces ${kept > 1 ? "their" : "its"} MusicXML and any fixes (the old one is kept as .prev). Tap again to go ahead.`, "error");
+    return;
+  }
+  rvBusy = true;
+  redoArmed = false;
+  updateRvActs();
+  status(`Asking your PC to reconvert ${items.length}…`);
+  try {
+    await lib.requestConversion(items.map((it) => ({ piece: it.piece, file: it.pdf! })), new Date(), true);
+    const here = reconvertHere.all();
+    const at = new Date().toISOString();
+    const verdicts = reviewedHere.all();
+    for (const it of items) {
+      here[it.pdf!.name] = at;
+      delete verdicts[it.xml.name];
+      rvSelected.delete(it.xml.name);
+    }
+    reconvertHere.save(here);
+    reviewedHere.save(verdicts);
+    libraryChanged();
+    status(`Queued ${items.length} to reconvert. Your PC sets the old MusicXML aside and converts them again; they come back here to review. The Queue tab shows progress.`);
+    void loadPc();
+  } catch (e) {
+    status((e as Error).message, "error");
+  } finally {
+    rvBusy = false;
+    renderReviews();
+  }
 }
 
 // ---- the To split list (in the Review tab) ----
@@ -495,12 +675,15 @@ async function removeSelected(): Promise<void> {
   try {
     const { removed, failed } = await lib.cancelConversion(names);
     const mine = requestedHere.all();
+    const again = reconvertHere.all();
     for (const n of removed) {
       removedHere.add(n);
       qSelected.delete(n);
       mine.delete(requestNameOf(n));
+      delete again[n]; // a Reconvert taken back: the score stays as it was
     }
     requestedHere.save(mine);
+    reconvertHere.save(again);
     render();
     renderQueue();
     libraryChanged();
@@ -522,7 +705,7 @@ let nowBars: { bar: HTMLProgressElement; time: HTMLElement; base: number; avg: n
 
 function renderQueue(): void {
   if (ui.queue.hidden) return; // nothing to draw while the list tab is showing
-  const v = buildQueue(pc, index, names, requestedHere.all(), Date.now(), removedHere);
+  const v = buildQueue(pc, index, names, requestedHere.all(), Date.now(), removedHere, new Set(Object.keys(reconvertHere.all())));
   const online = !!pc && pcOnline(pc);
   ui.qBatch.hidden = !v.batch;
   if (v.batch) {
@@ -634,6 +817,16 @@ ui.tabPick.addEventListener("click", () => showTab("pick"));
 ui.tabQueue.addEventListener("click", () => showTab("queue"));
 ui.tabReview.addEventListener("click", () => showTab("review"));
 ui.rvFilter.addEventListener("change", renderReviews);
+ui.rvAll.addEventListener("click", selectAllReviews);
+ui.rvRejected.addEventListener("click", selectRejected);
+ui.rvNone.addEventListener("click", () => {
+  rvSelected.clear();
+  redoArmed = false;
+  renderReviews();
+});
+ui.rvApprove.addEventListener("click", () => void batchVerdict("approved"));
+ui.rvReject.addEventListener("click", () => void batchVerdict("rejected"));
+ui.rvRedo.addEventListener("click", () => void batchReconvert());
 ui.splitFile.addEventListener("change", async () => {
   const f = ui.splitFile.files?.[0];
   ui.splitFile.value = ""; // the same file can be picked again
