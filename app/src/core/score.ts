@@ -182,7 +182,7 @@ export function parseScore(xml: string | Document, part?: string, fallbackTitle 
           if (met && perMinute) {
             let unit = BEAT_UNITS[(childText(met, "beat-unit") ?? "quarter").trim()] ?? 1;
             if (child(met, "beat-unit-dot")) unit *= 1.5;
-            const bpm = num(perMinute.replace(/[^0-9.]/g, ""));
+            const bpm = num(/\d+(?:\.\d+)?/.exec(perMinute)?.[0] ?? ""); // "c. 72" is 72
             if (bpm > 0) tempos.push([pos, bpm * unit]);
           }
         }

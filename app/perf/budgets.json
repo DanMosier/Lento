@@ -12,6 +12,8 @@
   "fit-relayouts": 1,
   "start-playback-ms": 250,
   "tap-note-ms": 250,
+  "save-tempo-ms": 1500,
+  "save-tempo-relayouts": 0,
   "transpose-score-ms": 2500,
   "change-clef-ms": 2500,
   "check-3min-ms": 10000,

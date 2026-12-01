@@ -227,6 +227,18 @@ export class DriveLibrary {
     await this.drive.putText(folderId, name, xml, "application/vnd.recordare.musicxml+xml", f?.id);
   }
 
+  /**
+   * Saves a score changed in Practice (such as a new default tempo): as `<score>.fixed` for the PC's watcher to put
+   * in place, and as this device's copy right away, so opening it here again shows the change before the PC has
+   * run. When the PC replaces the score in Drive, its newer copy is downloaded as usual.
+   */
+  async saveScore(pieceId: string, scoreName: string, xml: string): Promise<void> {
+    await this.writeFixedScore(pieceId, scoreName, xml);
+    const key = `pieces/${pieceId}/${scoreName}`;
+    const saved = await this.cache.get(key);
+    if (saved) await this.cache.put(key, { ...saved, data: new TextEncoder().encode(xml).buffer as ArrayBuffer });
+  }
+
   /** A PDF's bytes, fetched fresh and not kept for offline use (for splitting, which needs Drive anyway). */
   async downloadPdf(piece: Piece, file: LibraryFile): Promise<ArrayBuffer> {
     const f = await this.drive.child(await this.folder(["pieces", piece.id]), file.name);

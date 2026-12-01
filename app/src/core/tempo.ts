@@ -1,0 +1,68 @@
+/**
+ * Changing how fast a score is written: every tempo in it, scaled by one factor. Used by Practice's "Save as default
+ * tempo", so the speed chosen with the tempo slider becomes the score's own and the slider goes back to 100%.
+ */
+import { DEFAULT_TEMPO } from "./score";
+
+const round = (n: number): string => String(Math.max(1, Math.round(n)));
+
+/**
+ * Multiplies every tempo in `doc` by `factor`: the sound tempo players follow (`<sound tempo>`) and the number in
+ * every metronome mark (♩ = 72 becomes ♩ = 61 at 0.85), each rounded to a whole number. Words like "Allegro" stay.
+ * A score with no tempo at all gets one: ♩ = the default tempo × factor at the start of the first part, with a
+ * silent sound tempo at the start of every other part, so whichever part is practised plays at it.
+ * Returns how many tempo values changed (or were added).
+ */
+export function scaleTempos(doc: Document, factor: number): number {
+  if (!(factor > 0) || !Number.isFinite(factor)) throw new Error("That tempo can't be saved.");
+  let changed = 0;
+  for (const snd of Array.from(doc.getElementsByTagName("sound"))) {
+    const t = parseFloat(snd.getAttribute("tempo") ?? "");
+    if (!(t > 0)) continue;
+    snd.setAttribute("tempo", round(t * factor));
+    changed++;
+  }
+  for (const met of Array.from(doc.getElementsByTagName("metronome"))) {
+    const pm = Array.from(met.children).find((c) => c.localName === "per-minute");
+    const text = pm?.textContent ?? "";
+    const m = /\d+(?:\.\d+)?/.exec(text);
+    if (!pm || !m || !(+m[0] > 0)) continue; // e.g. ♩ = ♪ (a metric modulation) has no number
+    pm.textContent = text.slice(0, m.index) + round(+m[0] * factor) + text.slice(m.index + m[0].length);
+    changed++;
+  }
+  if (!changed) changed = addTempo(doc, DEFAULT_TEMPO * factor);
+  return changed;
+}
+
+/** Puts a first tempo in a score that has none (see scaleTempos). */
+function addTempo(doc: Document, bpm: number): number {
+  const parts = Array.from(doc.documentElement?.children ?? []).filter((c) => c.localName === "part");
+  const value = round(bpm);
+  parts.forEach((part, i) => {
+    const m = Array.from(part.children).find((c) => c.localName === "measure");
+    if (!m) return;
+    const ns = m.namespaceURI;
+    const make = (tag: string, text?: string) => {
+      const el = doc.createElementNS(ns, tag);
+      if (text != null) el.textContent = text;
+      return el;
+    };
+    const snd = make("sound");
+    snd.setAttribute("tempo", value);
+    let add: Element = snd;
+    if (i === 0) {
+      const dir = make("direction");
+      dir.setAttribute("placement", "above");
+      const dt = make("direction-type");
+      const met = make("metronome");
+      met.append(make("beat-unit", "quarter"), make("per-minute", value));
+      dt.append(met);
+      dir.append(dt, snd);
+      add = dir;
+    }
+    // after the measure's opening print and attributes, before its first note
+    const before = Array.from(m.children).find((c) => c.localName !== "print" && c.localName !== "attributes") ?? null;
+    m.insertBefore(add, before);
+  });
+  return parts.length ? 1 : 0;
+}

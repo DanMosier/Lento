@@ -32,6 +32,18 @@ test("tempo slider changes the tempo shown", async ({ page }) => {
   await expect(page.locator("#tempo-out")).toContainText("50%");
 });
 
+test("tempo slider goes from 10% to 200%, and a score from a file saves its new tempo as a download", async ({ page }) => {
+  await openScoreFile(page, SOLO_XML);
+  await scoreReady(page);
+  await expect(page.locator("#tempo")).toHaveAttribute("min", "10");
+  await expect(page.locator("#tempo")).toHaveAttribute("max", "200");
+  await page.locator("#tempo").fill("150");
+  const [file] = await Promise.all([page.waitForEvent("download"), page.click("#tempo-save")]);
+  expect(file.suggestedFilename()).toBe("test.musicxml");
+  await expect(page.locator("#tempo")).toHaveValue("100");
+  await expect(page.locator("#tempo-out")).toContainText("100% · 135 bpm");
+});
+
 test("transposing and changing clef redraw the score", async ({ page }) => {
   await openScoreFile(page, SOLO_XML);
   await scoreReady(page);

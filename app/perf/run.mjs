@@ -143,6 +143,19 @@ try {
   await page.waitForTimeout(500);
   await page.click("#play");
 
+  // 3d. Save as default tempo on the long score: every tempo is rewritten and the score re-read, but the long page
+  // must not be laid out again (that is seconds of frozen screen)
+  const tempoWas = await page.inputValue("#tempo");
+  await page.locator("#tempo").fill("80");
+  const layoutsBefore = (await measure("relayout-score")).length + (await measure("render-score")).length;
+  t = await now();
+  await page.click("#tempo-save");
+  await page.waitForFunction(() => document.getElementById("status").textContent.includes("Default tempo saved"));
+  results["save-tempo-ms"] = (await now()) - t;
+  results["save-tempo-longest-block-ms"] = await longestTask(t);
+  results["save-tempo-relayouts"] = (await measure("relayout-score")).length + (await measure("render-score")).length - layoutsBefore;
+  await page.locator("#tempo").fill(tempoWas);
+
   // 4. Start and stop playback on the 3-minute score
   await page.setInputFiles("#score-file", join(tmp, "take-score.musicxml"));
   await waitFor("open-score", 3);
