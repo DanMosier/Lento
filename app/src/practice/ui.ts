@@ -5,6 +5,7 @@ import { timed } from "../core/perf";
 import { LiveMic, type MicFrame } from "../core/live-pitch";
 import { defaultPart, listParts, midiName, parseScore, partXml, quickPartList, scoreText, type Score } from "../core/score";
 import { customPitch, customTiming } from "../core/tolerance";
+import { barsLabel, countInBars } from "../core/count-in";
 import { choiceLabel, cleanChoice, pickParts, type PartChoice } from "./parts";
 import { analyze, DEFAULT_SETTINGS, PITCH_WINDOWS, TIMING_WINDOWS, type Analysis, type NoteResult, type Strictness } from "./analyze";
 import { type PitchTrack } from "./pitch";
@@ -39,6 +40,7 @@ const ui = {
   to: $<HTMLSelectElement>("to"),
   loop: $<HTMLInputElement>("loop"),
   countIn: $<HTMLInputElement>("count-in"),
+  countInBars: $("count-in-bars"),
   click: $<HTMLSelectElement>("click"),
   accomp: $<HTMLInputElement>("accomp"),
   tapPlay: $<HTMLInputElement>("tap-play"),
@@ -482,6 +484,7 @@ async function startPlaybackNow(mute = false, tap?: TapPlay): Promise<void> {
     fromBeat: tap?.fromBeat,
     tempoFactor: +ui.tempo.value / 100,
     countIn: ui.countIn.checked,
+    countInBars: countInBars(),
     loop: (tap ? tap.loop : ui.loop.checked) && !recorder!.recording,
     click: +ui.click.value,
     mute,
@@ -1414,11 +1417,19 @@ export function closeScore(): void {
   status("Open a score to start.");
 }
 
+/** Shows the count-in length from Settings beside the box, when it's more than one bar. */
+function showCountInBars(): void {
+  const bars = countInBars();
+  ui.countInBars.textContent = bars > 1 ? ` (${barsLabel(bars)})` : "";
+}
+showCountInBars();
+
 /**
- * Called when the user opens the screen: pick up tuning, headphone delay and judging windows changed in Settings
+ * Called when the user opens the screen: pick up count-in length, tuning, headphone delay and judging windows changed in Settings
  * or the Tuner.
  */
 export function enterPractice(): void {
+  showCountInBars();
   const d = store.get<number>("avDelay");
   if (d !== null && d !== +ui.delay.value) setDelay(d);
   const before = JSON.stringify([ui.a4.value, windows()]);

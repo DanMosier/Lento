@@ -1,6 +1,6 @@
 /**
  * The Settings screen: options shared by the whole app. Each is a saved value other screens read when they open
- * (tuning "a4", headphone delay "avDelay", instrument sounds "sound", room sound "room", your own note-judging windows, and the
+ * (tuning "a4", headphone delay "avDelay", count-in length "countInBars", instrument sounds "sound", room sound "room", your own note-judging windows, and the
  * Google Drive library connection).
  */
 import { $, sharedAudio, store } from "../core/app";
@@ -8,6 +8,7 @@ import { auth, clientId, findLibrary, library, libraryChanged, libraryFolder, sa
 import { SOUND_CACHE } from "../core/sounds";
 import { mb, midiOutName, midiSupported, removeSoundFont, saveSoundFont, setMidiOutName, soundFontInfo } from "../core/user-sounds";
 import { roomOn } from "../core/room";
+import { barsLabel, countInBars, saveCountInBars } from "../core/count-in";
 import { customPitch, customTiming, saveCustomPitch, saveCustomTiming } from "../core/tolerance";
 import { publishedVersion, reloadToNewest, VERSION, versionLabel } from "../core/version";
 import { clearProblems, problems } from "../core/diag";
@@ -38,6 +39,8 @@ const ui = {
   goodCents: $<HTMLInputElement>("set-good-cents"),
   okCents: $<HTMLInputElement>("set-ok-cents"),
   timingMs: $<HTMLInputElement>("set-timing-ms"),
+  countIn: $<HTMLSelectElement>("set-count-in"),
+  countInStatus: $("set-count-in-status"),
   toleranceStatus: $("set-tolerance-status"),
   version: $("set-version"),
   checkUpdate: $<HTMLButtonElement>("set-check-update"),
@@ -156,6 +159,12 @@ ui.timingMs.addEventListener("change", () => {
   say(ui.toleranceStatus, `Practice now flags notes more than ${ms} ms early or late.`);
 });
 
+ui.countIn.addEventListener("change", () => {
+  const bars = saveCountInBars(ui.countIn.value);
+  ui.countIn.value = String(bars);
+  say(ui.countInStatus, `Practice now counts in ${barsLabel(bars)}.`);
+});
+
 ui.sound.addEventListener("change", () => {
   store.set("sound", ui.sound.value);
   showOwnSound();
@@ -268,6 +277,7 @@ export function enterSettings(): void {
   ui.sound.value = store.get<string>("sound") ?? "auto";
   showOwnSound();
   ui.room.checked = roomOn();
+  ui.countIn.value = String(countInBars());
   showTolerance();
   showProblems();
   if (!ui.driveStatus.textContent) say(ui.driveStatus, library() ? "A library folder is set." : "No library folder yet.");
