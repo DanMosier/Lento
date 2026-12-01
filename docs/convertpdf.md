@@ -167,6 +167,12 @@ Developer Mode (`WinError 1314`). To download it by hand:
 loader also fetches a vision encoder from Meta's gated Llama-3.2-11B-Vision; Lento skips that, because Legato-2's
 file already holds the encoder.
 
+Measured on this PC (RTX 4080 SUPER, December 2026), on the 7 hand-checked sheet-music-photos pages and their
+photos: Legato-2 82.5% pitch / 80.2% strict F1 at about 90 s a page, homr 98.9% / 96.8% at about 14 s. homr stays
+the default; Legato-2 is a second opinion. A system Legato-2 loses its way on (an annotation that never closes,
+often at a rehearsal letter) is read again with 4 beams, cut back to its last bar line, or left out, and the
+status line says which.
+
 Then choose **Legato** under *Engine*, or `--engine legato`. Lento finds `D:\Coding\legato\.venv` by itself
 (`--legato-python` or `LEGATO_PYTHON` point elsewhere). Legato-2's detector finds the systems on each page and each
 system is read with the music so far as context; the pages are read one at a time (the detector shrinks its image
