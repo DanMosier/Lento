@@ -82,7 +82,30 @@ test("the speed trainer starts and stops", async ({ page }) => {
   await scoreReady(page);
   await page.locator("#trainer summary").click();
   await page.click("#tr-go");
-  await expect(page.locator("#tr-go")).not.toHaveText("Start trainer");
+  // the panel folds away and the controls hide so the passage is in view; the slim bar can stop it
+  await expect(page.locator("#trainer")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#controls")).toBeHidden();
+  await expect(page.locator("#mini-trainer")).toBeVisible();
+  await expect(page.locator("#mini-play")).toBeHidden();
+  await expect(page.locator("#mini-info")).toContainText("Pass 1");
+  await page.click("#mini-trainer");
+  // stopping brings the controls and the trainer panel (with its pass list) back
+  await expect(page.locator("#controls")).toBeVisible();
+  await expect(page.locator("#trainer")).toHaveAttribute("open", "");
+  await expect(page.locator("#tr-go")).toHaveText("Start trainer");
+  await expect(page.locator("#mini-bar")).toBeHidden();
+});
+
+test("controls can be shown again while the speed trainer runs", async ({ page }) => {
+  await openScoreFile(page, SOLO_XML);
+  await scoreReady(page);
+  await page.locator("#trainer summary").click();
+  await page.click("#tr-go");
+  await expect(page.locator("#controls")).toBeHidden();
+  await page.click("#mini-show");
+  await expect(page.locator("#controls")).toBeVisible();
+  await page.locator("#trainer summary").click();
+  await expect(page.locator("#tr-go")).toHaveText("Stop trainer");
   await page.click("#tr-go");
   await expect(page.locator("#tr-go")).toHaveText("Start trainer");
 });
