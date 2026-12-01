@@ -174,3 +174,22 @@ def test_cli_says_which_file_is_missing(tmp_path: Path, capsys) -> None:
     _write(folder, "beethoven_sonata-op5-1__cello.musicxml", _score([("Cello", _bars("cdefg"))]))
     assert cli.main(["join", "beethoven_sonata-op5-1", "--root", str(tmp_path)]) == 2
     assert "--score" in capsys.readouterr().err
+
+
+def test_part_printed_after_the_score_is_left_out(tmp_path: Path) -> None:
+    # a score PDF with the cello part on its last pages: those bars come out as piano bars with an empty left hand
+    piano = _bars("cdefgabcdefgabcdefga", staves=2)
+    appended = [_measure(21 + i, [("C", 4)]) for i in range(20)]
+    part = _write(tmp_path, "cello.musicxml", _score([("Cello", _bars("cdefgabcdefgabcdefga"))]))
+    score = _write(tmp_path, "score.musicxml", _score([("Piano", piano + appended)]))
+    out = tmp_path / "joined.musicxml"
+    report = J.join(part, score, out, "Cello")
+    assert report.dropped_tail == 20 and report.joined_bars == 20 and not report.added_to_part
+    assert "last 20 bars" in report.summary()
+    assert [len(p.findall("measure")) for p in ET.parse(out).getroot().findall("part")] == [20, 20]
+
+
+def test_a_short_one_hand_ending_is_kept() -> None:
+    piano = _bars("cdefgabcdefgabcdefga", staves=2) + [_measure(21 + i, [("C", 4)]) for i in range(3)]
+    part = ET.fromstring(_score([("Piano", piano)])).find("part")
+    assert J.appended_part(part) == 0

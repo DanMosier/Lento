@@ -42,13 +42,18 @@ class JoinReport:
     joined_bars: int = 0
     added_to_part: list[int] = field(default_factory=list)  # joined bar numbers where the part got a rest bar
     added_to_score: list[int] = field(default_factory=list)  # ... where the score (piano) got one
+    dropped_tail: int = 0  # bars cut from the end of the score: the part printed after it, read as the piano's top staff
+
 
     def summary(self) -> str:
         text = f"{self.joined_bars} bars (part {self.part_bars}, score {self.score_bars})"
+        if self.dropped_tail:
+            text += (f"; left out the score's last {self.dropped_tail} bars, which have music on one staff only"
+                     " (the part printed after the score)")
         if self.added_to_part:
-            text += f"; rest bars added to the part at m. {_ranges(self.added_to_part)}"
+            text += f"; {len(self.added_to_part)} rest bars added to the part at m. {_ranges(self.added_to_part)}"
         if self.added_to_score:
-            text += f"; rest bars added to the piano at m. {_ranges(self.added_to_score)}"
+            text += f"; {len(self.added_to_score)} rest bars added to the piano at m. {_ranges(self.added_to_score)}"
         return text
 
 
@@ -223,6 +228,25 @@ def _rebuild(part: ET.Element, picks: list[int | None]) -> list[int]:
     return added
 
 
+MIN_TAIL = 16  # an appended part is at least this many bars, and a tenth of the file
+
+
+def appended_part(part: ET.Element) -> int:
+    """How many bars at the end of a two-staff part have notes on the top staff only. A score PDF often has the
+    instrument's part printed after it, and the converter reads those pages as more of the piano. 0 if none."""
+    measures = part.findall("measure")
+    if _one_staff(part):
+        return 0
+    tail = 0
+    for measure in reversed(measures):
+        if any(n.findtext("staff", "1").strip() != "1" and n.find("rest") is None for n in measure.findall("note")):
+            break
+        tail += 1
+    if tail < MIN_TAIL or tail < len(measures) // 10 or tail == len(measures):
+        return 0
+    return tail
+
+
 def _one_staff(part: ET.Element) -> bool:
     return all((s.text or "1").strip() == "1" for s in part.iter("staves"))
 
@@ -254,8 +278,14 @@ def join(part_xml: Path, score_xml: Path, out: Path, instrument: str = "") -> Jo
         raise ValueError(f"{score_xml.name} has no other instrument to join with")
 
     guide = max(keep, key=lambda p: len(p.findall("measure")))  # usually the piano
+    tail = appended_part(guide)
+    if tail:
+        end = len(guide.findall("measure")) - tail
+        for p in keep:
+            for m in p.findall("measure")[end:]:
+                p.remove(m)
     pairs = align(bars(solo), bars(guide))
-    report = JoinReport(len(solo.findall("measure")), len(guide.findall("measure")), len(pairs))
+    report = JoinReport(len(solo.findall("measure")), len(guide.findall("measure")) + tail, len(pairs), dropped_tail=tail)
     report.added_to_part = _rebuild(solo, [a for a, _ in pairs])
     report.added_to_score = []
     for p in keep:
