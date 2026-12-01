@@ -497,6 +497,10 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
     Rows marked "check" are not moved by apply: a second download of the same file, a file that looks like a piece
     already in pieces/, or a scan without a name. The note column says which; change action to "move" to file it."""
     path = lib.root / PLAN
+    if fresh:
+        from lento_library import lookup
+
+        lookup.forget(lib)  # new guesses for every file: look them all up again
     old = {} if fresh else {r["source"]: r for r in read_csv(path)}
     files = scan(lib)
     prefixes, titles = _library_prefixes(lib)
@@ -753,6 +757,9 @@ def edit_plan(lib: Library, edits: dict) -> tuple[int, list[str]]:
             changed += 1
     if changed:
         write_csv(path, PLAN_COLUMNS, rows)
+        from lento_library import lookup
+
+        lookup.mark_done(lib, [s for s in (edits or {}) if s in by_source])
     return changed, problems
 
 
