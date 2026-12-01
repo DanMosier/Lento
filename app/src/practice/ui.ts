@@ -6,6 +6,7 @@ import { LiveMic, type MicFrame } from "../core/live-pitch";
 import { defaultPart, listParts, midiName, parseScore, partXml, quickPartList, scoreText, type Score } from "../core/score";
 import { customPitch, customTiming } from "../core/tolerance";
 import { barsLabel, countInBars } from "../core/count-in";
+import { holdSettings } from "../core/hold-settings";
 import { choiceLabel, cleanChoice, pickParts, type PartChoice } from "./parts";
 import { analyze, DEFAULT_SETTINGS, PITCH_WINDOWS, TIMING_WINDOWS, type Analysis, type NoteResult, type Strictness } from "./analyze";
 import { type PitchTrack } from "./pitch";
@@ -334,12 +335,12 @@ async function openFile(name: string, text: string, from: string | null = null):
  */
 function readScore(doc: Document, v: ScoreView, title: string, picked?: PartChoice): Score & { full: Document } {
   const parts = doc.documentElement?.localName === "score-partwise" && !doc.getElementsByTagName("parsererror").length ? listParts(doc) : [];
-  if (isPlain(v) || !parts.length) return Object.assign(parseScore(doc, picked?.practise, title), { full: doc }); // explains a bad file
+  if (isPlain(v) || !parts.length) return Object.assign(parseScore(doc, picked?.practise, title, holdSettings()), { full: doc }); // explains a bad file
   const first = defaultPart(parts).id;
   const c = (picked && cleanChoice(parts, picked)) ?? { practise: first, shown: [first] };
   const copy = new DOMParser().parseFromString(partXml(doc, c.shown), "application/xml");
   applyView(copy, v, c.shown, c.practise);
-  const s = parseScore(copy, c.practise, title);
+  const s = parseScore(copy, c.practise, title, holdSettings());
   s.parts = parts; // the part picker still offers every part
   return Object.assign(s, { full: doc });
 }
@@ -525,7 +526,7 @@ function follow(): void {
 function accompaniment(): Score[] {
   if (!ui.accomp.checked || !choice || !fullDoc) return [];
   const doc = score?.doc ?? fullDoc; // transposed with the practised part when the view is
-  accompParts ??= choice.shown.filter((id) => id !== choice!.practise).map((id) => parseScore(doc!, id));
+  accompParts ??= choice.shown.filter((id) => id !== choice!.practise).map((id) => parseScore(doc!, id, undefined, holdSettings()));
   return accompParts;
 }
 
@@ -539,6 +540,8 @@ async function startPlaybackNow(mute = false, tap?: TapPlay): Promise<void> {
   audio();
   roomOut(ctx!); // picks up the Room sound setting
   const parts = [score, ...accompaniment()];
+  const holds = holdSettings(); // Settings may have changed since the score opened
+  for (const p of parts) p.setHolds(holds);
   await player!.play({
     parts,
     fromMeasure: tap?.fromMeasure ?? +ui.from.value,
@@ -795,7 +798,7 @@ async function checkNow(): Promise<void> {
   if (!take || !score) return;
   await new Promise((r) => setTimeout(r, 30)); // let the status paint
   try {
-    const fresh = parseScore(plainXml, score.partId, score.title); // a copy of the shown parts, to color
+    const fresh = parseScore(plainXml, score.partId, score.title, holdSettings()); // a copy of the shown parts, to color
     const s = settings();
     if (!track || track.take !== take || track.a4 !== s.a4) {
       const t = take;
@@ -966,6 +969,7 @@ async function startWait(): Promise<void> {
   mic = m;
   judge = new WaitJudge(steps, { cents: s.okCents, holdMs: 150 });
   waitAccomp = accompaniment();
+  for (const p of [score, ...waitAccomp]) p?.setHolds(holdSettings());
   mic.onFrame = (f) => onMicFrame(f, s.a4);
   waitStarted = performance.now();
   wrongInRow = 0;
@@ -1199,7 +1203,7 @@ async function trainerPass(t: Float32Array): Promise<void> {
   try {
     const s = settings();
     const pitch = await timed("track-pitch", () => trackPitchAsync(t, s.a4));
-    const a = await timed("analyze", () => analyze(parseScore(plainXml, score!.partId, score!.title), pitch, s));
+    const a = await timed("analyze", () => analyze(parseScore(plainXml, score!.partId, score!.title, holdSettings()), pitch, s));
     if (!trainer) return; // stopped while listening
     analysis = a;
     take = t;

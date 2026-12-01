@@ -45,3 +45,17 @@ test("count-in length set here shows beside Practice's Count-in box and stays af
   await openScreen(page, "settings");
   await expect(page.locator("#set-count-in")).toHaveValue("2");
 });
+
+test("fermata and caesura lengths start at 2× and 1 beat, and stay after reloading", async ({ page }) => {
+  await openScreen(page, "settings");
+  await expect(page.locator("#set-fermata")).toHaveValue("2");
+  await expect(page.locator("#set-caesura")).toHaveValue("1");
+  await page.locator("#set-fermata").selectOption("3");
+  await expect(page.locator("#set-holds-status")).toContainText("held 3× as long");
+  await page.locator("#set-caesura").selectOption("0");
+  await expect(page.locator("#set-holds-status")).toContainText("no pause");
+  await page.reload();
+  await openScreen(page, "settings");
+  await expect(page.locator("#set-fermata")).toHaveValue("3");
+  await expect(page.locator("#set-caesura")).toHaveValue("0");
+});

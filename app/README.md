@@ -11,6 +11,9 @@ the PC and Drive, read [How Lento works](../docs/how-it-works.md) first.
 count-in and a metronome (whole notes down to 16ths) and a moving cursor that can allow for headphone delay, record yourself, and see every note colored by intonation and
 timing, judged as strictly as you choose (pitch and timing separately: a preset, or Custom for your own windows set in
 Settings, such as ±15 cents and ±80 ms).
+**Fermatas and caesuras** have no length in MusicXML, so playback holds a fermata 2× as long and pauses 1 beat at a
+caesura (half that at a breath mark) by default; both are set in Settings. The cursor and the check of a recording
+follow the same timing, and a score that writes its own slower tempo for a fermata plays as written.
 **Transpose** moves the score up or down by up to an octave (all shown parts together, respelled for the new key),
 and **Clef** shows your part in bass, tenor, alto or treble clef throughout. Both are saved for each score. They
 change a copy of the MusicXML before it's read, so playback, wait mode and the check of a recording all use the

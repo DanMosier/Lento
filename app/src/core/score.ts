@@ -6,6 +6,7 @@
  * the score (for example colors). Mirrors lento_core/score.py.
  */
 import { unzipSync, strFromU8 } from "fflate";
+import { cleanHolds, NO_HOLDS, type HoldSettings } from "./holds";
 
 const STEP: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 export const NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
@@ -56,7 +57,16 @@ export interface Score {
   totalBeats: number;
   doc: Document;
   warnings: string[];
+  /** Seconds from the start to `beat`, at the written tempo, with fermatas held and caesuras paused (see setHolds). */
   secondsAt(beat: number): number;
+  /** Like secondsAt, for a note that ends at `beat`: a caesura's pause right there is silence, not part of the note. */
+  soundEndAt(beat: number): number;
+  /** `beat` counted as played: a held fermata counts for more beats, a caesura's pause adds beats. */
+  heldBeat(beat: number): number;
+  /** How long fermatas are held and caesuras pause; recomputes every note's startSec and durationSec. */
+  setHolds(h: HoldSettings): void;
+  /** The fermatas and caesuras found in the score (in every part, so all parts keep together). */
+  holdMarks: HoldMarks;
   measureRange(first: string, last: string): [number, number];
 }
 
@@ -120,7 +130,7 @@ export function listParts(doc: Document): PartInfo[] {
  * Parse one part. `part` is a part id or part of its name; without it the first
  * part named like a cello is used, else the first part.
  */
-export function parseScore(xml: string | Document, part?: string, fallbackTitle = "Untitled"): Score {
+export function parseScore(xml: string | Document, part?: string, fallbackTitle = "Untitled", holds: HoldSettings = NO_HOLDS): Score {
   const doc = typeof xml === "string" ? new DOMParser().parseFromString(xml, "application/xml") : xml;
   const root = doc.documentElement;
   if (!root || root.localName === "parsererror" || doc.getElementsByTagName("parsererror").length) {
@@ -260,7 +270,7 @@ export function parseScore(xml: string | Document, part?: string, fallbackTitle 
   notes.sort((a, b) => a.beat - b.beat || b.midi - a.midi);
   notes.forEach((n, i) => (n.index = i));
 
-  const secondsAt = (beat: number): number => {
+  const baseSeconds = (beat: number): number => {
     let secs = 0;
     let lastBeat = 0;
     let bpm = tempos[0][1];
@@ -272,10 +282,54 @@ export function parseScore(xml: string | Document, part?: string, fallbackTitle 
     }
     return secs + ((beat - lastBeat) * 60) / bpm;
   };
-  for (const n of notes) {
-    n.startSec = secondsAt(n.beat);
-    n.durationSec = secondsAt(n.beat + n.duration) - n.startSec;
-  }
+  const bpmAt = (beat: number): number => {
+    let bpm = tempos[0][1];
+    for (const [tb, tbpm] of tempos) if (tb <= beat + 1e-9) bpm = tbpm;
+    return bpm;
+  };
+  const marks = scoreHoldMarks(doc, partEl);
+  const plan = { stretches: [] as Stretch[], beatPre: [0], secPre: [0], maxLen: 0 };
+  const extra = (beat: number, sec: boolean): number => {
+    const list = plan.stretches;
+    if (!list.length) return 0;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].to <= beat) lo = mid + 1;
+      else hi = mid;
+    }
+    let total = sec ? plan.secPre[lo] : plan.beatPre[lo]; // stretches wholly before `beat`
+    for (let i = lo; i < list.length && list[i].to < beat + plan.maxLen; i++) {
+      const st = list[i];
+      if (st.from < beat) total += (Math.min(beat, st.to) - st.from) * (sec ? st.secPerBeat : st.beats);
+    }
+    return total;
+  };
+  const secondsAt = (beat: number): number => baseSeconds(beat) + extra(beat, true);
+  const soundEndAt = (beat: number): number => {
+    let t = secondsAt(beat);
+    for (const st of plan.stretches) if (st.pause && Math.abs(st.to - beat) < 1e-6) t -= (st.to - st.from) * st.secPerBeat;
+    return t;
+  };
+  const heldBeat = (beat: number): number => beat + extra(beat, false);
+  const setHolds = (h: HoldSettings): void => {
+    plan.stretches = holdStretches(marks, cleanHolds(h), tempos, bpmAt);
+    plan.beatPre = [0];
+    plan.secPre = [0];
+    plan.maxLen = 0;
+    for (const st of plan.stretches) {
+      plan.beatPre.push(plan.beatPre[plan.beatPre.length - 1] + (st.to - st.from) * st.beats);
+      plan.secPre.push(plan.secPre[plan.secPre.length - 1] + (st.to - st.from) * st.secPerBeat);
+      plan.maxLen = Math.max(plan.maxLen, st.to - st.from);
+    }
+    plan.maxLen += 1e-6;
+    for (const n of notes) {
+      n.startSec = secondsAt(n.beat);
+      n.durationSec = soundEndAt(n.beat + n.duration) - n.startSec;
+    }
+  };
+  setHolds(holds);
 
   return {
     title,
@@ -291,6 +345,10 @@ export function parseScore(xml: string | Document, part?: string, fallbackTitle 
     doc,
     warnings,
     secondsAt,
+    soundEndAt,
+    heldBeat,
+    setHolds,
+    holdMarks: marks,
     measureRange(first: string, last: string): [number, number] {
       const a = measures.indexOf(first);
       const b = measures.lastIndexOf(last);
@@ -343,4 +401,110 @@ export function quickPartList(xml: string): PartInfo[] {
     }
   }
   return listParts(new DOMParser().parseFromString(xml, "application/xml"));
+}
+
+export interface HoldMarks {
+  /** Beat spans held under a fermata, merged across parts, in order. */
+  fermatas: [number, number][];
+  /** Beats where a pause comes before the next note: a caesura (full pause) or breath mark (half). */
+  pauses: { beat: number; breath: boolean }[];
+}
+
+/** A stretch of the timeline that lasts longer than written: each beat in it adds `beats` beats and `secPerBeat` seconds. */
+interface Stretch {
+  from: number;
+  to: number;
+  beats: number;
+  secPerBeat: number;
+  pause: boolean;
+}
+
+const PAUSE_SPAN = 1 / 1024; // a pause is a very slow sliver of beat just before the note after it, so time never jumps
+
+function holdStretches(marks: HoldMarks, h: HoldSettings, tempos: [number, number][], bpmAt: (b: number) => number): Stretch[] {
+  const out: Stretch[] = [];
+  if (h.fermata > 1)
+    for (const [from, to] of marks.fermatas) {
+      // a file that slows down for the fermata itself (a tempo change at it and another by its end) is played as written
+      const slows = tempos.some((t) => t[0] > 0 && t[0] >= from - 1e-6 && t[0] < to - 1e-6) && tempos.some((t) => t[0] > from + 1e-6 && t[0] <= to + 1e-6);
+      if (!slows && to > from) out.push({ from, to, beats: h.fermata - 1, secPerBeat: ((h.fermata - 1) * 60) / bpmAt(from), pause: false });
+    }
+  if (h.caesura > 0)
+    for (const p of marks.pauses) {
+      const beats = (p.breath ? h.caesura / 2 : h.caesura) / PAUSE_SPAN;
+      out.push({ from: p.beat - PAUSE_SPAN, to: p.beat, beats, secPerBeat: (beats * 60) / bpmAt(p.beat - PAUSE_SPAN), pause: true });
+    }
+  return out.sort((a, b) => a.to - b.to);
+}
+
+const markCache = new WeakMap<Document, HoldMarks>();
+
+/** Fermatas and caesuras in every part of the score (read once per document, and only if it has any). */
+export function scoreHoldMarks(doc: Document, fallbackPart?: Element): HoldMarks {
+  const known = markCache.get(doc);
+  if (known) return known;
+  const marks: HoldMarks = { fermatas: [], pauses: [] };
+  const any = ["fermata", "caesura", "breath-mark"].some((t) => doc.getElementsByTagName(t).length > 0);
+  if (any) {
+    const spans: [number, number][] = [];
+    const pauses = new Map<string, { beat: number; breath: boolean }>();
+    const parts = doc.documentElement ? children(doc.documentElement, "part") : [];
+    for (const p of parts.length ? parts : fallbackPart ? [fallbackPart] : []) partHoldMarks(p, spans, pauses);
+    spans.sort((a, b) => a[0] - b[0]);
+    for (const s of spans) {
+      const last = marks.fermatas[marks.fermatas.length - 1];
+      if (last && s[0] <= last[1] + 1e-6) last[1] = Math.max(last[1], s[1]);
+      else marks.fermatas.push([s[0], s[1]]);
+    }
+    marks.pauses = [...pauses.values()].sort((a, b) => a.beat - b.beat);
+  }
+  markCache.set(doc, marks);
+  return marks;
+}
+
+/** Walks one part's measures as parseScore does, noting where fermatas, caesuras and breath marks fall. */
+function partHoldMarks(partEl: Element, spans: [number, number][], pauses: Map<string, { beat: number; breath: boolean }>): void {
+  let divisions = 1;
+  let cursor = 0;
+  for (const mEl of children(partEl, "measure")) {
+    let pos = cursor;
+    let furthest = cursor;
+    let lastOnset = cursor;
+    for (const el of Array.from(mEl.children)) {
+      const tag = el.localName;
+      if (tag === "attributes") {
+        const d = num(childText(el, "divisions"), 0);
+        if (d > 0) divisions = d;
+      } else if (tag === "backup") {
+        pos -= num(childText(el, "duration")) / divisions;
+      } else if (tag === "forward") {
+        pos += num(childText(el, "duration")) / divisions;
+        furthest = Math.max(furthest, pos);
+      } else if (tag === "barline" && child(el, "fermata") && furthest > lastOnset) {
+        spans.push([lastOnset, furthest]); // a fermata over the barline holds the last notes before it
+      } else if (tag === "note") {
+        if (child(el, "grace") || child(el, "cue")) continue;
+        const dur = num(childText(el, "duration")) / divisions;
+        const chord = !!child(el, "chord");
+        const onset = chord ? lastOnset : pos;
+        if (!chord) {
+          lastOnset = pos;
+          pos += dur;
+          furthest = Math.max(furthest, pos);
+        }
+        for (const nt of children(el, "notations")) {
+          if (child(nt, "fermata") && dur > 0) spans.push([onset, onset + dur]);
+          for (const art of children(nt, "articulations")) {
+            const caesura = !!child(art, "caesura");
+            if (!caesura && !child(art, "breath-mark")) continue;
+            const end = onset + dur;
+            const k = end.toFixed(6);
+            const had = pauses.get(k);
+            pauses.set(k, { beat: end, breath: !caesura && (had ? had.breath : true) });
+          }
+        }
+      }
+    }
+    if (furthest > cursor) cursor = furthest;
+  }
 }
