@@ -163,9 +163,24 @@ file gives itself (`work-title`, `movement-title`; placeholders like "Untitled s
 for the PDF of the same name too, when it says more than the file name. When the file name says more, it is kept
 and the note column shows the title inside the file.
 
+**Looked up online:** the watcher also looks each planned file up on [IMSLP](https://imslp.org) by itself while
+it has nothing else to do (about 3 seconds a file, a few files at a time, so the app's requests never wait long;
+`lento-library organize lookup` does them all now). The title words, and the composer when the plan has one, are
+matched against IMSLP's work pages ("Hungarian Rhapsody, Op.68 (Popper, David)"):
+
+- a sure match renames the row: composer and title from IMSLP, a new `piece_id`, and the note says `IMSLP: <page>`;
+- a likely match only goes in the note (`IMSLP maybe: <page>`), for you to copy in if it's right;
+- no match leaves the row as it was. Pieces not on IMSLP (still under copyright, such as Piazzolla) and some titles
+  with accents (Élégie) aren't found.
+
+What was looked up is kept in `organize-lookup.json`, so a file is looked up once, and a row you changed in the app
+is never looked up after that. Starting the plan over looks everything up again. Rows for `exercises_` and
+`excerpts_` pieces are not looked up.
+
 **From the phone:** Library > **To file** shows the same plan, a tab each for files to file, to check and skipped.
 Tap a file to change its `piece_id`, variant, composer or what to do with it; the app warns about a bad id or two
-files that would get the same name. **Save** and **File N files** leave a request in `requests/organize__*.json`;
+files that would get the same name. The **PDF** and **MusicXML** tabs above a file's form show the file itself
+(the PDF in Drive's viewer, the first 8 bars of the MusicXML), so you can see which piece a badly named download is. **Save** and **File N files** leave a request in `requests/organize__*.json`;
 the PC's watcher writes your changes into `organize-plan.csv`, files the batch, re-plans what's left and answers in
 `requests/_organize.json`. **Look for new files** re-runs `plan`; under **More** you can put a filed batch back
 (`undo`) or start the plan over (`plan --fresh`). Your PC has to be on with the watcher running; until then the

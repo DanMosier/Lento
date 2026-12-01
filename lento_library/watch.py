@@ -212,6 +212,27 @@ def recheck(lib: Library, status: Status, stop: threading.Event | None = None) -
     return bool(found)
 
 
+LOOKUP_BUDGET = 20.0  # seconds of online lookups per look, so requests from the app are never kept waiting long
+LOOKUP_RETRY = 600.0  # after a failed lookup (offline), seconds before trying again
+
+
+def lookup_newfiles(lib: Library) -> float:
+    """Looks a few planned downloads up on IMSLP (organize lookup, a bit at a time). Returns when to look again."""
+    from lento_library import lookup
+
+    try:
+        n = lookup.lookup_plan(lib, budget_s=LOOKUP_BUDGET, stop=lambda: bool(lib.requests() or organize.organize_requests(lib)))
+    except Exception as e:  # never let it stop the watcher
+        print(f"lookup: {e}", flush=True)
+        return time.monotonic() + LOOKUP_RETRY
+    if n["looked"]:
+        print(f"looked up {n['looked']} new download(s) on IMSLP: {n['renamed']} renamed, {n['maybe']} likely"
+              + (f", {n['left']} to go" if n["left"] else ""), flush=True)
+    if n["failed"]:
+        return time.monotonic() + LOOKUP_RETRY
+    return 0.0 if n["left"] else time.monotonic() + LOOKUP_RETRY
+
+
 def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool = False, musescore: str | None = None,
         stop: threading.Event | None = None, on_status: Callable[[dict], None] | None = None, log: Path | None = None,
         auto_update: bool = False) -> int:
@@ -233,6 +254,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     tried: dict[Path, float] = {}  # MuseScore file -> its modified time when last exported or tried
     built: tuple | None = None  # the library's fingerprint when library.json was last written
     told_organize = False  # requests/_organize.json written once this run
+    next_lookup = 0.0  # when to look new downloads up online again
     rechecked = False  # scores converted earlier have been put through the converter's latest checks
     print(f"watching {lib.root / REQUESTS} every {interval:g} s (Ctrl+C to stop)", flush=True)
     try:
@@ -285,6 +307,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                       + (f" ({len(res.get('problems') or [])} problem(s))" if res.get("problems") else ""), flush=True)
                 if res.get("moved"):
                     wrote = True  # apply and undo rebuild library.json
+                if res.get("step") == "plan":
+                    next_lookup = 0.0  # new files to look up
             if not told_organize:
                 told_organize = True  # the app's Undo list, before any request has been made
                 try:
@@ -292,6 +316,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         organize.write_result(lib, None)
                 except OSError as e:
                     print(f"couldn't write {organize.ORG_RESULT}: {e}", flush=True)
+            if not pdfs and time.monotonic() >= next_lookup and (lib.root / organize.PLAN).is_file():
+                next_lookup = lookup_newfiles(lib)
             fixes = lib.apply_fixes()  # scores corrected in the app's Review window
             if fixes:
                 print(f"applied fixes from the app: {', '.join(fixes)}", flush=True)

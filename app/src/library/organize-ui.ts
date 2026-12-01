@@ -6,9 +6,11 @@
 import { $, store } from "../core/app";
 import { library } from "../core/library/connection";
 import { pcOnline, type PcStatus } from "../core/library/model";
+import { cancelPreview, preview } from "./preview";
 import {
   batches,
   destName,
+  extOf,
   fileName,
   newRequest,
   parsePlan,
@@ -328,15 +330,62 @@ function field(label: string, value: string, onInput: (v: string) => void, hint 
   return lab;
 }
 
+type Pane = "name" | "pdf" | "musicxml";
+let pane: Pane = "name"; // the editor tab last used, kept while moving between files
+
+/** This file and the ones beside it with the same name (a PDF and its MusicXML), by kind. */
+function companions(r: PlanRow): { pdf?: string; musicxml?: string } {
+  const stem = (src: string) => src.replace(/\.[^./]+$/, "").toLowerCase();
+  const out: { pdf?: string; musicxml?: string } = {};
+  for (const x of [r, ...(rows ?? []).filter((x) => x.source !== r.source && stem(x.source) === stem(r.source))]) {
+    const ext = extOf(x.source);
+    if (ext === ".pdf") out.pdf ??= x.source;
+    else if (ext === ".mxl" || ext === ".musicxml" || ext === ".xml") out.musicxml ??= x.source;
+  }
+  return out;
+}
+
 function editor(r: PlanRow): HTMLElement {
+  const wrap = el("div", undefined, "org-edit-wrap");
+  const files = companions(r);
+  const tabs = el("div", undefined, "cv-tabs org-edit-tabs");
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", "Show");
+  const view = el("div", undefined, "org-prev");
   const box = el("div", undefined, "org-edit");
+  const choices: [Pane, string, string | undefined][] = [
+    ["name", "Name", r.source],
+    ["pdf", "PDF", files.pdf],
+    ["musicxml", "MusicXML", files.musicxml],
+  ];
+  if (!files[pane as "pdf" | "musicxml"] && pane !== "name") pane = "name";
+  const showPane = (p: Pane) => {
+    pane = p;
+    for (const b of tabs.children) b.setAttribute("aria-selected", String((b as HTMLElement).dataset.pane === p));
+    box.hidden = p !== "name";
+    view.hidden = p === "name";
+    if (p === "name") cancelPreview();
+    else void preview(view, files[p]!, p);
+  };
+  for (const [p, label, src] of choices) {
+    const b = el("button", label);
+    b.type = "button";
+    b.setAttribute("role", "tab");
+    b.dataset.pane = p;
+    b.disabled = !src;
+    if (!src) b.title = p === "pdf" ? "No PDF with this name" : "No MusicXML with this name";
+    b.addEventListener("click", () => showPane(p));
+    tabs.append(b);
+  }
+  wrap.append(tabs, box, view);
+  requestAnimationFrame(() => showPane(pane));
   const base = rows!.find((x) => x.source === r.source)!;
   const err = el("small", "", "org-problem");
   const change = (f: keyof Edit, v: string) => {
     saveEdits(setEdit(edits, base, f, f === "action" ? v : v.trim()));
     const now = withEdit(base, edits);
     err.textContent = now.action === "move" ? idProblem(now.piece_id) || variantProblem(now.variant) : "";
-    const li = box.closest("li")!;
+    const li = wrap.closest("li")!;
     li.classList.toggle("edited", !!edits[r.source]);
     fillHead(li.querySelector(".org-row")!, now, err.textContent || undefined);
     drawFoot(); // the counts and tabs catch up when the editor closes
@@ -380,7 +429,7 @@ function editor(r: PlanRow): HTMLElement {
   });
   tools.append(done);
   box.append(tools);
-  return box;
+  return wrap;
 }
 
 function drawFiled(): void {
