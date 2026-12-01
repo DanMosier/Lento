@@ -37,8 +37,8 @@ const gz = (f) => gzipSync(readFileSync(join(root, "dist", f))).length / 1024;
 const startupKb = [...entry, ...preloads].reduce((s, f) => s + gz(f), 0);
 // The SoundFont synthesizer downloads only for people who choose "My own SoundFont", so it has a budget of its own.
 const optional = (f) => /^(soundfont-|spessasynth_processor)/.test(f);
-// Likewise the Claude API library, only for people who ask Claude about a take.
-const claudeOnly = (f) => /^claude-/.test(f);
+// Likewise Ask Claude's code (the API library, the pieces it loads, and the take report), only for people who ask.
+const claudeOnly = (f) => /^(claude-|ai-ask-|node\.browser-)/.test(f);
 const jsFiles = readdirSync(join(root, "dist", "assets")).filter((f) => f.endsWith(".js"));
 const allJsKb = jsFiles.filter((f) => !optional(f) && !claudeOnly(f)).reduce((s, f) => s + gz(join("assets", f)), 0);
 const soundfontJsKb = jsFiles.filter(optional).reduce((s, f) => s + gz(join("assets", f)), 0);

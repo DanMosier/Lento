@@ -4,7 +4,6 @@
  * The AI code itself loads only when the button is pressed.
  */
 import type { Analysis } from "./analyze";
-import { AI_SYSTEM, firstQuestion } from "./ai-prompt";
 import type { Answer, Turn } from "../core/ai/types";
 import {
   aiProvider,
@@ -72,10 +71,8 @@ export function renderAnswer(text: string): DocumentFragment {
 
 const modelName = (id: string) => CLAUDE_MODELS.find((m) => id.startsWith(m.id))?.name.replace(/ \(.*\)$/, "") ?? id;
 
-async function ask(turns: Turn[], onText: (t: string) => void, signal: AbortSignal): Promise<Answer> {
-  const { askClaude } = await import("../core/ai/claude");
-  return askClaude(claudeKey(), claudeModel(), AI_SYSTEM, turns, onText, signal);
-}
+/** Stands for the first question, which is the take report: it's written by code that loads with the button press. */
+const FIRST = Symbol("first question");
 
 /** The box for one checked take. Call again to redraw it (it keeps the conversation). */
 export function aiPanel(a: Analysis): HTMLElement {
@@ -143,7 +140,7 @@ export function aiPanel(a: Analysis): HTMLElement {
       );
       const go = el("button", "Ask Claude about this take", "primary");
       go.type = "button";
-      go.addEventListener("click", () => void send(firstQuestion(a)));
+      go.addEventListener("click", () => void send(FIRST));
       const tools = el("div", undefined, "tools");
       tools.append(go);
       box.append(tools);
@@ -193,20 +190,23 @@ export function aiPanel(a: Analysis): HTMLElement {
       }
       saveClaudeKey(input.value);
       saveAiProvider("claude");
-      void send(firstQuestion(a));
+      void send(FIRST);
     });
     box.append(form, msg, el("p", "The model and key can be changed later in Settings → AI feedback.", "hint"));
   };
 
   let frame = 0;
-  const send = async (question: string): Promise<void> => {
+  const send = async (question: string | typeof FIRST): Promise<void> => {
     if (t.busy) return;
-    t.turns.push({ role: "user", content: question });
+    const turn: Turn = { role: "user", content: typeof question === "string" ? question : "" };
+    t.turns.push(turn);
     t.busy = new AbortController();
     t.error = "";
     t.partial = "";
     t.redraw();
     try {
+      const { ask, firstQuestion } = await import("./ai-ask");
+      if (question === FIRST) turn.content = firstQuestion(a);
       const answer = await ask(
         t.turns,
         (soFar) => {

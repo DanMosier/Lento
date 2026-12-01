@@ -124,7 +124,7 @@ module, or on a PC a virtual cable such as loopMIDI into a VST host, since VST p
 part on channel 1); `core/soundfont.ts` plays them with SpessaSynth (Apache-2.0) in an AudioWorklet, and
 `core/midi-out.ts` sends them out. Both load only when chosen, so nobody else downloads them: the SoundFont
 synthesizer (~300 KB gz) isn't precached with the app and has its own perf budget (`soundfont-js-kb`).
-The same goes for the Claude API library in `core/ai/claude.ts` (~85 KB gz, budget `claude-js-kb`): it loads the
+The same goes for Ask Claude's code, `core/ai/claude.ts` and `practice/ai-ask.ts` (~90 KB gz, budget `claude-js-kb`): it loads the
 first time someone presses Ask Claude or Test the key. `core/ai/settings.ts` holds the AI settings Practice and
 Settings share.
 
