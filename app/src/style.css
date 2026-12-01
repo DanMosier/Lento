@@ -525,10 +525,11 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 @media (max-width: 760px) { .rv-bottom input { flex-basis: 100%; } .rv-bottom button { flex: 1; } }
 
 /* Library: All / Favorites tabs, the star in each row, and the Setlists window */
-.lib-views { display: flex; align-items: flex-end; gap: 10px; padding: 0 max(16px, env(safe-area-inset-left)) 8px; }
-.lib-views .lib-tabs { flex: 1; margin: 0; min-width: 0; }
+.lib-views { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 10px; padding: 0 max(16px, env(safe-area-inset-left)) 8px; }
+.lib-views .lib-tabs { flex: 1 0 auto; margin: 0; min-width: max-content; }
 .lib-views .lib-tabs button { padding: 0 10px; white-space: nowrap; }
-#lib-sets-open { flex: none; margin-bottom: 4px; }
+#lib-sets-open { flex: none; }
+.lib-view-btns { display: flex; gap: 8px; margin: 0 0 4px auto; flex: none; }
 .lib-count:not(:empty) { margin-left: 4px; font-size: 0.8em; font-weight: 600; color: var(--muted); }
 .lib-star { all: unset; flex: none; box-sizing: border-box; width: 30px; height: var(--row); margin-left: -8px; display: inline-flex; align-items: center; justify-content: center; font-size: 1.1rem; color: var(--muted); cursor: pointer; }
 .lib-star[data-on="true"] { color: var(--accent); }
@@ -581,7 +582,7 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 
 /* Library > To file: filing new downloads */
-#lib-org-open { flex: none; margin-bottom: 4px; }
+#lib-org-open { flex: none; }
 .lib-org { width: min(640px, calc(100vw - 16px)); height: 92dvh; max-height: 92dvh; }
 .lib-org[open] { display: flex; flex-direction: column; overflow: hidden; }
 .org-head { padding: 8px 16px 0; display: flex; flex-direction: column; gap: 8px; }
