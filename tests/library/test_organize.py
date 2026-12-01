@@ -348,3 +348,23 @@ def test_title_from_inside_the_musicxml_names_it_and_its_pdf(tmp_path: Path) -> 
     sym = rows["Symphony_No._5_4th_Movement.mxl"]  # the file name says more: it stays
     assert sym["piece_id"].endswith("symphony-no-5-4th-movement")
     assert rows["Placeholder.mxl"]["title"] == "Placeholder"
+
+
+def test_app_can_file_only_the_ticked_files_of_a_batch(tmp_path: Path) -> None:
+    messy(tmp_path)
+    lib = Library(tmp_path)
+    org.plan(lib)
+    pdf, xml = "Villa-Lobos, Heitor/Aria (Bachianas 5).pdf", "Villa-Lobos, Heitor/Aria (Bachianas 5).musicxml"
+    # the MusicXML has a problem, but it isn't ticked, so it doesn't hold the PDF back
+    org.edit_plan(lib, {xml: {"variant": "score"}})
+    (tmp_path / "Villa-Lobos, Heitor" / "Aria (Bachianas 5).musicxml").rename(tmp_path / "elsewhere.musicxml")
+    _ask(tmp_path, "1", {"id": "t", "step": "apply", "batch": "Villa-Lobos, Heitor", "sources": [pdf]})
+    [res] = org.handle_requests(lib)
+    assert res["ok"] and res["moved"] == 1
+    assert (tmp_path / "pieces" / "villa-lobos_aria-bachianas-5" / "villa-lobos_aria-bachianas-5__score.pdf").is_file()
+    left = {r["source"] for r in org.read_csv(tmp_path / org.PLAN)}
+    assert pdf not in left
+
+    _ask(tmp_path, "2", {"id": "t2", "step": "apply", "batch": "Villa-Lobos, Heitor", "sources": ["gone.pdf"]})
+    [res] = org.handle_requests(lib)
+    assert not res["ok"] and "among those ticked" in res["message"]

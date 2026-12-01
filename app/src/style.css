@@ -622,6 +622,11 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .org-item { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); content-visibility: auto; contain-intrinsic-size: auto 64px; }
 .org-item.edited { border-color: var(--accent); }
 .org-item.bad { border-color: var(--out_of_tune); }
+.org-line { display: flex; align-items: stretch; }
+.org-tick { display: flex; align-items: center; justify-content: center; flex: none; width: 44px; min-height: 48px; padding-left: 4px; cursor: pointer; }
+.org-tick input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.org-tick + .org-row { padding-left: 2px; }
+.org-item.ticked { background: color-mix(in srgb, var(--accent) 8%, var(--bg)); }
 .org-row { width: 100%; display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 2px; padding: 8px 12px; border: none; background: none; min-height: 48px; color: inherit; }
 .org-new { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .org-new strong { overflow-wrap: anywhere; font-size: 0.95rem; }

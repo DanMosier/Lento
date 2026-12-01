@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batches, destName, newRequest, parseCsv, parsePlan, problems, pruneEdits, requestFile, setEdit, slug, visible, withEdit } from "../src/library/organize";
+import { batches, destName, newRequest, parseCsv, parsePlan, problems, pruneEdits, requestFile, setEdit, slug, tickedFirst, toFile, visible, withEdit } from "../src/library/organize";
 
 const CSV =
   "﻿batch,source,piece_id,variant,action,composer,title,note\r\n" +
@@ -64,5 +64,26 @@ describe("organize plan", () => {
     expect(requestFile(r)).toMatch(/^organize__20261201010203000-[a-z0-9]+\.json$/);
     expect(r).toMatchObject({ step: "apply", batch: "New downloads (to file)" });
     expect(slug("Saint-Saëns: Le Cygne")).toBe("saint-saens-le-cygne");
+  });
+});
+
+describe("ticked files", () => {
+  const row = (source: string, action = "move") => ({ batch: "b", source, piece_id: "a_b", variant: "score", action, composer: "", title: "", note: "" });
+  const rows = [row("1.pdf"), row("2.pdf"), row("3.pdf", "check"), row("4.pdf")];
+
+  it("lists the ticked ones first, keeping the order within each group", () => {
+    expect(tickedFirst(rows, new Set(["4.pdf", "2.pdf"])).map((r) => r.source)).toEqual(["2.pdf", "4.pdf", "1.pdf", "3.pdf"]);
+    expect(tickedFirst(rows, new Set())).toBe(rows);
+  });
+
+  it("files only the ticked files to file, or all of them when none is ticked", () => {
+    expect(toFile(rows, new Set(["2.pdf", "3.pdf"]))).toEqual({ rows: [rows[1]], ticked: true }); // a row to check isn't filed
+    expect(toFile(rows, new Set()).rows.map((r) => r.source)).toEqual(["1.pdf", "2.pdf", "4.pdf"]);
+    expect(toFile(rows, new Set(["3.pdf"])).ticked).toBe(false);
+  });
+
+  it("names the ticked files in the request", () => {
+    expect(newRequest("apply", {}, "b", new Date(), false, ["2.pdf"]).sources).toEqual(["2.pdf"]);
+    expect(newRequest("apply", {}, "b")).not.toHaveProperty("sources");
   });
 });

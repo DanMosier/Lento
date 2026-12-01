@@ -106,3 +106,24 @@ test("a file's PDF and MusicXML can be previewed from its row", async ({ page })
   await page.locator("#lib-org-list .org-row", { hasText: "Major scales" }).click();
   await expect(page.locator("#lib-org .org-edit-tabs button").nth(2)).toBeDisabled();
 });
+
+test("ticked files go to the top and only they are filed", async ({ page }) => {
+  const box = (name: string) => page.locator("#lib-org-list .org-item", { hasText: name }).locator(".org-tick input");
+  await expect(page.locator("#lib-org-list .org-item").first()).toContainText("Elgar");
+  await box("Gabriel's Oboe").check();
+  await box("Popper - Hungarian Rhapsody Op.68.pdf").check();
+  await expect(page.locator("#lib-org-list .org-item").first()).toContainText("Popper"); // ticked first, in list order
+  await expect(page.locator("#lib-org-list .org-item").nth(1)).toContainText("Gabriel's Oboe");
+  await expect(page.locator("#lib-org-apply")).toHaveText("File 2 ticked");
+  await page.click("#lib-org-apply");
+  await expect(page.locator("#lib-org-confirm")).toContainText("the 2 ticked files");
+  await expect(page.locator("#lib-org-confirm")).toContainText("The other 3 files to file wait for later");
+  await page.click("#lib-org-yes");
+  const [req] = await sent(page);
+  expect(req).toMatchObject({ step: "apply", sources: ["New downloads (to file)/Popper - Hungarian Rhapsody Op.68.pdf", "New downloads (to file)/Gabriel's Oboe.mxl"] });
+  // ticks are kept on this device until the files are filed
+  expect(await page.evaluate(() => localStorage.getItem("lento.library.organizeTicked"))).toContain("Gabriel's Oboe.mxl");
+  await page.click("#lib-org-close");
+  await page.click("#lib-org-open");
+  await expect(box("Gabriel's Oboe")).toBeChecked();
+});

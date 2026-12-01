@@ -42,6 +42,8 @@ export interface OrganizeRequest {
   batch?: string;
   /** step "plan": start over, with new guesses for every file (the plan's edits are dropped). */
   fresh?: boolean;
+  /** step "apply": file only these rows (by source) of the batch, the ones ticked in the app. */
+  sources?: string[];
   edits: Edits;
 }
 
@@ -212,9 +214,22 @@ export function visible(rows: PlanRow[], batch: string, show: Show, query: strin
   });
 }
 
-export function newRequest(step: Step, edits: Edits, batch?: string, now = new Date(), fresh = false): OrganizeRequest {
+export function newRequest(step: Step, edits: Edits, batch?: string, now = new Date(), fresh = false, sources?: string[]): OrganizeRequest {
   const id = `${now.toISOString().replace(/[-:.TZ]/g, "")}-${Math.random().toString(36).slice(2, 7)}`;
-  return { id, made: now.toISOString(), step, ...(batch ? { batch } : {}), ...(fresh ? { fresh } : {}), edits };
+  return { id, made: now.toISOString(), step, ...(batch ? { batch } : {}), ...(fresh ? { fresh } : {}), ...(sources?.length ? { sources } : {}), edits };
+}
+
+/** The rows with the ticked ones first, each group in its own order. */
+export function tickedFirst(rows: PlanRow[], ticked: Set<string>): PlanRow[] {
+  if (!ticked.size) return rows;
+  return [...rows.filter((r) => ticked.has(r.source)), ...rows.filter((r) => !ticked.has(r.source))];
+}
+
+/** What "File" would move from a batch's rows: the ticked files to file, or every file to file when none is ticked. */
+export function toFile(rows: PlanRow[], ticked: Set<string>): { rows: PlanRow[]; ticked: boolean } {
+  const move = rows.filter((r) => r.action === "move");
+  const mine = move.filter((r) => ticked.has(r.source));
+  return mine.length ? { rows: mine, ticked: true } : { rows: move, ticked: false };
 }
 
 export const requestFile = (r: OrganizeRequest): string => `organize__${r.id}.json`;
