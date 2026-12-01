@@ -623,11 +623,13 @@ def batches(lib: Library) -> dict[str, tuple[int, int]]:
     return out
 
 
-def apply(lib: Library, batch: str, rebuild: bool = True) -> tuple[list[str], list[str]]:
-    """Moves one batch. Returns (moved, problems). Checks every row first, so a bad id moves nothing."""
-    rows = [r for r in read_csv(lib.root / PLAN) if r["batch"] == batch and r["action"].strip().lower() == "move"]
+def apply(lib: Library, batch: str, rebuild: bool = True, only: set[str] | None = None) -> tuple[list[str], list[str]]:
+    """Moves one batch, or only the rows of it in `only` (by source: the files ticked in the app). Returns (moved,
+    problems). Checks every row first, so a bad id moves nothing."""
+    rows = [r for r in read_csv(lib.root / PLAN) if r["batch"] == batch and r["action"].strip().lower() == "move"
+            and (only is None or r["source"] in only)]
     if not rows:
-        raise ValueError(f"no files to move in batch '{batch}' (see {PLAN})")
+        raise ValueError(f"no files to move in batch '{batch}'{' among those ticked' if only is not None else ''} (see {PLAN})")
     done = {r["source"] for r in read_csv(lib.root / LOG) if r.get("moved") == "yes"}
     problems, todo = [], []
     seen: set[Path] = set()
@@ -812,7 +814,9 @@ def handle_request(lib: Library, req: dict) -> dict:
         if not batch:
             return {**out, "ok": False, "message": "no batch named"}
         try:
-            moved, bad = apply(lib, batch)
+            sources = req.get("sources")
+            only = {str(x) for x in sources} if isinstance(sources, list) and sources else None
+            moved, bad = apply(lib, batch, only=only)
         except ValueError as e:
             return {**out, "ok": False, "message": str(e)}
         if bad:

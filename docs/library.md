@@ -180,7 +180,9 @@ is never looked up after that. Starting the plan over looks everything up again.
 **From the phone:** Library > **To file** shows the same plan, a tab each for files to file, to check and skipped.
 Tap a file to change its `piece_id`, variant, composer or what to do with it; the app warns about a bad id or two
 files that would get the same name. The **PDF** and **MusicXML** tabs above a file's form show the file itself
-(the PDF in Drive's viewer, the first 8 bars of the MusicXML), so you can see which piece a badly named download is. **Save** and **File N files** leave a request in `requests/organize__*.json`;
+(the PDF in Drive's viewer, the first 8 bars of the MusicXML), so you can see which piece a badly named download is.
+To file in parts, tick the files you want now: ticked files move to the top of the list, and **File N ticked**
+files only those (the rest wait for later). Ticks are kept on that device until the files are filed. **Save** and **File N files** leave a request in `requests/organize__*.json`;
 the PC's watcher writes your changes into `organize-plan.csv`, files the batch, re-plans what's left and answers in
 `requests/_organize.json`. **Look for new files** re-runs `plan`; under **More** you can put a filed batch back
 (`undo`) or start the plan over (`plan --fresh`). Your PC has to be on with the watcher running; until then the

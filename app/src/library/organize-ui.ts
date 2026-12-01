@@ -20,6 +20,8 @@ import {
   requestFile,
   RESULT_FILE,
   setEdit,
+  tickedFirst,
+  toFile,
   visible,
   withEdit,
   idProblem,
@@ -73,11 +75,13 @@ const PAGE = 80; // rows drawn at a time; "Show more" adds the next
 const POLL_MS = 10_000;
 const EDITS_KEY = "library.organizeEdits";
 const PENDING_KEY = "library.organizePending";
+const TICKED_KEY = "library.organizeTicked";
 
 let host: Host | null = null;
 let rows: PlanRow[] | null = null;
 let edits: Edits = store.get<Edits>(EDITS_KEY) ?? {};
 let pending: Pending | null = store.get<Pending>(PENDING_KEY);
+let ticked = new Set<string>(store.get<string[]>(TICKED_KEY) ?? []); // files ticked to file first, by source
 let result: OrganizeResult | null = null;
 let pc: PcStatus | null = null;
 let batch = store.get<string>("library.organizeBatch") ?? "";
@@ -107,6 +111,11 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 function saveEdits(next: Edits): void {
   edits = next;
   store.set(EDITS_KEY, edits);
+}
+
+function saveTicked(next: Set<string>): void {
+  ticked = next;
+  store.set(TICKED_KEY, [...ticked]);
 }
 
 function setPending(p: Pending | null): void {
@@ -148,6 +157,8 @@ async function load(): Promise<void> {
     pc = st;
     checkAnswer();
     saveEdits(pruneEdits(rows, edits));
+    const here = new Set(rows.map((r) => r.source));
+    saveTicked(new Set([...ticked].filter((t) => here.has(t)))); // filed since: no longer ticked
     if (!rows.length) status("");
     else if (!pending) status("");
   } catch (e) {
@@ -199,10 +210,10 @@ function drawWaiting(): void {
   status(`Sent. Waiting for your PC to ${what}${min >= 1 ? ` (${min} min so far)` : ""}…${off}`);
 }
 
-async function send(step: Step, b?: string, fresh = false): Promise<void> {
+async function send(step: Step, b?: string, fresh = false, sources?: string[]): Promise<void> {
   const lib = library();
   if (!lib) return;
-  const req = newRequest(step, fresh ? {} : { ...edits }, b, new Date(), fresh);
+  const req = newRequest(step, fresh ? {} : { ...edits }, b, new Date(), fresh, sources);
   busy(true);
   try {
     await lib.sendRequest(requestFile(req), req);
@@ -239,6 +250,7 @@ function draw(): void {
 
   const mine = all.filter((r) => r.batch === batch);
   const bad = problems(mine, taken);
+  const go = toFile(mine, ticked);
   const counts: Record<Show, number> = {
     move: mine.filter((r) => r.action === "move").length,
     check: mine.filter((r) => r.action === "check").length,
@@ -256,7 +268,9 @@ function draw(): void {
   ui.hint.textContent = !rows?.length
     ? "There's nothing waiting to be filed. Put new downloads in a folder in your library (like \"New downloads (to file)\"), then press Look for new files: your PC suggests a name for each."
     : show === "move"
-      ? "Each file gets the name in bold (files sharing a piece_id share a folder). Tap one to change it."
+      ? go.ticked
+        ? `${plural(go.rows.length, "ticked file")} first: File moves only ${go.rows.length === 1 ? "it" : "those"}, the rest wait for later.`
+        : "Each file gets the name in bold (files sharing a piece_id share a folder). Tap one to change it, or tick some to file just those."
       : show === "check"
         ? "These aren't filed until you change them to File: a second download, a piece you may already have, or a scan without a name."
         : show === "skip"
@@ -265,7 +279,7 @@ function draw(): void {
             ? "Fix these before filing: your PC won't move anything while one is wrong."
             : "Changed on this device. Save sends them to your PC.";
 
-  const list = visible(all, batch, show, query, edits, bad);
+  const list = tickedFirst(visible(all, batch, show, query, edits, bad), ticked);
   const frag = document.createDocumentFragment();
   for (const r of list.slice(0, limit)) frag.append(rowEl(r, bad.get(r.source)));
   if (list.length > limit) {
@@ -283,7 +297,7 @@ function draw(): void {
   ui.list.replaceChildren(frag);
 
   drawFiled();
-  drawFoot(counts.move, bad.size);
+  drawFoot();
 }
 
 function rowEl(r: PlanRow, problem?: string): HTMLLIElement {
@@ -299,7 +313,26 @@ function rowEl(r: PlanRow, problem?: string): HTMLLIElement {
     editing = editing === r.source ? null : r.source;
     draw();
   });
-  li.append(head);
+  const line = el("div", undefined, "org-line");
+  if (r.action === "move") {
+    const tick = el("label", undefined, "org-tick");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = ticked.has(r.source);
+    box.setAttribute("aria-label", `File ${fileName(r.source)} in this part`);
+    box.addEventListener("change", () => {
+      const next = new Set(ticked);
+      if (box.checked) next.add(r.source);
+      else next.delete(r.source);
+      saveTicked(next);
+      draw();
+    });
+    tick.append(box);
+    line.append(tick);
+    if (box.checked) li.classList.add("ticked");
+  }
+  line.append(head);
+  li.append(line);
   if (editing === r.source) {
     li.append(editor(r));
     requestAnimationFrame(() => li.scrollIntoView({ block: "nearest" }));
@@ -453,17 +486,15 @@ function drawFiled(): void {
   );
 }
 
-function drawFoot(toFile?: number, bad?: number): void {
+function drawFoot(): void {
   const n = Object.keys(edits).length;
-  if (toFile === undefined || bad === undefined) {
-    const mine = shown().filter((r) => r.batch === batch);
-    toFile = mine.filter((r) => r.action === "move").length;
-    bad = problems(mine, taken).size;
-  }
+  const go = toFile(shown().filter((r) => r.batch === batch), ticked);
+  const count = go.rows.length;
+  const bad = problems(go.rows, taken).size; // only what would be filed has to be right
   ui.save.textContent = n ? `Save ${plural(n, "change")}` : "Save changes";
   ui.save.disabled = !n || !!pending;
-  ui.apply.textContent = toFile ? `File ${plural(toFile, "file")}` : "File these";
-  ui.apply.disabled = !toFile || !!bad || !!pending;
+  ui.apply.textContent = go.ticked ? `File ${count} ticked` : count ? `File ${plural(count, "file")}` : "File these";
+  ui.apply.disabled = !count || !!bad || !!pending;
   ui.apply.title = bad ? `Fix the ${plural(bad, "file")} on the To fix tab first` : "";
   ui.replan.disabled = !!pending;
 }
@@ -519,12 +550,16 @@ ui.search.addEventListener("input", () => {
 ui.save.addEventListener("click", () => void send("save"));
 ui.replan.addEventListener("click", () => void send("plan"));
 ui.apply.addEventListener("click", () => {
-  const n = shown().filter((r) => r.batch === batch && r.action === "move").length;
-  const checks = shown().filter((r) => r.batch === batch && r.action === "check").length;
+  const mine = shown().filter((r) => r.batch === batch);
+  const go = toFile(mine, ticked);
+  const n = go.rows.length;
+  const checks = mine.filter((r) => r.action === "check").length;
+  const rest = mine.filter((r) => r.action === "move").length - n;
+  const left = go.ticked ? ` The other ${plural(rest, "file")} to file wait for later.` : checks ? ` The ${checks} to check stay where they are.` : "";
   ask(
-    `Move ${plural(n, "file")} from "${batch}" into your library under the names shown?${checks ? ` The ${checks} to check stay where they are.` : ""} You can put them back afterwards.`,
+    `Move ${go.ticked ? `the ${plural(n, "ticked file")}` : plural(n, "file")} from "${batch}" into your library under the names shown?${left} You can put them back afterwards.`,
     "Yes, file them",
-    () => void send("apply", batch),
+    () => void send("apply", batch, false, go.ticked ? go.rows.map((r) => r.source) : undefined),
   );
 });
 ui.fresh.addEventListener("click", () =>
