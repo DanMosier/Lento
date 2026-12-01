@@ -666,3 +666,12 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .org-confirm p { margin: 0 0 6px; font-size: 0.9rem; }
 #lib-org-search { flex: none; }
 a.button { text-decoration: none; }
+.org-edit-wrap { border-top: 1px solid var(--line); }
+.org-edit-tabs { margin: 0 12px; }
+.org-edit-tabs button { padding: 0 12px; }
+.org-edit-tabs button:disabled { opacity: 0.4; }
+.org-edit-wrap .org-edit { border-top: none; padding-top: 10px; }
+.org-prev { padding: 8px 12px 12px; }
+.org-prev-pdf { width: 100%; height: min(70dvh, 560px); border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.org-prev-xml { background: #fff; border-radius: 8px; overflow-x: auto; min-height: 120px; }
+.org-prev-msg { margin: 6px 0 0; font-size: 0.85rem; }

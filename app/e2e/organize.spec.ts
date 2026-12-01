@@ -87,3 +87,22 @@ test("the list has room on a short screen (phone on its side)", async ({ page })
   });
   expect(seen, "at least one file should show whole between the title and the buttons").toBeGreaterThan(0);
 });
+
+test("a file's PDF and MusicXML can be previewed from its row", async ({ page }) => {
+  await page.route("https://drive.google.com/file/d/**", (r) => r.fulfill({ contentType: "text/html", body: "<p>Drive PDF viewer</p>" }));
+  await page.locator("#lib-org-list .org-row", { hasText: "Popper - Hungarian Rhapsody Op.68.pdf" }).click();
+  const tabs = page.locator("#lib-org .org-edit-tabs button");
+  await expect(tabs.nth(1)).toBeEnabled(); // PDF
+  await expect(tabs.nth(2)).toBeEnabled(); // its MusicXML, with the same name
+  await tabs.nth(1).click();
+  await expect(page.locator("#lib-org .org-prev-pdf")).toHaveAttribute("src", /drive\.google\.com\/file\/d\/.+Hungarian.+\.pdf\/preview/);
+  await tabs.nth(2).click();
+  await expect(page.locator("#lib-org .org-prev-xml svg").first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#lib-org .org-prev")).toContainText("bars");
+  await tabs.nth(0).click();
+  await expect(page.locator('#lib-org .org-edit label:has-text("piece_id") input')).toBeVisible();
+  // a file without a MusicXML of the same name
+  await page.click('#lib-org .org-edit button:has-text("Done")');
+  await page.locator("#lib-org-list .org-row", { hasText: "Major scales" }).click();
+  await expect(page.locator("#lib-org .org-edit-tabs button").nth(2)).toBeDisabled();
+});

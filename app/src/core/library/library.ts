@@ -1,5 +1,5 @@
 /** A library folder in Google Drive: reads library.json and fetches files, keeping offline copies. */
-import { Drive, type FileCache } from "./drive";
+import { Drive, type DriveFile, type FileCache } from "./drive";
 import { parseIndex, requestName, requestNameOf, type LibraryFile, type LibraryIndex, type PcStatus, type Piece } from "./model";
 
 export const INDEX_KEY = "library.json";
@@ -197,6 +197,26 @@ export class DriveLibrary {
       await this.cache.put(key, { data, modifiedTime: f.modifiedTime });
     }
     return { text: new TextDecoder().decode(data), modifiedTime: f.modifiedTime };
+  }
+
+  /**
+   * A file anywhere in the library folder by its path ("New downloads (to file)/Elgar - Salut.pdf"), for previews of
+   * files not filed yet. Null if it isn't there (filed or moved since).
+   */
+  async fileAt(path: string): Promise<DriveFile | null> {
+    const parts = path.split("/").filter(Boolean);
+    let folderId: string;
+    try {
+      folderId = await this.folder(parts.slice(0, -1));
+    } catch {
+      return null;
+    }
+    return this.drive.child(folderId, parts[parts.length - 1]);
+  }
+
+  /** A file's bytes by its Drive id, fetched fresh and not kept (previews). */
+  async downloadId(id: string): Promise<ArrayBuffer> {
+    return this.drive.download(id);
   }
 
   /** A JSON file the PC's watcher writes in requests/ (such as _organize.json), fetched fresh. Null if not there. */

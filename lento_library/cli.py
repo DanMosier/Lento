@@ -33,6 +33,7 @@
   lento-library organize plan | status | apply BATCH | undo BATCH [--root FOLDER]
       Files an existing, unorganized score folder into pieces/, one batch (top folder) at a time. "plan" writes
       organize-plan.csv (nothing moves; edit ids there, or set action to skip); "status" lists the batches;
+      "lookup" looks each planned file up on IMSLP and renames the ones it is sure of (the watcher does this by itself);
       "apply" moves one batch and logs it to organize-log.csv; "undo" puts a batch back.
 
   lento-library join PIECE_ID [--part VARIANT] [--score VARIANT] [--instrument NAME] [--root FOLDER]
@@ -100,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--no-auto-update", action="store_true", help="--install: start it at sign-in without --auto-update")
             p.add_argument("--log", type=Path, help="append output to this file (opened once the library folder is there)")
         if name == "organize":
-            p.add_argument("step", choices=["plan", "status", "apply", "undo"])
+            p.add_argument("step", choices=["plan", "status", "lookup", "apply", "undo"])
             p.add_argument("batch", nargs="?", help="the batch (top folder name) for apply and undo, or all")
             p.add_argument("--fresh", action="store_true", help="plan: start over instead of keeping an existing plan's edits")
         if name == "details":
@@ -266,6 +267,17 @@ def organize(lib: Library, step: str, batch: str | None, fresh: bool = False) ->
         path, n = org.plan(lib, fresh)
         print(f"wrote {path} ({n} files). Check it, then: lento-library organize status")
         step = "status"
+    if step == "lookup":
+        from lento_library import lookup
+
+        if not (lib.root / org.PLAN).is_file():
+            print("nothing planned: run lento-library organize plan")
+            return 0
+        print("looking the planned files up on IMSLP (about 3 s a file)...", flush=True)
+        n = lookup.lookup_plan(lib)
+        print(f"looked up {n['looked']}: {n['renamed']} renamed, {n['maybe']} with a likely match in the note"
+              + (f"; {n['left']} left (no connection?)" if n["left"] else ""))
+        return 1 if n["failed"] else 0
     if step == "status":
         rows = org.batches(lib)
         if not rows:
