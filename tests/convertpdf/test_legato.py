@@ -77,7 +77,7 @@ def test_converts_on_the_gpu(legato_env, tmp_path):
     assert item.engine_used == "legato" and item.detected_instruments == ["Part 1"]
     args = calls[-1]
     assert args[args.index("--device") + 1] == "cuda"
-    assert args[args.index("--model") + 1] == "guangyangmusic/legato-2"
+    assert args[args.index("--model") + 1] == "guang-yang/legato-2"
     assert Path(args[args.index("--root") + 1]).name == "legato"
     assert pages == [(1, 1)]
     assert (tmp_path / "piece.musicxml").is_file()

@@ -1,12 +1,13 @@
 """Runs inside Legato's environment:  python legato_bridge.py SOURCE OUT.musicxml --model M --device D
 
-LEGATO (https://github.com/guang-yng/legato, models at huggingface.co/guangyangmusic) reads a score image and
+LEGATO (https://github.com/guang-yng/legato, models at huggingface.co/guang-yang) reads a score image and
 writes ABC notation. This script renders a PDF, runs the model, and turns the ABC into MusicXML with the
 abc2xml.py that ships in the Legato repository (its utils/ folder).
 
-Legato-2 (guangyangmusic/legato-2) reads a whole score as one tall image, finding the systems with its own YOLO
-detector. Its pipeline (legato.pipeline.Legato2) is used when the installed code has it. Otherwise the original
-model (LegatoModel, e.g. guangyangmusic/legato) reads each page on its own and the pages are joined.
+Legato-2 (guang-yang/legato-2) finds the systems with its own YOLO detector and reads them one at a time, each with
+the ABC so far as context. Its pipeline (legato.pipeline.Legato2, in the Legato code since December 2026) is used
+when the installed code has it, with the model kept as plain files in models/legato-2 beside the repository.
+Otherwise the original model (LegatoModel, guang-yang/legato) reads each page on its own and the pages are joined.
 
 Progress lines start with LENTO_; the last line is LENTO_DONE or an error.
 """
@@ -76,12 +77,148 @@ def stack(pages: list[Path], work: Path) -> Path:
     return path
 
 
-def read_legato2(pages: list[Path], work: Path, model: str, device: str) -> list[str]:
+LEGATO2_NAMES = ("guang-yang/legato-2", "guangyangmusic/legato-2")
+
+
+def model_folder(model: str, root: Path) -> Path | None:
+    """Legato-2 as a plain folder of files. A folder given as --model is used as it is. The Hugging Face name is
+    downloaded once into models/legato-2 beside the Legato repository, as plain files: the usual Hugging Face cache
+    links files together, which Windows refuses without Developer Mode (WinError 1314)."""
+    given = Path(model)
+    if given.is_dir():
+        return given
+    if model.rstrip("/") not in LEGATO2_NAMES:
+        return None
+    folder = root.parent / "models" / "legato-2"
+    if (folder / "model.safetensors").is_file() and (folder / "segmenter.pt").is_file():
+        return folder
+    from huggingface_hub import snapshot_download
+
+    log("LENTO_NOTE downloading Legato-2 (about 2 GB, once) into " + str(folder))
+    snapshot_download(repo_id=LEGATO2_NAMES[0], local_dir=str(folder))
+    return folder
+
+
+def _load_without_meta() -> None:
+    """LegatoModel.from_pretrained always fetches its vision encoder from meta-llama/Llama-3.2-11B-Vision, a
+    separate gated download, although Legato-2's own model.safetensors already holds that encoder. Load the whole
+    model from the folder instead (every weight is there: 0 missing, 0 unexpected)."""
+    from transformers import MllamaForConditionalGeneration
+
+    from legato.models import LegatoModel
+    from legato.models.configuration_legato import LegatoConfig  # type: ignore[import-not-found]
+
+    def from_pretrained(cls, path, *args, **kwargs):  # noqa: ARG001
+        kwargs.pop("load_pretrained_encoder", None)
+        return MllamaForConditionalGeneration.from_pretrained(path, config=LegatoConfig.from_pretrained(path), **kwargs)
+
+    LegatoModel.from_pretrained = classmethod(from_pretrained)
+
+
+CONTEXT_TOKENS = 1024  # how much of the music so far each system is read with
+SYSTEM_TOKENS = 1024  # the most a system may write: a page of junk (a bad photo) otherwise runs for minutes
+
+
+def read_legato2(pages: list[Path], work: Path, folder: Path, device: str, whole: bool) -> list[str]:
+    """Legato-2's own pipeline: its detector finds the systems on each page, and each system is read with the ABC
+    so far as context, across pages too, so page 2 keeps page 1's key, metre and voices. Pages are detected one at
+    a time: the detector shrinks its image to 640 pixels, which loses the systems of a long score stacked into one
+    image (--whole does that anyway, as the authors do)."""
+    _load_without_meta()
+    import torch
+    from PIL import Image
+    from transformers import GenerationConfig
+
     from legato.pipeline import Legato2  # type: ignore[import-not-found]
 
-    omr = Legato2.from_pretrained(model, device=device)
-    log(f"LENTO_PAGE 1/{len(pages)}")
-    return [omr(str(stack(pages, work)))]
+    omr = Legato2.from_pretrained(str(folder), device=device, fp16=device.startswith("cuda"))
+    # the system detector runs on the CPU (about 0.3 s a page): torchvision is often a CPU-only build, whose NMS step
+    # fails on CUDA ("Could not run 'torchvision::nms' ... from the 'CUDA' backend"); the transcriber stays on the GPU
+    detect = omr.segmenter
+    omr.segmenter = lambda *a, **k: detect(*a, **{**k, "device": "cpu"})
+
+    systems: list[tuple[int, str]] = []  # (page number, system image)
+    sources = [stack(pages, work)] if whole else pages
+    for n, page in enumerate(sources, start=1):
+        out = work / f"systems_{n}"
+        out.mkdir(exist_ok=True)
+        systems += [(n, path) for path in omr.segment(str(page), str(out))]
+    log(f"LENTO_NOTE {len(systems)} systems on {len(sources)} page(s)")
+
+    tokenizer = omr.processor.tokenizer
+    try:
+        from utils.merge_abc import merge_abc, merge_abc_by_voice  # type: ignore[import-not-found]
+    except ImportError:
+        merge_abc = merge_abc_by_voice = None
+
+    def generate(path: str, prefix: str, beams: int) -> str:
+        ids = tokenizer(prefix, add_special_tokens=False)["input_ids"]
+        if len(ids) > CONTEXT_TOKENS:
+            prefix = tokenizer.decode(ids[-CONTEXT_TOKENS:])
+        config = GenerationConfig(max_new_tokens=SYSTEM_TOKENS, num_beams=beams, repetition_penalty=omr.repetition_penalty)
+        with Image.open(path) as img:
+            inputs = omr.processor(images=[img], prefixes=[prefix], return_tensors="pt", padding=True, truncation=True)
+        inputs.pop("token_type_ids", None)
+        inputs = {k: v.to(device) for k, v in inputs.items()}
+        with torch.no_grad():
+            out = omr.model.generate(**inputs, generation_config=config, use_model_defaults=False)
+        return tokenizer.decode(out[0][len(inputs["input_ids"][0]):], skip_special_tokens=True)
+
+    def fits(kept: list[str], text: str) -> bool:
+        if not text.strip() or text.count('"') % 2:
+            return False  # an annotation that never closes: the model lost its way (often at a rehearsal letter)
+        if merge_abc_by_voice is None:
+            return True
+        try:
+            merge_abc_by_voice(kept + [text])
+            return True
+        except Exception:
+            return False
+
+    kept: list[str] = []
+    shown = 0
+    for k, (n, path) in enumerate(systems, start=1):
+        if n != shown:
+            log(f"LENTO_PAGE {n}/{len(sources)}")
+            shown = n
+        prefix = "".join(kept)
+        text = generate(path, prefix, omr.beam_size)
+        if not fits(kept, text):
+            retry = generate(path, prefix, RETRY_BEAMS)
+            if fits(kept, retry):
+                log(f"LENTO_NOTE system {k} read again with {RETRY_BEAMS} beams")
+                text = retry
+            else:
+                # keep the bars before the point where it went wrong, if they make sense on their own
+                cut = salvage(text)
+                if cut and fits(kept, cut):
+                    log(f"LENTO_NOTE system {k} only partly read")
+                    text = cut
+                else:
+                    log(f"LENTO_NOTE system {k} could not be read and is left out")
+                    continue
+        kept.append(text)
+    if not kept:
+        raise RuntimeError("Legato-2 could not read any system")
+    if merge_abc is not None:
+        try:
+            return [merge_abc(kept)]
+        except Exception as exc:
+            log(f"LENTO_NOTE systems joined as they are: {exc}")
+    return ["".join(kept)]
+
+
+RETRY_BEAMS = 4
+
+
+def salvage(text: str) -> str:
+    """A system's ABC up to its last bar line before an annotation that never closes ("" if nothing is left)."""
+    if text.count('"') % 2:
+        text = text[: text.rfind('"')]
+    end = text.rfind("|")
+    if end <= 0:
+        return ""
+    return text[: end + 1] + "\n"
 
 
 def read_legato1(pages: list[Path], model: str, device: str, beams: int) -> list[str]:
@@ -152,10 +289,11 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--model", default="guangyangmusic/legato-2")
+    parser.add_argument("--model", default="guang-yang/legato-2", help="a Hugging Face name or a folder")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--dpi", type=int, default=200)
     parser.add_argument("--beams", type=int, default=1)
+    parser.add_argument("--whole", action="store_true", help="Legato-2: read all pages as one tall image")
     parser.add_argument("--abc", type=Path, help="also save the raw ABC here")
     parser.add_argument("--root", type=Path, help="the Legato repository (default: wherever legato imports from)")
     args = parser.parse_args()
@@ -172,15 +310,17 @@ def main() -> int:
             has_pipeline = True
         except ImportError:
             has_pipeline = False
-        if has_pipeline:
-            log("LENTO_READER legato2-pipeline")
-            abcs = read_legato2(pages, work, args.model, args.device)
+        folder = model_folder(args.model, root) if has_pipeline else None
+        if folder is not None:
+            log(f"LENTO_READER legato2-pipeline {folder}")
+            abcs = read_legato2(pages, work, folder, args.device, args.whole)
         else:
             model = args.model
-            if model.rstrip("/").endswith("legato-2"):
+            if model.rstrip("/") in LEGATO2_NAMES:
                 # Legato-2 needs its pipeline (system detector + context); without it, read with the first model
-                model = "guangyangmusic/legato"
-                log("LENTO_NOTE this Legato code has no Legato-2 pipeline; reading with guangyangmusic/legato instead")
+                model = "guang-yang/legato"
+                log("LENTO_NOTE this Legato code has no Legato-2 pipeline (git pull in the legato folder); "
+                    "reading with guang-yang/legato instead")
             log(f"LENTO_READER legato-model-per-page {model}")
             abcs = read_legato1(pages, model, args.device, args.beams)
 

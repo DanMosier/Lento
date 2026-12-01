@@ -76,7 +76,7 @@ class OMRConfig:
     homr_python: str = ""  # python.exe of homr's environment; blank = find it
     audiveris_path: str = ""  # Audiveris.exe; blank = find it
     legato_python: str = ""  # python.exe of Legato's environment; blank = find it
-    legato_model: str = "guangyangmusic/legato-2"  # Hugging Face model Legato reads with
+    legato_model: str = "guang-yang/legato-2"  # Hugging Face model Legato reads with
     gpu: str = "force"  # homr and Legato: "force" (fail without CUDA) | "auto" | "no"
     review_below: float = REVIEW_BELOW  # flag exports whose quality estimate is lower
     # what one-staff parts are called when no instrument is printed beside them: "auto" takes the instrument the

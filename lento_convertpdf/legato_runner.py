@@ -2,7 +2,7 @@
 
 Like homr, Legato lives in its own Python environment (PyTorch, transformers) and is run as a subprocess through
 legato_bridge.py, which writes MusicXML. Its models on Hugging Face are gated: accept the terms on
-huggingface.co/guangyangmusic/legato-2 and sign in once in Legato's environment (hf auth login) before the
+huggingface.co/guang-yang/legato-2 and sign in once in Legato's environment (hf auth login) before the
 first conversion downloads them.
 """
 
@@ -30,7 +30,7 @@ from .quality import QualityReport, check_score
 from .rests import expand_multirests
 
 BRIDGE = Path(__file__).with_name("legato_bridge.py")
-DEFAULT_MODEL = "guangyangmusic/legato-2"
+DEFAULT_MODEL = "guang-yang/legato-2"
 INSTALL_HINT = (
     "Clone https://github.com/guang-yng/legato beside Lento, make a .venv there with its requirements plus "
     "pypdfium2, accept the model's terms on Hugging Face and run: hf auth login"
@@ -125,7 +125,7 @@ def _error(log: str, returncode: int) -> str:
         if line.startswith("LENTO_ERROR"):
             text = line[len("LENTO_ERROR"):].strip()
             if "gated" in text.lower() or "401" in text or "403" in text:
-                text += " (accept the terms on huggingface.co/guangyangmusic/legato-2, then run hf auth login)"
+                text += " (accept the terms on huggingface.co/guang-yang/legato-2, then run hf auth login)"
             return f"Legato failed: {text}"
     lines = [ln.strip() for ln in log.splitlines() if ln.strip()]
     return f"Legato failed (exit {returncode}): {lines[-1] if lines else 'no output'}"
