@@ -59,8 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--legato-model",
-        default="guangyangmusic/legato-2",
-        help="Hugging Face model for Legato (default: guangyangmusic/legato-2).",
+        default="guang-yang/legato-2",
+        help="Hugging Face model for Legato (default: guang-yang/legato-2).",
     )
     parser.add_argument(
         "--audiveris",

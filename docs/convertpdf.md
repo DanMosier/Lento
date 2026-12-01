@@ -155,18 +155,25 @@ uv pip install --python .venv\Scripts\python.exe accelerate==1.8.0 transformers=
 ```
 
 The models are gated: sign in at huggingface.co, accept the terms on
-[guangyangmusic/legato-2](https://huggingface.co/guangyangmusic/legato-2) and
-[guangyangmusic/legato](https://huggingface.co/guangyangmusic/legato), make a read token under Settings > Access
-Tokens, and run `.\.venv\Scripts\hf.exe auth login` in the legato folder. The first conversion downloads the model. Legato-2's
-access is approved by hand by its author, so it can take a while. The first model loads its vision encoder from
-Meta's [Llama-3.2-11B-Vision](https://huggingface.co/meta-llama/Llama-3.2-11B-Vision), which needs its own access
-request and a download of about 20 GB; Legato-2 carries its encoder in its own 1.9 GB.
+[guang-yang/legato-2](https://huggingface.co/guang-yang/legato-2) (approved by hand by its author), make a read
+token under Settings > Access Tokens, and run `.\.venv\Scripts\hf.exe auth login` in the legato folder. Keep the
+Legato code up to date (`git pull` in the legato folder): Legato-2's pipeline (`legato.pipeline`) arrived in
+December 2026.
+
+The first conversion downloads Legato-2 (1.9 GB) as plain files into `D:\Coding\models\legato-2`, beside the
+legato folder. Plain files, because Hugging Face's usual cache links files together, which Windows refuses without
+Developer Mode (`WinError 1314`). To download it by hand:
+`.\.venv\Scripts\hf.exe download guang-yang/legato-2 --local-dir D:\Coding\models\legato-2`. Legato's own
+loader also fetches a vision encoder from Meta's gated Llama-3.2-11B-Vision; Lento skips that, because Legato-2's
+file already holds the encoder.
 
 Then choose **Legato** under *Engine*, or `--engine legato`. Lento finds `D:\Coding\legato\.venv` by itself
-(`--legato-python` or `LEGATO_PYTHON` point elsewhere). Legato-2 reads a whole score at once with its own system
-detector; while the public Legato code lacks that pipeline (`legato.pipeline`), Lento reads each page with the first
-Legato model instead and joins the pages, and the status line says which. Licences: the code is MIT, the
-Legato-2 weights are under the Llama 3.2 Community License plus AGPL-3.0 for its detector; fine for personal use.
+(`--legato-python` or `LEGATO_PYTHON` point elsewhere). Legato-2's detector finds the systems on each page and each
+system is read with the music so far as context; the pages are read one at a time (the detector shrinks its image
+to 640 pixels, so a whole score stacked into one image, as the authors read it, loses its systems). Without the
+pipeline, Lento reads each page with the first Legato model instead, and the status line says which. Licences: the
+code is MIT, the Legato-2 weights are under the Llama 3.2 Community License plus AGPL-3.0 for its detector; fine
+for personal use.
 
 ## Comparing engines (and homr on GPU vs CPU)
 
