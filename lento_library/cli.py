@@ -46,6 +46,13 @@
       (Composer and Title columns, or "Composer & Piece Title"). Matches by surname and closest title, fills only
       empty fields, and writes catalog-import-report.csv; nothing changes without --apply.
 
+  lento-library exercise [--key KEY ...] [--overwrite] [--musescore EXE] [--root FOLDER]
+      Writes a Galamian-style practice day (scales, bowings, rhythms, accelerations, arpeggios, minor, chromatic,
+      double stops, with Feuillard scale fingerings) into the library as pieces/exercises_galamian-day-<key>-major/,
+      adds its catalog row, makes the PDF with MuseScore when it is installed, and rebuilds library.json.
+      KEY is c g d a e b f-sharp d-flat a-flat e-flat b-flat f, or all (the default). Pieces already there are
+      kept unless --overwrite.
+
 FOLDER defaults to the current folder.
 """
 
@@ -68,7 +75,7 @@ from lento_library.library import Library
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lento-library", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join"):
+    for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -108,6 +115,10 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--score", help="the score's variant, e.g. score or piano, or a MusicXML file")
             p.add_argument("--instrument", default="", help="the part's instrument (default: its name in the part's MusicXML)")
             p.add_argument("--out", help="where to write it (default: beside them, as <id>__<part>-<score>.musicxml)")
+        if name == "exercise":
+            p.add_argument("--key", nargs="+", default=["all"], help="major keys, e.g. c g f-sharp (default: all 12)")
+            p.add_argument("--overwrite", action="store_true", help="write pieces again that are already there")
+            p.add_argument("--musescore", help="the MuseScore program for the PDFs (default: found in the usual places)")
         if name == "add":
             p.add_argument("file")
             p.add_argument("piece_id")
@@ -152,6 +163,18 @@ def main(argv: list[str] | None = None) -> int:
             return organize(lib, args.step, args.batch, args.fresh)
         if args.cmd == "join":
             return join(lib, args)
+        if args.cmd == "exercise":
+            from lento_library import exercises
+
+            keys = exercises.KEYS if "all" in args.key else args.key
+            bad = [k for k in keys if k not in exercises.KEYS]
+            if bad:
+                print(f"error: unknown key {', '.join(bad)}; use one of: {' '.join(exercises.KEYS)} or all", file=sys.stderr)
+                return 2
+            exercises.write_galamian_days(lib, keys, musescore=args.musescore, overwrite=args.overwrite)
+            path, n = lib.write_index()
+            print(f"wrote {path} ({n} pieces)")
+            return 0
         if args.cmd == "details":
             from lento_library import metadata
 

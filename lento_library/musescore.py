@@ -43,21 +43,21 @@ def find(explicit: str | None = None) -> str | None:
     return None
 
 
-def needs_export(src: Path) -> bool:
+def needs_export(src: Path, exts: tuple[str, ...] = EXPORTS) -> bool:
     """True when the MusicXML or PDF of the same name is missing, or older than the MuseScore file."""
-    for ext in EXPORTS:
+    for ext in exts:
         out = src.with_suffix(ext)
         if not out.is_file() or out.stat().st_mtime < src.stat().st_mtime:
             return True
     return False
 
 
-def export(musescore: str, sources: list[Path], timeout: float = 600) -> dict[Path, bool]:
+def export(musescore: str, sources: list[Path], timeout: float = 600, exts: tuple[str, ...] = EXPORTS) -> dict[Path, bool]:
     """Exports all sources in one MuseScore run (it is slow to start) using a batch job file.
     Returns which sources now have both a MusicXML and a PDF that are up to date."""
     if not sources:
         return {}
-    job = [{"in": str(s.resolve()), "out": [str(s.with_suffix(e).resolve()) for e in EXPORTS]} for s in sources]
+    job = [{"in": str(s.resolve()), "out": [str(s.with_suffix(e).resolve()) for e in exts]} for s in sources]
     with tempfile.TemporaryDirectory() as tmp:
         jf = Path(tmp) / "job.json"
         jf.write_text(json.dumps(job), encoding="utf-8")
@@ -67,4 +67,4 @@ def export(musescore: str, sources: list[Path], timeout: float = 600) -> dict[Pa
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
         except (OSError, subprocess.TimeoutExpired):
             pass
-    return {s: not needs_export(s) for s in sources}
+    return {s: not needs_export(s, exts) for s in sources}
