@@ -1,6 +1,6 @@
 /**
  * The Settings screen: options shared by the whole app. Each is a saved value other screens read when they open
- * (tuning "a4", headphone delay "avDelay", count-in length "countInBars", instrument sounds "sound", room sound "room", your own note-judging windows, and the
+ * (tuning "a4", headphone delay "avDelay", count-in length "countInBars", fermata and caesura lengths "holds", instrument sounds "sound", room sound "room", your own note-judging windows, and the
  * Google Drive library connection).
  */
 import { $, sharedAudio, store } from "../core/app";
@@ -9,6 +9,8 @@ import { SOUND_CACHE } from "../core/sounds";
 import { mb, midiOutName, midiSupported, removeSoundFont, saveSoundFont, setMidiOutName, soundFontInfo } from "../core/user-sounds";
 import { roomOn } from "../core/room";
 import { barsLabel, countInBars, saveCountInBars } from "../core/count-in";
+import { holdSettings, saveHolds } from "../core/hold-settings";
+import { fermataLabel, pauseLabel } from "../core/holds";
 import { customPitch, customTiming, saveCustomPitch, saveCustomTiming } from "../core/tolerance";
 import { publishedVersion, reloadToNewest, VERSION, versionLabel } from "../core/version";
 import { clearProblems, problems } from "../core/diag";
@@ -41,6 +43,9 @@ const ui = {
   timingMs: $<HTMLInputElement>("set-timing-ms"),
   countIn: $<HTMLSelectElement>("set-count-in"),
   countInStatus: $("set-count-in-status"),
+  fermata: $<HTMLSelectElement>("set-fermata"),
+  caesura: $<HTMLSelectElement>("set-caesura"),
+  holdsStatus: $("set-holds-status"),
   toleranceStatus: $("set-tolerance-status"),
   version: $("set-version"),
   checkUpdate: $<HTMLButtonElement>("set-check-update"),
@@ -165,6 +170,19 @@ ui.countIn.addEventListener("change", () => {
   say(ui.countInStatus, `Practice now counts in ${barsLabel(bars)}.`);
 });
 
+for (const input of [ui.fermata, ui.caesura])
+  input.addEventListener("change", () => {
+    const h = saveHolds({ fermata: +ui.fermata.value, caesura: +ui.caesura.value });
+    showHolds();
+    say(ui.holdsStatus, `Fermatas are now ${fermataLabel(h.fermata)}; caesuras get ${pauseLabel(h.caesura)}.`);
+  });
+
+function showHolds(): void {
+  const h = holdSettings();
+  ui.fermata.value = String(h.fermata);
+  ui.caesura.value = String(h.caesura);
+}
+
 ui.sound.addEventListener("change", () => {
   store.set("sound", ui.sound.value);
   showOwnSound();
@@ -278,6 +296,7 @@ export function enterSettings(): void {
   showOwnSound();
   ui.room.checked = roomOn();
   ui.countIn.value = String(countInBars());
+  showHolds();
   showTolerance();
   showProblems();
   if (!ui.driveStatus.textContent) say(ui.driveStatus, library() ? "A library folder is set." : "No library folder yet.");

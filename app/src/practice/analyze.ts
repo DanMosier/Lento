@@ -180,6 +180,12 @@ export function analyze(score: Score, track: PitchTrack, settings: Settings = DE
   if (!notes.length) throw new Error("no notes to compare in that part of the score");
 
   const events = groupEvents(notes);
+  // counted in beats as played: a held fermata or a caesura's pause is not judged as you being late
+  for (const ev of events) {
+    const b = score.heldBeat(ev.beat);
+    ev.duration = score.heldBeat(ev.beat + ev.duration) - b;
+    ev.beat = b;
+  }
   align(track, events, { freeEnds });
   const expected = expectedTimes(track, events);
   if (expected) align(track, events, { freeEnds, expectedSec: expected[0], secPerBeat: expected[1] });
@@ -240,7 +246,7 @@ export function analyze(score: Score, track: PitchTrack, settings: Settings = DE
 
   const ordered = [...results.keys()].sort((a, b) => a - b).map((i) => results.get(i)!);
   flagSuspectScore(ordered, settings);
-  const [tempo, tStart, tEnd] = timing(ordered, onsets, settings);
+  const [tempo, tStart, tEnd] = timing(ordered, onsets, settings, score.heldBeat);
 
   const measured = ordered.filter((r) => r.cents !== null && r.status !== "wrong_note" && r.status !== "score_suspect").map((r) => r.cents!);
   const offset = measured.length >= 5 ? round(median(measured)) : null;
@@ -286,7 +292,7 @@ function flagSuspectScore(results: NoteResult[], settings: Settings): void {
   close();
 }
 
-function timing(results: NoteResult[], onsets: [number, number][], settings: Settings): [number | null, number | null, number | null] {
+function timing(results: NoteResult[], onsets: [number, number][], settings: Settings, held: (beat: number) => number): [number | null, number | null, number | null] {
   if (onsets.length < 4) return [null, null, null];
   const beats = onsets.map((o) => o[0]);
   const secs = onsets.map((o) => o[1]);
@@ -296,7 +302,7 @@ function timing(results: NoteResult[], onsets: [number, number][], settings: Set
 
   for (const r of results) {
     if (r.onsetSec === null || r.status === "double_stop") continue;
-    const b = r.note.beat;
+    const b = held(r.note.beat);
     // neighbours only: a late note must not pull the line it is measured against
     const others = beats.map((x, i) => [Math.abs(x - b), i]).filter(([d]) => d > 1e-6);
     let idx = others.filter(([d]) => d <= 6).map(([, i]) => i);

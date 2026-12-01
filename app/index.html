@@ -552,6 +552,29 @@
         <p id="set-count-in-status" class="status" role="status" aria-live="polite"></p>
         <p class="hint">Clicks played before Practice starts, when its Count-in box is ticked. The first click of each bar is louder.</p>
 
+        <h2>Fermatas and caesuras</h2>
+        <label>Hold a fermata
+          <select id="set-fermata">
+            <option value="1">Not held (as written)</option>
+            <option value="1.5">1.5× as long</option>
+            <option value="2">2× as long</option>
+            <option value="2.5">2.5× as long</option>
+            <option value="3">3× as long</option>
+            <option value="4">4× as long</option>
+          </select>
+        </label>
+        <label>Pause at a caesura
+          <select id="set-caesura">
+            <option value="0">No pause</option>
+            <option value="0.5">Half a beat</option>
+            <option value="1">1 beat</option>
+            <option value="1.5">1.5 beats</option>
+            <option value="2">2 beats</option>
+          </select>
+        </label>
+        <p id="set-holds-status" class="status" role="status" aria-live="polite"></p>
+        <p class="hint">Scores mark these without a length, so playback in Practice and Review uses these. A breath mark pauses half as long as a caesura. The cursor and the check of your recording follow the same timing. A score that writes its own slower tempo for a fermata plays as written.</p>
+
         <h2>Instrument sounds</h2>
         <label>Playback sound
           <select id="set-sound">

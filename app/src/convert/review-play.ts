@@ -11,6 +11,7 @@ import { timed } from "../core/perf";
 import { partInstrument, Player } from "../core/player";
 import { roomOut } from "../core/room";
 import { listParts, parseScore, type Score } from "../core/score";
+import { holdSettings } from "../core/hold-settings";
 import { measureAt } from "../core/tap";
 import { SoundBank } from "../core/sounds";
 
@@ -23,9 +24,10 @@ let partsOf: string | null = null; // the score text the parts were read from, s
 export function readParts(xml: string): Score[] {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   const all: Score[] = [];
+  const holds = holdSettings();
   for (const p of listParts(doc)) {
     try {
-      const s = parseScore(doc, p.id);
+      const s = parseScore(doc, p.id, undefined, holds);
       if (s.notes.length) all.push(s);
     } catch {
       /* a part that can't be read stays silent */
@@ -52,6 +54,8 @@ export async function play(xml: string, fromMeasure: number, tempoFactor: number
       setTimeout(() => void sounds?.want(insts), 0);
     }
     if (!parts.length) throw new Error("This score has no notes to play.");
+    const holds = holdSettings(); // Settings may have changed since the parts were read
+    for (const p of parts) p.setHolds(holds);
     const last = parts[0].measures.length - 1;
     let from = Math.max(0, Math.min(last, fromMeasure - 1));
     let fromBeat: number | undefined;

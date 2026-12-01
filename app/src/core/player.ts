@@ -96,6 +96,12 @@ export class Player {
     return (s.secondsAt(beat) - s.secondsAt(this.startBeat)) / this.opts!.tempoFactor;
   }
 
+  /** Seconds from the first beat to the end of a note ending at `beat` (a caesura's pause after it is silence). */
+  private secsEnd(beat: number): number {
+    const s = this.opts!.parts[0];
+    return (s.soundEndAt(beat) - s.secondsAt(this.startBeat)) / this.opts!.tempoFactor;
+  }
+
   private get passLength(): number {
     return this.secs(this.endBeat);
   }
@@ -198,7 +204,7 @@ export class Player {
         for (const part of o.parts) {
           for (const n of part.notes)
             if (n.beat >= fromBeat && n.beat < toBeat && n.beat < this.endBeat)
-              this.note(n, passStart + this.secs(n.beat), passStart + this.secs(Math.min(n.beat + n.duration, this.endBeat)), part === o.parts[0] ? 1 : 0.55, part);
+              this.note(n, passStart + this.secs(n.beat), passStart + this.secsEnd(Math.min(n.beat + n.duration, this.endBeat)), part === o.parts[0] ? 1 : 0.55, part);
         }
       }
       if (o.click > 0) {
@@ -233,8 +239,9 @@ export class Player {
     if (this.ctx.state !== "running") void this.ctx.resume();
     const now = this.ctx.currentTime + 0.03;
     for (const part of parts) {
-      const at = (beat: number) => now + (part.secondsAt(beat) - part.secondsAt(fromBeat)) / tempoFactor;
-      for (const n of part.notes) if (n.beat >= fromBeat - 1e-6 && n.beat < toBeat - 1e-6) this.note(n, at(n.beat), at(n.beat + n.duration), level, part);
+      const at = (secs: number) => now + (secs - part.secondsAt(fromBeat)) / tempoFactor;
+      for (const n of part.notes)
+        if (n.beat >= fromBeat - 1e-6 && n.beat < toBeat - 1e-6) this.note(n, at(part.secondsAt(n.beat)), at(part.soundEndAt(n.beat + n.duration)), level, part);
     }
   }
 
