@@ -23,6 +23,7 @@
         <button type="button" class="home-card" data-go="practice"><strong>Practice</strong><span>Play along slowly, loop passages, record and get note-by-note feedback</span></button>
         <button type="button" class="home-card" data-go="library"><strong>Library</strong><span>Your scores in Google Drive, ready to practise on any device</span></button>
         <button type="button" class="home-card" data-go="convert"><strong>Convert PDF</strong><span>Queue PDFs to turn into MusicXML on your PC</span></button>
+        <button type="button" class="home-card" data-go="exercises"><strong>Exercises</strong><span>Make scales, arpeggios and Galamian practice days in any key</span></button>
         <button type="button" class="home-card" data-go="tuner"><strong>Tuner</strong><span>Tune your strings and play reference notes</span></button>
         <button type="button" class="home-card" data-go="settings"><strong>Settings</strong><span>Library connection, tuning, headphone delay and instrument sounds</span></button>
       </nav>
@@ -318,6 +319,24 @@
       </dialog>
     </div>
 
+    <div id="view-exercises" class="view" aria-label="Exercises" hidden>
+      <section class="page settings exercises">
+        <h2>Make an exercise</h2>
+        <label>Exercise
+          <select id="ex-type"></select>
+        </label>
+        <label>Key
+          <select id="ex-key"></select>
+        </label>
+        <p id="ex-about" class="hint"></p>
+        <div class="tools">
+          <button id="ex-open" type="button" class="primary">Open in Practice</button>
+          <button id="ex-save" type="button">Save MusicXML</button>
+        </div>
+        <p id="ex-status" class="status" role="status" aria-live="polite"></p>
+        <p class="hint">Practice plays it, slows it down and listens to you play it like any score. To keep one in your library, save the MusicXML and put it in your Drive library folder, or run <code>lento-library exercise</code> on your PC for Galamian days.</p>
+      </section>
+    </div>
     <div id="view-tuner" class="view" aria-label="Tuner" hidden>
     <section id="tuner" class="tuner" aria-label="Tuner">
       <div class="tuner-note"><span id="tuner-name">–</span><small id="tuner-octave"></small></div>

@@ -369,6 +369,20 @@ try {
   results["split-suggest-ms"] = (await measure("split-suggest"))[0];
   results["split-suggest-longest-block-ms"] = await longestTask(t);
   await page.click("#sp-close");
+
+  // Exercises: making a Galamian day (about 950 notes) on the phone and opening it in Practice
+  await page.goto("http://localhost:4179/");
+  await waitFor("ready");
+  await page.click('.home-card[data-go="exercises"]');
+  await waitForMark("entered-exercises");
+  await page.selectOption("#ex-type", "galamian");
+  await page.selectOption("#ex-key", "harmonic:c-sharp");
+  t = await now();
+  await page.click("#ex-open");
+  await waitFor("open-score", 1);
+  results["make-exercise-ms"] = (await measure("make-exercise"))[0]; // writing the MusicXML
+  results["open-exercise-ms"] = (await now()) - t; // ...plus loading Practice and laying out ~950 notes
+  results["open-exercise-longest-block-ms"] = await longestTask(t);
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));
