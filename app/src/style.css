@@ -217,6 +217,19 @@ main { padding-bottom: 40px; }
 .feedback { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
 .feedback h2 { margin: 0 0 10px; font-size: 1.15rem; }
 .feedback h3 { margin: 16px 0 6px; font-size: 1rem; }
+.ai-box { margin-top: 16px; padding: 4px 14px 12px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); border-radius: 0 8px 8px 0; }
+.ai-box h3 { margin-top: 10px; }
+.ai-box .hint { margin: 6px 0; font-size: 0.92rem; }
+.ai-answer { line-height: 1.5; max-width: 70ch; }
+.ai-answer p { margin: 8px 0; }
+.ai-answer ol, .ai-answer ul { padding-left: 22px; margin: 8px 0; }
+.ai-answer li { margin: 6px 0; }
+.ai-wait { color: var(--muted); font-style: italic; }
+.ai-meta { display: block; color: var(--muted); font-size: 0.82rem; margin: 2px 0 8px; }
+.ai-q { margin: 14px 0 4px; font-weight: 600; }
+.ai-q::before { content: "You: "; color: var(--muted); font-weight: 400; }
+.ai-follow { display: flex; gap: 8px; margin-top: 8px; }
+.ai-follow input { flex: 1; min-width: 0; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
 .card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; }
 .card strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; }

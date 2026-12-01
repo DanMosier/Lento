@@ -25,6 +25,9 @@ row step it back. It remembers the fastest clean pass for each passage.
 **Marks** add fingerings, bowings (down and up bow), string numbers, lifts, circles and short notes on top of the
 score: pick a mark and tap notes (tap again to take it off). Marks belong to notes, not page positions, so they
 stay put at any size, and they're saved on the device and, for library scores, beside the MusicXML in Drive.
+**Ask Claude about this take** (optional) sends the checked take's note-by-note report to Claude with your own API
+key (Settings → AI feedback; the key stays on the device) and shows written advice on what to practise and how,
+with follow-up questions. Claude reads the report, not the recording. Each answer shows its model and cost.
 
 **Library:** browse your score library in Google Drive, open a MusicXML into Practice or a PDF in Drive's viewer, and
 queue PDFs (one or a batch) for MusicXML conversion on your PC.
@@ -86,7 +89,8 @@ screen. Features never import each other.
   `library/` (the Google Drive library: `model.ts`, `drive.ts`, `library.ts`, `auth.ts`, and `connection.ts`, the one
   connection Library, Convert and Settings share).
 - `src/practice/` Practice: `pitch.ts` (YIN pitch tracking, in a worker), `align.ts` and `analyze.ts` (ports of
-  `lento_practice` in Python, which stays the reference), `report.ts`,
+  `lento_practice` in Python, which stays the reference), `report.ts`, `ai-prompt.ts` (the take report and
+  instructions an AI model reads) and `ai-panel.ts` (the Ask Claude box),
   `parts.ts` (the part picker), `wait.ts` (wait mode's judging), `trainer.ts` (the speed trainer's rules), `marks.ts` and `marks-view.ts` (score marks), `layout.ts` (score size for the screen), `view.ts` (transpose and clef), `focus.ts` (the Hide controls mode), `recorder.ts`, `latency.ts` (headphone delay), `ui.ts`.
 - `src/library/` Library: browse and open scores. It hands a score to Practice with `requestOpenScore` from core.
 - `src/convert/` Convert PDF: queue PDFs for the PC's watcher and show its status; `review.ts` is the Review window,
@@ -120,6 +124,9 @@ module, or on a PC a virtual cable such as loopMIDI into a VST host, since VST p
 part on channel 1); `core/soundfont.ts` plays them with SpessaSynth (Apache-2.0) in an AudioWorklet, and
 `core/midi-out.ts` sends them out. Both load only when chosen, so nobody else downloads them: the SoundFont
 synthesizer (~300 KB gz) isn't precached with the app and has its own perf budget (`soundfont-js-kb`).
+The same goes for the Claude API library in `core/ai/claude.ts` (~85 KB gz, budget `claude-js-kb`): it loads the
+first time someone presses Ask Claude or Test the key. `core/ai/settings.ts` holds the AI settings Practice and
+Settings share.
 
 ## Speed
 
