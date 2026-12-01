@@ -379,7 +379,18 @@
             </select>
             <button id="cv-split-open" type="button" hidden>To split</button>
           </div>
+          <div class="tools cv-rv-pick">
+            <button id="cv-rv-all" type="button">Select all</button>
+            <button id="cv-rv-rejected" type="button">Select all rejected</button>
+            <button id="cv-rv-none" type="button" disabled>Clear</button>
+          </div>
           <ul id="cv-rv-list" class="cv-list cv-rv-list"></ul>
+          <div id="cv-rv-acts" class="cv-rv-acts" hidden>
+            <span id="cv-rv-count" aria-live="polite"></span>
+            <button id="cv-rv-approve" type="button">Approve</button>
+            <button id="cv-rv-reject" type="button">Reject</button>
+            <button id="cv-rv-redo" type="button" class="primary">Reconvert</button>
+          </div>
         </div>
         <div id="cv-queue" role="tabpanel" aria-labelledby="cv-tab-queue" hidden>
           <div id="cv-q-batch" class="cv-batch" hidden>

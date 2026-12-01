@@ -60,6 +60,15 @@ export const requestedHere = {
 };
 
 /** Reviews made on this device (score name -> "approved" or "rejected") that the index doesn't show yet. */
+/**
+ * PDFs asked to be converted again from this device (Reconvert in Convert PDF's Review tab), with when: shown as
+ * "Reconverting" until an index built after the request no longer marks them requested.
+ */
+export const reconvertHere = {
+  all: (): Record<string, string> => store.get<Record<string, string>>("library.reconvert") ?? {},
+  save: (r: Record<string, string>): void => store.set("library.reconvert", r),
+};
+
 export const reviewedHere = {
   all: (): Record<string, string> => store.get<Record<string, string>>("library.reviewed") ?? {},
   save: (r: Record<string, string>): void => store.set("library.reviewed", r),

@@ -22,6 +22,7 @@ const tmp = mkdtempSync(join(tmpdir(), "lento-perf-"));
 const TAKE_MEASURES = 90; // 3 minutes at 120 bpm
 const BIG_MEASURES = 400;
 const REVIEW_MEASURES = 1500; // about the length of a converted sonata with its piano part
+const REVIEW_LIST = 800; // conversions in the Review tab's list
 writeFileSync(join(tmp, "take-score.musicxml"), scoreXml(TAKE_MEASURES, 120, "Three minute piece"));
 writeFileSync(join(tmp, "big-score.musicxml"), scoreXml(BIG_MEASURES, 120, "Long piece"));
 writeFileSync(join(tmp, "take.wav"), takeWav(TAKE_MEASURES));
@@ -262,13 +263,43 @@ try {
       };
     });
   }, [
-    { format: "lento-library", version: 1, generated: new Date().toISOString(), pieces: [{ id: "rv_x", title: "Long sonata", composer: "Test", files: [{ name: "rv_x__score.pdf", kind: "pdf", variant: "score", musicxml: "rv_x__score.musicxml" }] }] },
+    {
+      format: "lento-library",
+      version: 1,
+      generated: new Date().toISOString(),
+      pieces: [
+        { id: "rv_x", title: "Long sonata", composer: "Test", files: [{ name: "rv_x__score.pdf", kind: "pdf", variant: "score", musicxml: "rv_x__score.musicxml" }] },
+        // a big library's worth of conversions, half rejected, for the Review tab's list and batch buttons
+        ...Array.from({ length: REVIEW_LIST }, (_, i) => ({
+          id: `rv_${i}`,
+          title: `Piece ${String(i).padStart(4, "0")}`,
+          composer: "Test",
+          files: [{ name: `rv_${i}__x.pdf`, kind: "pdf", variant: "x", musicxml: `rv_${i}__x.musicxml`, ...(i % 2 ? { review: "rejected" } : {}) }],
+        })),
+      ],
+    },
     scoreXml(REVIEW_MEASURES, 120, "Long sonata"),
   ]);
   await page.goto("http://localhost:4179/");
   await waitFor("ready");
   await page.click('.home-card[data-go="convert"]');
   await page.click("#cv-tab-review");
+  // the Review tab's batch buttons: show and tick every rejected one (the filter changes, so the list is drawn again)
+  await page.waitForSelector("#cv-rv-list .cv-rv-box");
+  t = await now();
+  await page.click("#cv-rv-rejected");
+  await page.waitForSelector("#cv-rv-acts:not([hidden])");
+  results["review-select-ms"] = (await now()) - t;
+  results["review-select-longest-block-ms"] = await longestTask(t);
+  if ((await page.textContent("#cv-rv-count")) !== `${REVIEW_LIST / 2} selected`) errors.push(`Review: Select all rejected picked ${await page.textContent("#cv-rv-count")}`);
+  await page.click("#cv-rv-none");
+  await page.selectOption("#cv-rv-filter", "all");
+  await page.waitForSelector("#cv-rv-acts[hidden]", { state: "attached" });
+  t = await now();
+  await page.click("#cv-rv-all");
+  await page.waitForSelector("#cv-rv-acts:not([hidden])");
+  results["review-select-all-ms"] = (await now()) - t;
+  await page.click("#cv-rv-none");
   t = await now();
   await page.click(".cv-rv-open", { timeout: 20_000 });
   await waitFor("review-draw", 1);

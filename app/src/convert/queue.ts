@@ -46,7 +46,7 @@ export function item(name: string, names: Names): QueueItem {
 }
 
 /** `removed`: PDF names taken off the queue on this device, hidden until the PC and the index catch up. */
-export function buildQueue(s: PcStatus | null, index: LibraryIndex | null, names: Names, mine: Set<string>, now = Date.now(), removed = new Set<string>()): QueueView {
+export function buildQueue(s: PcStatus | null, index: LibraryIndex | null, names: Names, mine: Set<string>, now = Date.now(), removed = new Set<string>(), again = new Set<string>()): QueueView {
   const busy = s?.state === "converting" ? (s.current_files ?? (s.current ? s.current.split(", ") : [])) : [];
   const avg = s?.avg_s && s.avg_s > 0 ? s.avg_s : null;
   const elapsed = s?.started ? Math.max(0, (now - Date.parse(s.started)) / 1000) : 0;
@@ -62,7 +62,12 @@ export function buildQueue(s: PcStatus | null, index: LibraryIndex | null, names
   const pickup: QueueItem[] = [];
   for (const piece of index?.pieces ?? [])
     for (const file of piece.files) {
-      if (file.kind !== "pdf" || musicxmlOf(file) || inBatch.has(file.name) || removed.has(file.name)) continue;
+      if (file.kind !== "pdf" || inBatch.has(file.name) || removed.has(file.name)) continue;
+      if (musicxmlOf(file)) {
+        // has MusicXML already: waiting only if asked to convert it again (Reconvert in the Review tab)
+        if (file.requested || again.has(file.name)) pickup.push(item(file.name, names));
+        continue;
+      }
       if (!(file.requested || mine.has(requestName(file)))) continue;
       if (converted.has(file.name)) continue; // converted since the index was built
       pickup.push(item(file.name, names));
