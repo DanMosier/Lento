@@ -115,22 +115,63 @@ def _load_without_meta() -> None:
     LegatoModel.from_pretrained = classmethod(from_pretrained)
 
 
+CONTEXT_TOKENS = 1024  # how much of the music so far each system is read with
+SYSTEM_TOKENS = 1024  # the most a system may write: a page of junk (a bad photo) otherwise runs for minutes
+
+
 def read_legato2(pages: list[Path], work: Path, folder: Path, device: str, whole: bool) -> list[str]:
-    """Legato-2's own pipeline: its detector finds the systems, and each is read with the ABC so far as context.
-    By default each page is read on its own: the detector looks at an image shrunk to 640 pixels, which loses the
-    systems of a long score stacked into one image. --whole reads all pages as one image, as the authors do."""
+    """Legato-2's own pipeline: its detector finds the systems on each page, and each system is read with the ABC
+    so far as context, across pages too, so page 2 keeps page 1's key, metre and voices. Pages are detected one at
+    a time: the detector shrinks its image to 640 pixels, which loses the systems of a long score stacked into one
+    image (--whole does that anyway, as the authors do)."""
     _load_without_meta()
+    import torch
+    from PIL import Image
+    from transformers import GenerationConfig
+
     from legato.pipeline import Legato2  # type: ignore[import-not-found]
 
     omr = Legato2.from_pretrained(str(folder), device=device, fp16=device.startswith("cuda"))
-    if whole:
-        log("LENTO_PAGE 1/1")
-        return [omr(str(stack(pages, work)))]
-    abcs = []
-    for i, page in enumerate(pages, start=1):
-        log(f"LENTO_PAGE {i}/{len(pages)}")
-        abcs.append(omr(str(page)))
-    return abcs
+    # the system detector runs on the CPU (about 0.3 s a page): torchvision is often a CPU-only build, whose NMS step
+    # fails on CUDA ("Could not run 'torchvision::nms' ... from the 'CUDA' backend"); the transcriber stays on the GPU
+    detect = omr.segmenter
+    omr.segmenter = lambda *a, **k: detect(*a, **{**k, "device": "cpu"})
+
+    systems: list[tuple[int, str]] = []  # (page number, system image)
+    sources = [stack(pages, work)] if whole else pages
+    for n, page in enumerate(sources, start=1):
+        out = work / f"systems_{n}"
+        out.mkdir(exist_ok=True)
+        systems += [(n, path) for path in omr.segment(str(page), str(out))]
+    log(f"LENTO_NOTE {len(systems)} systems on {len(sources)} page(s)")
+
+    tokenizer = omr.processor.tokenizer
+    config = GenerationConfig(max_new_tokens=SYSTEM_TOKENS, num_beams=omr.beam_size, repetition_penalty=omr.repetition_penalty)
+    predicted: list[str] = []
+    shown = 0
+    for n, path in systems:
+        if n != shown:
+            log(f"LENTO_PAGE {n}/{len(sources)}")
+            shown = n
+        prefix = "".join(predicted)
+        ids = tokenizer(prefix, add_special_tokens=False)["input_ids"]
+        if len(ids) > CONTEXT_TOKENS:
+            prefix = tokenizer.decode(ids[-CONTEXT_TOKENS:])
+        with Image.open(path) as img:
+            inputs = omr.processor(images=[img], prefixes=[prefix], return_tensors="pt", padding=True, truncation=True)
+        inputs.pop("token_type_ids", None)
+        inputs = {k: v.to(device) for k, v in inputs.items()}
+        with torch.no_grad():
+            out = omr.model.generate(**inputs, generation_config=config, use_model_defaults=False)
+        new = out[0][len(inputs["input_ids"][0]):]
+        predicted.append(tokenizer.decode(new, skip_special_tokens=True))
+    try:
+        from utils.merge_abc import merge_abc  # type: ignore[import-not-found]
+
+        return [merge_abc(predicted)]
+    except Exception as exc:
+        log(f"LENTO_NOTE systems joined as they are: {exc}")
+        return ["".join(predicted)]
 
 
 def read_legato1(pages: list[Path], model: str, device: str, beams: int) -> list[str]:
