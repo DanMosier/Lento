@@ -233,6 +233,43 @@ def lookup_newfiles(lib: Library) -> float:
     return 0.0 if n["left"] else time.monotonic() + LOOKUP_RETRY
 
 
+DETAILS_BUDGET = 20.0  # seconds of the library details check per look (see check_details)
+_sites = None  # kept between looks, so a composer's IMSLP list is fetched once per run
+
+
+def check_library_details(lib: Library) -> float:
+    """Checks a few library pieces' details on IMSLP (check_details, a bit at a time, resuming where it stopped).
+    Returns when to look again."""
+    global _sites
+    from lento_library import check_details
+
+    try:
+        _sites = _sites or check_details.Sites()
+        n = check_details.check(lib, _sites, budget_s=DETAILS_BUDGET,
+                                stop=lambda: bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)))
+    except Exception as e:  # never let it stop the watcher
+        print(f"check-details: {e}", flush=True)
+        return time.monotonic() + LOOKUP_RETRY
+    if n["checked"]:
+        print(f"checked the details of {n['checked']} piece(s) on IMSLP: {n['found']} found"
+              + (f", {n['left']} to go" if n["left"] else ""), flush=True)
+    if n["failed"]:
+        return time.monotonic() + LOOKUP_RETRY
+    return 0.0 if n["left"] else time.monotonic() + LOOKUP_RETRY
+
+
+def details_requests(lib: Library) -> bool:
+    """Locks, unlocks and checks-again asked for in the app's Library > Details. Returns whether library.json was
+    rebuilt."""
+    from lento_library import check_details
+
+    rebuilt = False
+    for res in check_details.handle_requests(lib):
+        print(f"details {res.get('step')}: {res.get('message')}", flush=True)
+        rebuilt = rebuilt or bool(res.get("rebuilt"))
+    return rebuilt
+
+
 def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool = False, musescore: str | None = None,
         stop: threading.Event | None = None, on_status: Callable[[dict], None] | None = None, log: Path | None = None,
         auto_update: bool = False) -> int:
@@ -255,6 +292,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     built: tuple | None = None  # the library's fingerprint when library.json was last written
     told_organize = False  # requests/_organize.json written once this run
     next_lookup = 0.0  # when to look new downloads up online again
+    next_details = 0.0  # when to check library pieces' details online again
     rechecked = False  # scores converted earlier have been put through the converter's latest checks
     print(f"watching {lib.root / REQUESTS} every {interval:g} s (Ctrl+C to stop)", flush=True)
     try:
@@ -316,8 +354,12 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         organize.write_result(lib, None)
                 except OSError as e:
                     print(f"couldn't write {organize.ORG_RESULT}: {e}", flush=True)
+            if details_requests(lib):  # Library > Details in the app: lock, unlock, check again
+                wrote = True
             if not pdfs and time.monotonic() >= next_lookup and (lib.root / organize.PLAN).is_file():
                 next_lookup = lookup_newfiles(lib)
+            elif not pdfs and time.monotonic() >= next_details:  # new downloads first, then the library's pieces
+                next_details = check_library_details(lib)
             fixes = lib.apply_fixes()  # scores corrected in the app's Review window
             if fixes:
                 print(f"applied fixes from the app: {', '.join(fixes)}", flush=True)

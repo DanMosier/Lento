@@ -10,6 +10,7 @@ import { addToSetlist, createSetlist, favoriteIds, isFavorite, markPlayed, setFa
 import { changeLists, currentLists, onListsChanged, syncLists } from "./lists-store";
 import { closeSetlists, initSetlists, openSetlists } from "./sets-ui";
 import { initOrganize, openOrganize } from "./organize-ui";
+import { initDetails, openDetails } from "./details-ui";
 
 const ROW = 48; // px, matches --row in style.css
 const OVERSCAN = 8;
@@ -37,6 +38,7 @@ const ui = {
   favCount: $("lib-fav-count"),
   setsOpen: $<HTMLButtonElement>("lib-sets-open"),
   orgOpen: $<HTMLButtonElement>("lib-org-open"),
+  detOpen: $<HTMLButtonElement>("lib-det-open"),
 };
 
 let index: LibraryIndex | null = null;
@@ -563,6 +565,11 @@ ui.orgOpen.addEventListener("click", () => openOrganize());
 initOrganize({
   taken: () => new Set((index?.pieces ?? []).flatMap((p) => p.files.flatMap((f) => [f.name, f.musicxml ?? ""]).filter(Boolean))),
   refresh: () => void refresh(),
+});
+ui.detOpen.addEventListener("click", () => openDetails());
+initDetails({
+  pieces: () => index?.pieces ?? [],
+  refresh: () => refresh(),
 });
 initSetlists({
   pieces: () => index?.pieces ?? [],

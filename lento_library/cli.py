@@ -47,6 +47,14 @@
       (Composer and Title columns, or "Composer & Piece Title"). Matches by surname and closest title, fills only
       empty fields, and writes catalog-import-report.csv; nothing changes without --apply.
 
+  lento-library check-details [--limit N] [--again none|all] [--root FOLDER]
+      Looks every library piece not locked and not checked yet up on IMSLP (MusicBrainz when IMSLP has nothing) and
+      saves what it found (a fuller title, composer, key, opus, year, style, instrumentation) in details-check.json,
+      for you to approve in the app's Library > Details window. Approving locks a piece: it is never checked again
+      until you unlock it there. Nothing in catalog.csv changes here. The watcher does this by itself while idle; the
+      first run takes a few hours and carries on where it stopped. --again none checks the pieces nothing was found
+      for again; --again all forgets every earlier check (locked pieces stay locked).
+
   lento-library exercise [--key KEY ...] [--overwrite] [--musescore EXE] [--root FOLDER]
       Writes a Galamian-style practice day (scales, bowings, rhythms, accelerations, arpeggios, minor, chromatic,
       double stops, with Feuillard scale fingerings) into the library as pieces/exercises_galamian-day-<key>-major/,
@@ -76,7 +84,8 @@ from lento_library.library import Library
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lento-library", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise"):
+    for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
+                 "check-details"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -108,6 +117,9 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("sheet", help="a spreadsheet saved as CSV, with Composer and Title columns")
             p.add_argument("--apply", action="store_true", help="write catalog.csv (without it, only the report is made)")
             p.add_argument("--overwrite", action="store_true", help="replace details already in catalog.csv")
+        if name == "check-details":
+            p.add_argument("--limit", type=int, help="check at most this many pieces, then stop")
+            p.add_argument("--again", choices=["none", "all"], help="check again the pieces nothing was found for, or all")
         if name == "recheck":
             p.add_argument("--force", action="store_true", help="check again even if this version of the checks already ran")
         if name == "join":
@@ -134,6 +146,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "convert":
             return convert(lib, args)
+        if args.cmd == "check-details":
+            return check_details(lib, args.limit, args.again)
         if args.cmd == "recheck":
             found = lib.recheck_scores(force=args.force, on_file=lambda i, n, p: print(f"\r{i}/{n}", end="", flush=True))
             print()
@@ -258,6 +272,26 @@ def join(lib: Library, args: argparse.Namespace) -> int:
         path, n = lib.write_index()
         print(f"wrote {path} ({n} pieces)")
     return 0
+
+
+def check_details(lib: Library, limit: int | None, again: str | None) -> int:
+    from lento_library import check_details as cd
+
+    if again:
+        data = cd.read_checks(lib)
+        data["pieces"] = {} if again == "all" else {k: v for k, v in data["pieces"].items() if v.get("found")}
+        cd.write_checks(lib, data)
+    todo, locked, total = cd.pieces_to_check(lib)
+    print(f"{len(todo)} of {total} pieces to check ({len(locked)} locked). About 5 s a piece; Ctrl+C stops, and the "
+          "next run carries on.", flush=True)
+    try:
+        n = cd.check(lib, limit=limit, on_piece=lambda i, k, pid: print(f"\r{i}/{k} {pid[:60]:60}", end="", flush=True))
+    except KeyboardInterrupt:
+        print("\nstopped: what was checked so far is saved")
+        return 0
+    print(f"\nchecked {n['checked']}: {n['found']} found" + (f"; {n['left']} left" if n["left"] else "")
+          + ". Approve them in the app: Library > Details.")
+    return 1 if n["failed"] else 0
 
 
 def organize(lib: Library, step: str, batch: str | None, fresh: bool = False) -> int:
