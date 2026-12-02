@@ -7,9 +7,11 @@
 import { $, store } from "../core/app";
 import { library } from "../core/library/connection";
 import { pcOnline, type PcStatus, type Piece } from "../core/library/model";
+import { cancelPreview, preview } from "./preview";
 import {
   ANSWERS_FILE,
   changes,
+  scoreFiles,
   CHECK_FILE,
   current,
   FIELDS,
@@ -302,7 +304,64 @@ function rowEl(p: Piece, all: CheckFile["pieces"]): HTMLLIElement {
   return li;
 }
 
+type Pane = "details" | "pdf" | "musicxml";
+let pane: Pane = "details"; // the editor tab last used, kept while moving between pieces
+let edition = 0; // which of a piece's PDFs the PDF and MusicXML tabs show
+
+/** The piece's details, with tabs to look at its PDF and MusicXML while deciding on them. */
 function editor(p: Piece, c: CheckFile["pieces"][string] | undefined): HTMLElement {
+  const wrap = el("div", undefined, "org-edit-wrap det-edit-wrap");
+  const files = scoreFiles(p);
+  if (edition >= files.length) edition = 0;
+  const tabs = el("div", undefined, "cv-tabs org-edit-tabs");
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", "Show");
+  const view = el("div", undefined, "org-prev");
+  const pick = el("select", undefined, "det-edition");
+  pick.setAttribute("aria-label", "Which score");
+  files.forEach((f, i) => pick.append(new Option(f.label, String(i), false, i === edition)));
+  pick.hidden = files.length < 2;
+  const frame = el("div");
+  view.append(pick, frame);
+  const box = details(p, c);
+  const path = (k: "pdf" | "musicxml") => {
+    const name = files[edition]?.[k];
+    return name ? `pieces/${p.id}/${name}` : "";
+  };
+  const showPane = (next: Pane) => {
+    pane = next;
+    for (const b of tabs.children) {
+      const k = (b as HTMLElement).dataset.pane as Pane;
+      b.setAttribute("aria-selected", String(k === next));
+      if (k !== "details") {
+        (b as HTMLButtonElement).disabled = !path(k);
+        (b as HTMLButtonElement).title = path(k) ? "" : k === "pdf" ? "No PDF for this piece" : "No MusicXML for this piece";
+      }
+    }
+    if (next !== "details" && !path(next)) pane = "details";
+    box.hidden = pane !== "details";
+    view.hidden = pane === "details";
+    if (pane === "details") cancelPreview();
+    else void preview(frame, path(pane), pane, "This file isn't in Drive any more (moved or renamed since?). Press Refresh in the Library.");
+  };
+  for (const [k, label] of [["details", "Details"], ["pdf", "PDF"], ["musicxml", "MusicXML"]] as [Pane, string][]) {
+    const b = el("button", label);
+    b.type = "button";
+    b.setAttribute("role", "tab");
+    b.dataset.pane = k;
+    b.addEventListener("click", () => showPane(k));
+    tabs.append(b);
+  }
+  pick.addEventListener("change", () => {
+    edition = Number(pick.value);
+    showPane(pane);
+  });
+  wrap.append(tabs, box, view);
+  requestAnimationFrame(() => showPane(pane));
+  return wrap;
+}
+
+function details(p: Piece, c: CheckFile["pieces"][string] | undefined): HTMLElement {
   const box = el("div", undefined, "org-edit det-edit");
   const now = current(p);
   const start = show === "review" || show === "same" ? suggested(p, c) : now;
@@ -394,6 +453,7 @@ ui.dialog.addEventListener("click", (e) => {
 });
 ui.dialog.addEventListener("close", () => {
   clearTimeout(poll);
+  cancelPreview();
   endAsk();
 });
 for (const t of ui.tabs)

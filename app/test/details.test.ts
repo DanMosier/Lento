@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Piece } from "../src/core/library/model";
-import { changes, newRequest, parseChecks, progress, requestFile, search, settle, sortOut, suggested, tabOf, toWrite, type CheckFile } from "../src/library/details";
+import { changes, newRequest, scoreFiles, parseChecks, progress, requestFile, search, settle, sortOut, suggested, tabOf, toWrite, type CheckFile } from "../src/library/details";
 
 const piece = (id: string, title: string, extra: Partial<Piece> = {}): Piece => ({ id, title, composer: "Beethoven", files: [], ...extra });
 
@@ -94,5 +94,20 @@ describe("library details check", () => {
     const r = newRequest("lock", { [sonata.id]: {} }, new Date("2026-12-02T04:00:00Z"));
     expect(requestFile(r)).toMatch(/^details__20261202040000000-[a-z0-9]+\.json$/);
     expect(r.step).toBe("lock");
+  });
+
+  it("lists a piece's scores: each PDF with its MusicXML, then MusicXML alone", () => {
+    const p = piece("x_y", "Y", {
+      files: [
+        { name: "x_y__cello.pdf", kind: "pdf", variant: "cello", musicxml: "x_y__cello.musicxml" },
+        { name: "x_y__piano.pdf", kind: "pdf", variant: "piano", edition: "Peters" },
+        { name: "x_y__score.musicxml", kind: "musicxml", variant: "score" },
+      ],
+    });
+    expect(scoreFiles(p)).toEqual([
+      { label: "cello", pdf: "x_y__cello.pdf", musicxml: "x_y__cello.musicxml" },
+      { label: "Peters", pdf: "x_y__piano.pdf", musicxml: undefined },
+      { label: "score", musicxml: "x_y__score.musicxml" },
+    ]);
   });
 });

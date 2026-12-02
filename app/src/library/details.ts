@@ -206,3 +206,14 @@ export function settle(sent: Record<string, Sent>, answers: Answers | null, piec
   }
   return { left, answered: [...answered.values()] };
 }
+
+/** A piece's scores to look at: each PDF with the MusicXML beside it, then MusicXML without a PDF. */
+export function scoreFiles(p: Piece): { label: string; pdf?: string; musicxml?: string }[] {
+  const out: { label: string; pdf?: string; musicxml?: string }[] = [];
+  for (const f of p.files) {
+    const label = f.edition || f.variant || f.name;
+    if (f.kind === "pdf") out.push({ label, pdf: f.name, musicxml: f.musicxml });
+    else if (f.kind === "musicxml") out.push({ label, musicxml: f.name });
+  }
+  return out;
+}
