@@ -450,3 +450,31 @@ def test_scores_fixed_in_the_app_replace_the_conversion_and_keep_the_original(tm
     assert lib.apply_fixes() == ["a_b/a_b__x.musicxml"]
     assert (folder / "a_b__x.musicxml.orig").read_text() == "<converted/>"  # the first original is kept
     assert [f["name"] for p in lib.index()["pieces"] if p["id"] == "a_b" for f in p["files"]] == ["a_b__x.pdf"]
+
+
+def test_index_counts_instruments_and_bars_and_remembers_them(tmp_path: Path, monkeypatch) -> None:
+    import zipfile
+
+    import lento_library.library as library
+
+    make_library(tmp_path)
+    bach = tmp_path / "pieces" / "bach_cello-suite-1-prelude_bwv1007" / "bach_cello-suite-1-prelude_bwv1007__barenreiter.musicxml"
+    bars = '<measure number="0" implicit="yes"/>' + "".join(f'<measure number="{i}"><note/></measure>' for i in range(1, 6))
+    bach.write_text('<score-partwise><part-list><score-part id="P1"/><score-part id="P2"/></part-list>'
+                    f'<part id="P1">{bars}</part><part id="P2">{bars}</part></score-partwise>')
+    swan = tmp_path / "pieces" / "saint-saens_the-swan" / "saint-saens_the-swan__imslp.mxl"
+    with zipfile.ZipFile(swan, "w") as z:
+        z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="score.xml"/></rootfiles></container>')
+        z.writestr("score.xml", '<score-partwise><part-list><score-part id="P1"/></part-list><part id="P1">'
+                                + '<measure number="1"/>' * 3 + "</part></score-partwise>")
+    pieces = {p["id"]: p for p in Library(tmp_path).index()["pieces"]}
+    first = pieces["bach_cello-suite-1-prelude_bwv1007"]["files"][0]
+    assert (first["instruments"], first["bars"]) == (2, 5)  # on the PDF's entry, for the MusicXML beside it; pickup not counted
+    only = pieces["saint-saens_the-swan"]["files"][0]
+    assert (only["instruments"], only["bars"]) == (1, 3)
+    assert (tmp_path / "requests" / "_sizes.json").is_file()
+
+    # the next rebuild reads the counts from requests/_sizes.json, not the scores
+    monkeypatch.setattr(library, "score_size", lambda p: (_ for _ in ()).throw(AssertionError(f"re-read {p.name}")))
+    again = {p["id"]: p for p in Library(tmp_path).index()["pieces"]}
+    assert again["saint-saens_the-swan"]["files"][0]["bars"] == 3

@@ -4,9 +4,9 @@ import { cell, choices, rows, xmlState, type Filters } from "../src/library/tabl
 
 const pdf = (name: string, extra = {}) => ({ name, kind: "pdf" as const, variant: "x", ...extra });
 const P: Piece[] = [
-  { id: "a", title: "Elegie", composer: "Fauré, Gabriel", genre: "Romantic", year: "1880", instrumentation: "Duet (Cello & Piano)", files: [pdf("a.pdf", { musicxml: "a.musicxml" })] },
+  { id: "a", title: "Elegie", composer: "Fauré, Gabriel", genre: "Romantic", year: "1880", instrumentation: "Duet (Cello & Piano)", files: [pdf("a.pdf", { musicxml: "a.musicxml", instruments: 2, bars: 84 })] },
   { id: "b", title: "Suite 1", composer: "Bach, Johann Sebastian", genre: "Baroque", year: "c. 1720", instrumentation: "Solo Cello", tags: ["bariolage"], files: [pdf("b.pdf"), pdf("b2.pdf")] },
-  { id: "c", title: "The Swan", composer: "Saint-Saëns, Camille", genre: "Romantic", files: [pdf("c.pdf", { musicxml: "c.musicxml", quality: "REVIEW" })] },
+  { id: "c", title: "The Swan", composer: "Saint-Saëns, Camille", genre: "Romantic", files: [pdf("c.pdf", { musicxml: "c.musicxml", quality: "REVIEW", instruments: 2, bars: 27 }), pdf("c2.pdf", { musicxml: "c2.musicxml", quality: "REVIEW", instruments: 1, bars: 27 })] },
   { id: "d", title: "Concerto", composer: "Élgar, Edward", year: "1919", files: [pdf("d.pdf")] },
 ];
 const none: Filters = { query: "", genre: "", instrumentation: "", level: "", tag: "", musicxml: "" };
@@ -24,6 +24,13 @@ describe("library table", () => {
     expect(rows(P, { ...none, tag: "bariolage" }, { by: "title", desc: false }).map((p) => p.id)).toEqual(["b"]);
     expect(rows(P, { ...none, query: "romantic swan" }, { by: "title", desc: false }).map((p) => p.id)).toEqual(["c"]);
     expect(rows(P, { ...none, query: "solo" }, { by: "title", desc: false }).map((p) => p.id)).toEqual(["b"]);
+  });
+
+  it("shows each piece's instrument and bar counts, from its biggest MusicXML, and sorts by them", () => {
+    expect([cell(P[0], "instruments"), cell(P[0], "bars")]).toEqual(["2", "84"]);
+    expect([cell(P[2], "instruments"), cell(P[2], "bars")]).toEqual(["2", "27"]); // the duet, not the cello part alone
+    expect(cell(P[1], "bars")).toBe(""); // no MusicXML, no count
+    expect(rows(P, none, { by: "bars", desc: true }).map((p) => p.id)).toEqual(["a", "c", "b", "d"]);
   });
 
   it("shows cells and filter choices", () => {

@@ -10,6 +10,8 @@
       "parts": [
         "Cello"
       ],
+      "instruments": 1,
+      "bars": 32,
       "techniques": [
         "first position",
         "string crossings",
@@ -31,6 +33,8 @@
         "Cello",
         "Piano"
       ],
+      "instruments": 2,
+      "bars": 28,
       "techniques": [
         "legato",
         "shifting",
@@ -39,7 +43,7 @@
       ],
       "musicxml": "saint-saens-swan.mxl",
       "pdf": "saint-saens-swan.pdf",
-      "bytes": 250404,
+      "bytes": 250831,
       "source": "Edition for violin and piano in G by Shin-Itchiro Yokoyama, from IMSLP (https://imslp.org/wiki/Le_carnaval_des_animaux_(Saint-Sa%C3%ABns,_Camille)), licensed CC BY 3.0. Solo line set an octave lower for cello (the original cello register) and re-engraved for Lento.",
       "license": "Edition © Shin-Itchiro Yokoyama, CC BY 3.0; changes for Lento under CC BY 3.0"
     },
@@ -52,6 +56,8 @@
       "parts": [
         "Cello"
       ],
+      "instruments": 1,
+      "bars": 20,
       "techniques": [
         "double stops",
         "tenor clef",
@@ -60,7 +66,7 @@
       ],
       "musicxml": "bach-arioso.mxl",
       "pdf": "bach-arioso.pdf",
-      "bytes": 71593,
+      "bytes": 71783,
       "source": "Arrangement for cello solo by D. S. Zelinsky, from IMSLP (https://imslp.org/wiki/Ich_steh_mit_einem_Fu%C3%9F_im_Grabe,_BWV_156_(Bach,_Johann_Sebastian)), licensed CC BY-SA 4.0. Re-engraved for Lento from Zelinsky's score.",
       "license": "Arrangement © D. S. Zelinsky, CC BY-SA 4.0"
     },
@@ -73,6 +79,8 @@
       "parts": [
         "Cello"
       ],
+      "instruments": 1,
+      "bars": 42,
       "techniques": [
         "string crossings",
         "shifting",
@@ -80,9 +88,49 @@
       ],
       "musicxml": "bach-prelude-1007.mxl",
       "pdf": "bach-prelude-1007.pdf",
-      "bytes": 162244,
+      "bytes": 163308,
       "source": "Clean playing edition by Cellofun.eu (2021), from IMSLP, dedicated by Cellofun.eu to the public domain: https://imslp.org/wiki/Cello_Suite_No.1_in_G_major,_BWV_1007_(Bach,_Johann_Sebastian)",
       "license": "Public domain (dedicated by Cellofun.eu)"
+    },
+    {
+      "id": "beethoven-9-3",
+      "title": "Symphony No. 9, Op. 125: III. Adagio molto e cantabile",
+      "composer": "Ludwig van Beethoven",
+      "level": "Intermediate",
+      "blurb": "The slow movement: two long, singing themes that keep coming back in new variations. The whole movement in full score, so it is large and slow to open; the app shows the cellos.",
+      "parts": [
+        "Flauto 1",
+        "Flauto 2",
+        "Oboe 1",
+        "Oboe 2",
+        "Clarinetto 1 in B",
+        "Clarinetto 2 in B",
+        "Fagotto 1",
+        "Fagotto 2",
+        "Corno 1 in B",
+        "Corno 2 in B",
+        "Corno 3 in E♭",
+        "Corno 4 in E♭",
+        "Tromba 1 in B",
+        "Tromba 2 in B",
+        "Timpani in F, B",
+        "Violini I",
+        "Violini II",
+        "Viole",
+        "Violoncelli",
+        "Contrabbassi"
+      ],
+      "instruments": 20,
+      "bars": 157,
+      "techniques": [
+        "full score",
+        "orchestra"
+      ],
+      "musicxml": "beethoven-9-3.mxl",
+      "pdf": "beethoven-9-3.pdf",
+      "bytes": 2084415,
+      "source": "OpenScore edition (2019), engraved from the public domain Breitkopf & Härtel score and released under CC0: https://musescore.com/user/13033246/scores/5733014. Split here into its four movements; parts with nothing to play in a movement are left out. The PDF is the matching pages of OpenScore's own PDF.",
+      "license": "Public domain (OpenScore, CC0)"
     },
     {
       "id": "vivaldi-winter-2",
@@ -99,13 +147,15 @@
         "Bass",
         "Harpsichord"
       ],
+      "instruments": 7,
+      "bars": 18,
       "techniques": [
         "full score",
         "with strings"
       ],
       "musicxml": "vivaldi-winter-2.mxl",
       "pdf": "vivaldi-winter-2.pdf",
-      "bytes": 271921,
+      "bytes": 273560,
       "source": "Transcription for cello soloist and strings by Cellofun.eu (2026), from IMSLP, dedicated by Cellofun.eu to the public domain: https://imslp.org/wiki/Violin_Concerto_in_F_minor,_RV_297_(Vivaldi,_Antonio)",
       "license": "Public domain (dedicated by Cellofun.eu)"
     },
@@ -118,6 +168,8 @@
       "parts": [
         "Cello"
       ],
+      "instruments": 1,
+      "bars": 126,
       "techniques": [
         "chords",
         "tenor clef",
@@ -127,9 +179,155 @@
       ],
       "musicxml": "elgar-concerto-1.mxl",
       "pdf": "elgar-concerto-1.pdf",
-      "bytes": 289592,
+      "bytes": 289993,
       "source": "Solo part arranged by Duncan McIntyre, from IMSLP (https://imslp.org/wiki/Cello_Concerto,_Op.85_(Elgar,_Edward)), licensed CC BY 3.0. Re-engraved for Lento from McIntyre's part; the 1919 Novello first edition is the public domain original.",
       "license": "Arrangement © Duncan McIntyre, CC BY 3.0"
+    },
+    {
+      "id": "beethoven-9-1",
+      "title": "Symphony No. 9, Op. 125: I. Allegro ma non troppo, un poco maestoso",
+      "composer": "Ludwig van Beethoven",
+      "level": "Advanced",
+      "blurb": "The misty opening on bare fifths, the crashing D minor theme and a long, stormy development. The whole movement in full score, so it is large and slow to open; the app shows the cellos.",
+      "parts": [
+        "Flauto 1",
+        "Flauto 2",
+        "Oboe 1",
+        "Oboe 2",
+        "Clarinetto 1 in B",
+        "Clarinetto 2 in B",
+        "Fagotto 1",
+        "Fagotto 2",
+        "Corno 1 in D",
+        "Corno 2 in D",
+        "Corno 3 in B basso",
+        "Corno 4 in B basso",
+        "Tromba 1 in D",
+        "Tromba 2 in D",
+        "Timpani in D, A",
+        "Violini I",
+        "Violini II",
+        "Viole",
+        "Violoncelli",
+        "Contrabbassi"
+      ],
+      "instruments": 20,
+      "bars": 547,
+      "techniques": [
+        "full score",
+        "orchestra"
+      ],
+      "musicxml": "beethoven-9-1.mxl",
+      "pdf": "beethoven-9-1.pdf",
+      "bytes": 3602719,
+      "source": "OpenScore edition (2019), engraved from the public domain Breitkopf & Härtel score and released under CC0: https://musescore.com/user/13033246/scores/5733014. Split here into its four movements; parts with nothing to play in a movement are left out. The PDF is the matching pages of OpenScore's own PDF.",
+      "license": "Public domain (OpenScore, CC0)"
+    },
+    {
+      "id": "beethoven-9-2",
+      "title": "Symphony No. 9, Op. 125: II. Molto vivace",
+      "composer": "Ludwig van Beethoven",
+      "level": "Advanced",
+      "blurb": "The scherzo: a driving fugue on a dotted rhythm with timpani hits, and a pastoral trio in D major. The whole movement in full score, so it is large and slow to open; the app shows the cellos.",
+      "parts": [
+        "Flauto 1",
+        "Flauto 2",
+        "Oboe 1",
+        "Oboe 2",
+        "Clarinetto 1 in C",
+        "Clarinetto 2 in C",
+        "Fagotto 1",
+        "Fagotto 2",
+        "Corno 1 in D",
+        "Corno 2 in D",
+        "Corno 3 in B basso",
+        "Corno 4 in B basso",
+        "Tromba 1 in D",
+        "Tromba 2 in D",
+        "Trombone alto",
+        "Trombone tenore",
+        "Trombone basso",
+        "Timpani in F, F basso",
+        "Violini I",
+        "Violini II",
+        "Viole",
+        "Violoncelli",
+        "Contrabbassi"
+      ],
+      "instruments": 23,
+      "bars": 970,
+      "techniques": [
+        "full score",
+        "orchestra"
+      ],
+      "musicxml": "beethoven-9-2.mxl",
+      "pdf": "beethoven-9-2.pdf",
+      "bytes": 2976310,
+      "source": "OpenScore edition (2019), engraved from the public domain Breitkopf & Härtel score and released under CC0: https://musescore.com/user/13033246/scores/5733014. Split here into its four movements; parts with nothing to play in a movement are left out. The PDF is the matching pages of OpenScore's own PDF.",
+      "license": "Public domain (OpenScore, CC0)"
+    },
+    {
+      "id": "beethoven-9-4",
+      "title": "Symphony No. 9, Op. 125: IV. Finale (Ode to Joy)",
+      "composer": "Ludwig van Beethoven",
+      "level": "Advanced",
+      "blurb": "The cello and bass recitatives, the Ode to Joy (first heard in the cellos and basses alone), soloists and choir. The whole movement in full score, so it is large and slow to open; the app shows the cellos.",
+      "parts": [
+        "Flauto piccolo",
+        "Flauto 1",
+        "Flauto 2",
+        "Oboe 1",
+        "Oboe 2",
+        "Clarinetto 1 in B",
+        "Clarinetto 1 in A",
+        "Clarinetto 2 in B",
+        "Clarinetto 2 in A",
+        "Fagotto 1",
+        "Fagotto 2",
+        "Controfagotto",
+        "Corno 1 in D",
+        "Corno 2 in D",
+        "Corno 3 in D",
+        "Corno 3 in B basso",
+        "Corno 4 in D",
+        "Corno 4 in B basso",
+        "Tromba 1 in D",
+        "Tromba 2 in D",
+        "Tromba 2 in B",
+        "Trombone alto",
+        "Trombone tenore",
+        "Trombone basso",
+        "Timpani in D, A",
+        "Triangolo",
+        "Cinelli",
+        "Gran Tamburo",
+        "Soprano solo",
+        "Alto solo",
+        "Tenore solo",
+        "Basso solo",
+        "Soprano",
+        "Alto",
+        "Tenore",
+        "Tenore 1",
+        "Tenore 2",
+        "Basso",
+        "Violini I",
+        "Violini II",
+        "Viole",
+        "Violoncelli",
+        "Contrabbassi"
+      ],
+      "instruments": 43,
+      "bars": 943,
+      "techniques": [
+        "full score",
+        "orchestra"
+      ],
+      "musicxml": "beethoven-9-4.mxl",
+      "pdf": "beethoven-9-4.pdf",
+      "bytes": 4610822,
+      "source": "OpenScore edition (2019), engraved from the public domain Breitkopf & Härtel score and released under CC0: https://musescore.com/user/13033246/scores/5733014. Split here into its four movements; parts with nothing to play in a movement are left out. The PDF is the matching pages of OpenScore's own PDF.",
+      "license": "Public domain (OpenScore, CC0)"
     },
     {
       "id": "vivaldi-winter-1",
@@ -146,13 +344,15 @@
         "Bass",
         "Harpsichord"
       ],
+      "instruments": 7,
+      "bars": 63,
       "techniques": [
         "full score",
         "with strings"
       ],
       "musicxml": "vivaldi-winter-1.mxl",
       "pdf": "vivaldi-winter-1.pdf",
-      "bytes": 939744,
+      "bytes": 946545,
       "source": "Transcription for cello soloist and strings by Cellofun.eu (2026), from IMSLP, dedicated by Cellofun.eu to the public domain: https://imslp.org/wiki/Violin_Concerto_in_F_minor,_RV_297_(Vivaldi,_Antonio)",
       "license": "Public domain (dedicated by Cellofun.eu)"
     },
@@ -171,13 +371,15 @@
         "Bass",
         "Harpsichord"
       ],
+      "instruments": 7,
+      "bars": 153,
       "techniques": [
         "full score",
         "with strings"
       ],
       "musicxml": "vivaldi-winter-3.mxl",
       "pdf": "vivaldi-winter-3.pdf",
-      "bytes": 969983,
+      "bytes": 975366,
       "source": "Transcription for cello soloist and strings by Cellofun.eu (2026), from IMSLP, dedicated by Cellofun.eu to the public domain: https://imslp.org/wiki/Violin_Concerto_in_F_minor,_RV_297_(Vivaldi,_Antonio)",
       "license": "Public domain (dedicated by Cellofun.eu)"
     }

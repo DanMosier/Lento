@@ -42,6 +42,7 @@ INDEX_NAME = "library.json"
 REVIEW_SUFFIX = ".review.json"  # <score>.review.json: approved or rejected in the app's Review window
 REQUESTS = "requests"
 CHECKS_FILE = "_checks.json"  # in requests/: which version of the converter's checks the library's scores went through
+SIZES_FILE = "_sizes.json"  # in requests/: each score's instrument and bar counts, so library.json is rebuilt without re-reading them
 FORMAT = "lento-library"
 VERSION = 1
 
@@ -199,6 +200,7 @@ class Library:
             rows.setdefault(r["piece_id"], []).append(r)
         requested = set(self.requests())
         failed = set(self.failed_requests())
+        sizes = SizeCache(self.root / REQUESTS / SIZES_FILE)
         pieces = []
         for folder in self.folders():
             pid = folder.name
@@ -220,6 +222,7 @@ class Library:
                 if xml:
                     paired.add(xml.name)
                     entry["musicxml"] = xml.name
+                    entry.update(sizes.of(xml))
                     level, note = quality_info(folder / f"{p.stem}.quality.json")
                     if p.stem in from_musescore:
                         entry["from"] = "musescore"  # exported by MuseScore: exact, nothing to check
@@ -243,6 +246,7 @@ class Library:
             for x in xml_by_stem.values():  # MusicXML with no PDF beside it
                 if x.name not in paired:
                     entry = file_entry(x, None)
+                    entry.update(sizes.of(x))
                     level, note = quality_info(folder / f"{x.stem}.quality.json")
                     if x.stem in from_musescore:
                         entry["from"] = "musescore"
@@ -273,6 +277,7 @@ class Library:
             if any(r.get("locked", "").strip().lower() in ("yes", "true", "1") for r in meta):
                 piece["locked"] = True
             pieces.append(piece)
+        sizes.save()
         return {
             "format": FORMAT,
             "version": VERSION,
@@ -491,6 +496,78 @@ class Library:
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         tmp.replace(path)  # atomic, so Drive never syncs a half-written index
         return path, len(data["pieces"])
+
+
+_SCORE_PART = re.compile(rb"<score-part[\s>]")
+_PART = re.compile(rb"<part[\s>]")
+_MEASURE = re.compile(rb"<measure[\s>/]([^>]*)")
+
+
+def score_size(path: Path) -> dict[str, int]:
+    """{"instruments": parts in the score, "bars": bars in its first part (a pickup bar not counted)}, or {} if
+    the file can't be read. Counted from the raw text, which is much faster than parsing a big orchestral score."""
+    import zipfile
+
+    try:
+        if path.suffix.lower() == ".mxl":
+            with zipfile.ZipFile(path) as zf:
+                names = zf.namelist()
+                root = re.search(rb'full-path="([^"]+)"', zf.read("META-INF/container.xml")) if "META-INF/container.xml" in names else None
+                name = root.group(1).decode() if root else ""
+                if name not in names:
+                    name = next((n for n in names if n.lower().endswith((".xml", ".musicxml")) and not n.startswith("META-INF")), "")
+                data = zf.read(name) if name else b""
+        else:
+            data = path.read_bytes()
+    except (OSError, zipfile.BadZipFile, KeyError):
+        return {}
+    parts = len(_SCORE_PART.findall(data))
+    start = _PART.search(data)
+    if not parts or not start:
+        return {}
+    end = data.find(b"</part>", start.end())
+    first = data[start.end(): end if end > 0 else len(data)]
+    bars = sum(1 for m in _MEASURE.finditer(first) if b'implicit="yes"' not in m.group(1))
+    return {"instruments": parts, "bars": bars}
+
+
+class SizeCache:
+    """score_size() for each score, remembered by file name, size and modified time in requests/_sizes.json,
+    so the watcher's frequent rebuilds of library.json only read scores that are new or changed."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        try:
+            self.old: dict = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.old = {}
+        self.new: dict = {}
+
+    def of(self, p: Path) -> dict[str, int]:
+        try:
+            st = p.stat()
+        except OSError:
+            return {}
+        key = f"{p.parent.name}/{p.name}"
+        stamp = [st.st_size, st.st_mtime_ns]
+        hit = self.old.get(key)
+        if isinstance(hit, dict) and hit.get("stamp") == stamp:
+            size = {k: hit[k] for k in ("instruments", "bars") if isinstance(hit.get(k), int)}
+        else:
+            size = score_size(p)
+        self.new[key] = {"stamp": stamp, **size}
+        return size
+
+    def save(self) -> None:
+        if self.new == self.old:
+            return
+        try:
+            self.path.parent.mkdir(exist_ok=True)
+            tmp = self.path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(self.new, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            pass  # only a cache: the next rebuild reads the scores again
 
 
 def file_entry(p: Path, row: dict[str, str] | None) -> dict:

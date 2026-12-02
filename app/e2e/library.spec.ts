@@ -20,6 +20,13 @@ test("the MusicXML filter shows only pieces ready to practise", async ({ page })
   await expect(page.locator(".lib-body .lib-row")).toHaveCount(4);
 });
 
+test("shows how many instruments and bars a piece has, in the list and its window", async ({ page }) => {
+  const row = page.locator(".lib-body .lib-row", { hasText: "Bach Suite" });
+  await expect(row).toContainText("42");
+  await row.click();
+  await expect(page.locator("#lib-detail .lib-facts")).toContainText("1 instrument · 42 bars");
+});
+
 test("a piece's window opens and closes (✕, and a tap outside it)", async ({ page }) => {
   await page.locator(".lib-body .lib-row", { hasText: "Elgar Salut" }).click();
   await expect(page.locator("#lib-detail")).toBeVisible();

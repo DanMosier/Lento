@@ -5,13 +5,16 @@
 import type { Piece } from "../core/library/model";
 import { matching, musicxmlOf } from "../core/library/model";
 
-export type ColumnId = "title" | "composer" | "genre" | "year" | "instrumentation" | "level" | "key" | "tags" | "editions" | "musicxml";
+export type ColumnId =
+  | "title" | "composer" | "genre" | "year" | "instrumentation" | "level" | "key" | "tags" | "instruments" | "bars" | "editions" | "musicxml";
 
 export interface Column {
   id: ColumnId;
   label: string;
   width: number; // px
   numeric?: boolean;
+  /** The full name, when the label is shortened to fit. */
+  long?: string;
 }
 
 export const COLUMNS: Column[] = [
@@ -23,6 +26,8 @@ export const COLUMNS: Column[] = [
   { id: "level", label: "Level", width: 140 },
   { id: "key", label: "Key", width: 90 },
   { id: "tags", label: "Technique", width: 170 },
+  { id: "instruments", label: "Instr.", width: 60, numeric: true, long: "Instruments" },
+  { id: "bars", label: "Bars", width: 60, numeric: true },
   { id: "editions", label: "PDFs", width: 56, numeric: true },
   { id: "musicxml", label: "MusicXML", width: 96 },
 ];
@@ -42,8 +47,21 @@ export function xmlState(p: Piece): string {
   return best;
 }
 
+/** The part and bar counts of a piece's biggest MusicXML (from library.json, so nothing is parsed). */
+export function sizeOf(p: Piece): { instruments?: number; bars?: number } {
+  let best: { instruments?: number; bars?: number } = {};
+  for (const f of p.files) {
+    const x = musicxmlOf(f);
+    if (x && (x.bars ?? 0) * 1000 + (x.instruments ?? 0) > (best.bars ?? 0) * 1000 + (best.instruments ?? 0)) best = x;
+  }
+  return { instruments: best.instruments, bars: best.bars };
+}
+
 export function cell(p: Piece, id: ColumnId): string {
   switch (id) {
+    case "instruments":
+    case "bars":
+      return String(sizeOf(p)[id] ?? "");
     case "tags":
       return (p.tags ?? []).join(", ");
     case "editions":

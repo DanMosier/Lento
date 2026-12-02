@@ -23,6 +23,7 @@ Durations: w h q e s, with "." for dotted (q. = dotted quarter).
 from __future__ import annotations
 
 import io
+import functools
 import json
 import re
 from dataclasses import dataclass, field
@@ -377,13 +378,15 @@ class Imported:
     level: str
     blurb: str
     file: str  # in example-sources/, a .mxl or .musicxml
-    parts: list[tuple[str, str, str]]  # (name, abbreviation, instrument) per part, in order
+    parts: list[tuple[str, str, str]] | None  # (name, abbreviation, instrument) per part, in order; None = keep the source's
     source: str
     license: str
     rights: str  # written into the MusicXML
     techniques: list[str] = field(default_factory=list)
     drop_words: list[str] = field(default_factory=list)  # text labels the source wrote in place of part names
     measures: tuple[int, int] | None = None  # only these measures (0-based, end excluded): one movement of a longer file
+    drop_empty: bool = False  # leave out parts with no notes in those measures (a symphony's choir in an instrumental movement)
+    pdf_pages: tuple[str, list[int]] | None = None  # use these pages (0-based) of a PDF in example-sources/ instead of engraving one
 
 
 IMPORTS: list[Imported] = [
@@ -401,6 +404,34 @@ IMPORTS: list[Imported] = [
         license="Public domain (dedicated by Cellofun.eu)",
         rights="Edition by Cellofun.eu, dedicated to the public domain (IMSLP).",
     ),
+    *[Imported(
+        id=f"beethoven-9-{key}",
+        title=f"Symphony No. 9, Op. 125: {name}",
+        composer="Ludwig van Beethoven",
+        level=level,
+        blurb=blurb + " The whole movement in full score, so it is large and slow to open; the app shows the cellos.",
+        file="openscore-beethoven-symphony-9.mxl",
+        measures=span,
+        drop_empty=True,
+        parts=None,
+        # OpenScore's own PDF: its title and credits pages, then the movement's pages.
+        pdf_pages=("openscore-beethoven-symphony-9.pdf", [0, 1, *range(*pages)]),
+        techniques=["full score", "orchestra"],
+        source="OpenScore edition (2019), engraved from the public domain Breitkopf & H\u00e4rtel score and released under CC0: "
+               "https://musescore.com/user/13033246/scores/5733014. Split here into its four movements; parts with nothing to play in a movement are left out. "
+               "The PDF is the matching pages of OpenScore's own PDF.",
+        license="Public domain (OpenScore, CC0)",
+        rights="OpenScore (CC0).",
+    ) for key, name, span, pages, level, blurb in (
+        ("1", "I. Allegro ma non troppo, un poco maestoso", (0, 547), (4, 52), "Advanced",
+         "The misty opening on bare fifths, the crashing D minor theme and a long, stormy development."),
+        ("2", "II. Molto vivace", (547, 1517), (52, 89), "Advanced",
+         "The scherzo: a driving fugue on a dotted rhythm with timpani hits, and a pastoral trio in D major."),
+        ("3", "III. Adagio molto e cantabile", (1517, 1674), (89, 105), "Intermediate",
+         "The slow movement: two long, singing themes that keep coming back in new variations."),
+        ("4", "IV. Finale (Ode to Joy)", (1674, 2617), (105, 193), "Advanced",
+         "The cello and bass recitatives, the Ode to Joy (first heard in the cellos and basses alone), soloists and choir."),
+    )],
     *[Imported(
         id=f"vivaldi-winter-{n}",
         title=f"Winter (L'inverno), RV 297: {name}",
@@ -427,6 +458,7 @@ IMPORTS: list[Imported] = [
 ]
 
 
+@functools.lru_cache(maxsize=2)
 def read_source(name: str) -> str:
     import zipfile
     path = SOURCES / name
@@ -472,10 +504,21 @@ def clean_import(p: Imported) -> str:
     r.text = p.rights
     ident.insert(0, c)
     ident.insert(1, r)
+    if p.drop_empty and p.measures:
+        a, b = p.measures
+        pl = root.find("part-list")
+        for part in root.findall("part"):
+            if not any(n.find("rest") is None for m in part.findall("measure")[a:b] for n in m.iter("note")):
+                root.remove(part)
+                pl.remove(next(sp for sp in pl.findall("score-part") if sp.get("id") == part.get("id")))
+        for g in pl.findall("part-group"):  # brackets would point at parts that are gone
+            pl.remove(g)
     sps = root.find("part-list").findall("score-part")
-    if len(sps) != len(p.parts):
+    if p.parts is None:
+        pass
+    elif len(sps) != len(p.parts):
         raise ValueError(f"{p.id}: the source has {len(sps)} parts, the list names {len(p.parts)}")
-    for sp, (name, abbr, inst) in zip(sps, p.parts):
+    for sp, (name, abbr, inst) in zip(sps, p.parts or []):
         for tag, text in (("part-name", name), ("part-abbreviation", abbr)):
             e = sp.find(tag)
             if e is None:
@@ -566,14 +609,24 @@ def keep_measures(root, start: int, end: int) -> None:
                 m.attrib.pop(k, None)
 
 
+def source_part_names(xml: str) -> list[str]:
+    return [re.sub(r"\s+", " ", n).strip() for n in re.findall(r"<part-name[^>]*>([^<]*)</part-name>", xml)]
+
+
 def write_mxl(path: Path, xml: str) -> None:
     """A compressed MusicXML (.mxl): big scores load faster, and the app reads either kind."""
     import zipfile
+
+    def fixed(name: str) -> zipfile.ZipInfo:  # a fixed date, so rebuilding an unchanged piece leaves its file unchanged
+        zi = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+        zi.compress_type = zipfile.ZIP_DEFLATED
+        return zi
+
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr(zipfile.ZipInfo("mimetype"), "application/vnd.recordare.musicxml", compress_type=zipfile.ZIP_STORED)
-        z.writestr("META-INF/container.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<container><rootfiles>'
+        z.writestr(fixed("META-INF/container.xml"), '<?xml version="1.0" encoding="UTF-8"?>\n<container><rootfiles>'
                    '<rootfile full-path="score.musicxml" media-type="application/vnd.recordare.musicxml+xml"/></rootfiles></container>\n')
-        z.writestr("score.musicxml", xml)
+        z.writestr(fixed("score.musicxml"), xml)
 
 
 # ---------------------------------------------------------------- notation -> events
@@ -948,6 +1001,26 @@ def engrave_pdf(xml: str, title: str, composer: str, license: str = "Public doma
     return buf.getvalue()
 
 
+def split_pdf(file: str, pages: list[int], title: str, composer: str, license: str) -> bytes:
+    from pypdf import PdfReader, PdfWriter
+    reader = PdfReader(SOURCES / file)
+    writer = PdfWriter()
+    for i in pages:
+        writer.add_page(reader.pages[i])
+    writer.add_metadata({"/Title": title, "/Author": composer, "/Subject": f"Lento example piece. {license}"})
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
+def score_size(xml: str) -> tuple[int, int]:
+    """(instruments, bars): how many parts the score has, and how many bars (a pickup bar not counted)."""
+    parts = len(re.findall(r"<score-part\b", xml))
+    first = re.search(r"<part\b.*?</part>", xml, re.S)
+    bars = len(re.findall(r"<measure\b(?![^>]*implicit=\"yes\")", first.group(0))) if first else 0
+    return parts, bars
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     index = []
@@ -963,7 +1036,8 @@ def main() -> None:
         (OUT / f"{p.id}.pdf").write_bytes(engrave_pdf(xml, p.title, p.composer, p.license))
         index.append({
             "id": p.id, "title": p.title, "composer": p.composer, "level": p.level, "blurb": p.blurb,
-            "parts": [part.name for part in p.parts], "techniques": p.techniques,
+            "parts": [part.name for part in p.parts], "instruments": score_size(xml)[0], "bars": score_size(xml)[1],
+            "techniques": p.techniques,
             "musicxml": name, "pdf": f"{p.id}.pdf",
             "bytes": (OUT / name).stat().st_size + (OUT / f"{p.id}.pdf").stat().st_size,
             "source": p.source, "license": p.license,
@@ -972,10 +1046,15 @@ def main() -> None:
     for p in IMPORTS:
         xml = clean_import(p)
         write_mxl(OUT / f"{p.id}.mxl", xml)
-        (OUT / f"{p.id}.pdf").write_bytes(engrave_pdf(xml, p.title, p.composer, p.license, 45 if len(p.parts) < 3 else 30))
+        if p.pdf_pages:
+            pdf = split_pdf(*p.pdf_pages, p.title, p.composer, p.license)
+        else:
+            pdf = engrave_pdf(xml, p.title, p.composer, p.license, 45 if len(source_part_names(xml)) < 3 else 30)
+        (OUT / f"{p.id}.pdf").write_bytes(pdf)
         index.append({
             "id": p.id, "title": p.title, "composer": p.composer, "level": p.level, "blurb": p.blurb,
-            "parts": [name for name, _, _ in p.parts], "techniques": p.techniques,
+            "parts": [name for name, _, _ in p.parts] if p.parts else source_part_names(xml),
+            "instruments": score_size(xml)[0], "bars": score_size(xml)[1], "techniques": p.techniques,
             "musicxml": f"{p.id}.mxl", "pdf": f"{p.id}.pdf",
             "bytes": (OUT / f"{p.id}.mxl").stat().st_size + (OUT / f"{p.id}.pdf").stat().st_size,
             "source": p.source, "license": p.license,

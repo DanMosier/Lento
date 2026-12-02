@@ -11,6 +11,9 @@ test("lists the example pieces and opens one in Practice", async ({ page }) => {
   await expect(dlg).toBeVisible();
   const card = dlg.locator(".ex-card", { hasText: "Minuet in G" });
   await expect(card).toBeVisible();
+  await expect(card.locator(".ex-facts")).toContainText("1 instrument · 32 bars");
+  // a big score says so before it is opened
+  await expect(dlg.locator(".ex-card", { hasText: "Ode to Joy" }).locator(".ex-facts")).toContainText("43 instruments · 943 bars");
   await card.getByRole("button", { name: "Practice" }).click();
   await expect(dlg).toBeHidden();
   await scoreReady(page);
@@ -70,5 +73,21 @@ test("opens the Elgar concerto, with its key, time and clef changes", async ({ p
   await page.locator("#examples-dialog .ex-card", { hasText: "Elgar" }).getByRole("button", { name: "Practice" }).click();
   await scoreReady(page);
   await expect(page.locator("#title")).toContainText("Cello Concerto");
+  expect(errors).toEqual([]);
+});
+
+test("opens a Beethoven 9 movement in full score with the cellos chosen", async ({ page }) => {
+  test.setTimeout(90_000); // a whole symphony movement: the biggest example
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.click("#examples-btn");
+  await page.locator("#examples-dialog .ex-card", { hasText: "III. Adagio" }).getByRole("button", { name: "Practice" }).click();
+  const parts = page.locator("#parts-dialog");
+  await expect(parts).toBeVisible({ timeout: 30_000 });
+  await expect(parts.locator(".parts-row")).toHaveCount(20);
+  await page.click('#parts-dialog button[value="ok"]');
+  await scoreReady(page);
+  await expect(page.locator("#title")).toContainText("Adagio");
+  await expect(page.locator("#parts-btn")).toContainText("Violoncelli");
   expect(errors).toEqual([]);
 });
