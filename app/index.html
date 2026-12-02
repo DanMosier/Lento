@@ -34,6 +34,7 @@
     <div class="bar">
       <label class="button primary" for="score-file">Open score</label>
       <input id="score-file" type="file" accept=".musicxml,.xml,.mxl,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" hidden />
+      <button id="examples-btn" type="button" class="button" title="Free pieces that come with Lento: no sign-in or files needed">Example pieces</button>
       <button id="parts-btn" type="button" class="button" hidden>Parts</button>
       <button id="marks-btn" type="button" class="button" hidden aria-pressed="false" title="Add fingerings, bowings and notes to the score">Marks</button>
       <button id="fit-btn" type="button" class="button" hidden title="Lay the score out again for this screen width">Fit to screen</button>
@@ -205,6 +206,7 @@
     <main>
       <section id="welcome" class="welcome">
         <h2>Practise with your own sheet music</h2>
+        <p>No score to hand? Press <strong>Example pieces</strong> for free scores that come with Lento, no sign-in needed.</p>
         <ol>
           <li>Open a MusicXML score (.musicxml, .xml or .mxl). MuseScore and most notation apps can export one.</li>
           <li>Play it back slowly, loop a few measures, and play along.</li>
@@ -214,6 +216,28 @@
       </section>
       <section id="feedback" class="feedback" hidden></section>
       <div id="sheet" class="sheet" hidden></div>
+      <dialog id="examples-dialog" class="parts-dialog examples-dialog" aria-labelledby="examples-heading">
+        <form method="dialog">
+          <h2 id="examples-heading">Example pieces</h2>
+          <p class="hint">Free scores to try Lento with, each as MusicXML to practise and a PDF to read. All are public domain or freely licensed, so anyone may use them.</p>
+          <div id="examples-list" class="examples-list"></div>
+          <p id="examples-note" class="hint" role="status"></p>
+          <div class="parts-actions">
+            <button type="button" id="examples-keep" class="button" title="Download every example piece now, so they all open without a connection">Keep all offline</button>
+            <span class="spacer"></span>
+            <button value="cancel" class="button">Close</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="ex-pdf" class="ex-pdf" aria-labelledby="ex-pdf-title">
+        <div class="ex-pdf-top">
+          <strong id="ex-pdf-title"></strong>
+          <span class="spacer"></span>
+          <a id="ex-pdf-save" class="button" href="#" download>Download</a>
+          <form method="dialog"><button class="button" aria-label="Close the PDF">Close</button></form>
+        </div>
+        <div id="ex-pdf-pages" class="ex-pdf-pages"></div>
+      </dialog>
       <dialog id="parts-dialog" class="parts-dialog" aria-labelledby="parts-heading">
         <form method="dialog">
           <h2 id="parts-heading">Choose parts</h2>

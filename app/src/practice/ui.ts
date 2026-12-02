@@ -417,6 +417,23 @@ takeOpenScore(async ({ name, data, pieceId: from }) => {
   }
 });
 
+/** Example pieces: the free scores that come with the app. Their code loads the first time the window opens. */
+$("examples-btn").addEventListener("click", () => {
+  void import("./examples")
+    .then((m) => m.showExamples(async (name, data) => {
+      if (training()) stopTrainer();
+      if (player?.playing) stopPlayback();
+      if (waiting()) stopWait();
+      try {
+        status(`Opening ${name}…`);
+        await openFile(name, scoreText(name, data));
+      } catch (e) {
+        status(`Could not open ${name}: ${(e as Error).message}`, "error");
+      }
+    }))
+    .catch((e: unknown) => status(`Couldn't open Example pieces: ${(e as Error).message}`, "error"));
+});
+
 ui.driveBtn.addEventListener("click", async () => {
   const lib = library();
   if (!lib || !pieceId) return;
