@@ -49,6 +49,7 @@ export interface PlayOptions {
   loop: boolean;
   click: number; // metronome step in quarter notes (4 whole, 2 half, 1 quarter, 0.5 eighth, 0.25 16th); 0 off
   mute?: boolean; // count-in and clicks only (for recording without the part sounding)
+  gains?: number[]; // each part's volume, by index in `parts` (1 = usual, 0 = silent: its notes aren't sent at all)
 }
 
 const LOOKAHEAD = 0.25; // seconds scheduled ahead
@@ -201,11 +202,13 @@ export class Player {
         toBeat = lo;
       }
       if (!o.mute) {
-        for (const part of o.parts) {
+        o.parts.forEach((part, i) => {
+          const gain = o.gains?.[i] ?? 1;
+          if (gain <= 0) return;
           for (const n of part.notes)
             if (n.beat >= fromBeat && n.beat < toBeat && n.beat < this.endBeat)
-              this.note(n, passStart + this.secs(n.beat), passStart + this.secsEnd(Math.min(n.beat + n.duration, this.endBeat)), part === o.parts[0] ? 1 : 0.55, part);
-        }
+              this.note(n, passStart + this.secs(n.beat), passStart + this.secsEnd(Math.min(n.beat + n.duration, this.endBeat)), i === 0 ? 1 : 0.55, part, gain);
+        });
       }
       if (o.click > 0) {
         const s0 = o.parts[0];
@@ -235,17 +238,20 @@ export class Player {
    * Plays these parts' notes that start from `fromBeat` up to `toBeat`, beginning now, at `tempoFactor`. Wait mode
    * uses it for accompaniment that waits for you: each time you find a note, the other parts play on to your next.
    */
-  playSpan(parts: Score[], fromBeat: number, toBeat: number, tempoFactor: number, level = 0.55): void {
+  playSpan(parts: Score[], fromBeat: number, toBeat: number, tempoFactor: number, level = 0.55, gains?: number[]): void {
     if (this.ctx.state !== "running") void this.ctx.resume();
     const now = this.ctx.currentTime + 0.03;
-    for (const part of parts) {
+    for (const [i, part] of parts.entries()) {
+      const gain = gains?.[i] ?? 1;
+      if (gain <= 0) continue;
       const at = (secs: number) => now + (secs - part.secondsAt(fromBeat)) / tempoFactor;
       for (const n of part.notes)
-        if (n.beat >= fromBeat - 1e-6 && n.beat < toBeat - 1e-6) this.note(n, at(part.secondsAt(n.beat)), at(part.soundEndAt(n.beat + n.duration)), level, part);
+        if (n.beat >= fromBeat - 1e-6 && n.beat < toBeat - 1e-6) this.note(n, at(part.secondsAt(n.beat)), at(part.soundEndAt(n.beat + n.duration)), level, part, gain);
     }
   }
 
-  private note(n: ScoreNote, t0: number, t1: number, level: number, part: Score): void {
+  /** `level` is how strongly the note is played (louder is also brighter); `gain` is the part's volume setting. */
+  private note(n: ScoreNote, t0: number, t1: number, level: number, part: Score, gain = 1): void {
     if (!this.instruments.has(part)) this.instruments.set(part, partInstrument(part));
     if (!this.shapes.has(part)) this.shapes.set(part, noteShapes(part));
     const shape = this.shapes.get(part)!.get(n) ?? {};
@@ -259,7 +265,7 @@ export class Player {
       const p = part.parts.find((x) => x.id === part.partId);
       this.midiParts.set(part, (mp = { key: part.partId, program: gmProgram(this.instruments.get(part)!, p?.program) }));
     }
-    if (this.sounds?.play(this.instruments.get(part)!, n.midi, t0, dur, level * (n.inChord ? 0.8 : 1), this.out, track, shape, mp)) return;
+    if (this.sounds?.play(this.instruments.get(part)!, n.midi, t0, dur, level * (n.inChord ? 0.8 : 1), this.out, track, shape, mp, gain)) return;
     const freq = 440 * 2 ** ((n.midi - 69) / 12);
     const ctx = this.ctx;
     const osc = ctx.createOscillator();
@@ -275,7 +281,7 @@ export class Player {
     filter.type = "lowpass";
     filter.frequency.value = Math.min(6000, freq * 8);
     const env = ctx.createGain();
-    const peak = 0.18 * level * (n.inChord ? 0.7 : 1) * (0.94 + 0.12 * (shape.vary ?? 0.5));
+    const peak = 0.18 * level * gain * (n.inChord ? 0.7 : 1) * (0.94 + 0.12 * (shape.vary ?? 0.5));
     env.gain.setValueAtTime(0, t0);
     env.gain.linearRampToValueAtTime(peak, t0 + 0.05);
     env.gain.setValueAtTime(peak, t0 + dur);

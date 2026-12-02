@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { preview } from "vite";
 import { chromium } from "playwright";
-import { scoreXml, takeWav, sheetPdf } from "./fixtures.mjs";
+import { ensembleXml, scoreXml, takeWav, sheetPdf } from "./fixtures.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -24,6 +24,7 @@ const BIG_MEASURES = 400;
 const REVIEW_MEASURES = 1500; // about the length of a converted sonata with its piano part
 const REVIEW_LIST = 800; // conversions in the Review tab's list
 writeFileSync(join(tmp, "take-score.musicxml"), scoreXml(TAKE_MEASURES, 120, "Three minute piece"));
+writeFileSync(join(tmp, "ensemble.musicxml"), ensembleXml(TAKE_MEASURES, 4, 120, "Ensemble piece"));
 writeFileSync(join(tmp, "big-score.musicxml"), scoreXml(BIG_MEASURES, 120, "Long piece"));
 writeFileSync(join(tmp, "take.wav"), takeWav(TAKE_MEASURES));
 writeFileSync(join(tmp, "book.pdf"), sheetPdf(80, [1, 9, 17, 30, 44, 61])); // an 80-page book of six pieces, for the splitter
@@ -167,6 +168,30 @@ try {
   results["start-playback-ms"] = (await measure("start-playback"))[2];
   await page.waitForTimeout(500);
   await page.click("#play");
+
+  // 4a. Part mixer: practise one part of four, hear the other three without showing them, then change only a
+  // volume. Hearing hidden parts must not slow opening, and changing what you hear must not lay the score out again.
+  await page.setInputFiles("#score-file", join(tmp, "ensemble.musicxml"));
+  await page.waitForSelector("#parts-dialog[open]");
+  for (const name of ["Violin", "Viola", "Piano"]) await page.click(`#parts-dialog [aria-label="Hear ${name}"]`);
+  await page.click('#parts-dialog button[value="ok"]');
+  await waitFor("open-score", 4);
+  results["open-score-hearing-3-hidden-ms"] = (await measure("open-score"))[3];
+  await page.click("#play");
+  await waitFor("start-playback", 4);
+  results["start-playback-4-parts-ms"] = (await measure("start-playback"))[3];
+  await page.waitForTimeout(500);
+  await page.click("#play");
+  const mixLayouts = (await measure("relayout-score")).length + (await measure("render-score")).length;
+  t = await now();
+  await page.click("#parts-btn");
+  await page.locator('#parts-dialog [aria-label="Piano volume"]').fill("50");
+  await page.click('#parts-dialog button[value="ok"]');
+  await page.waitForFunction(() => document.getElementById("status").textContent.startsWith("Playback:"));
+  results["part-mix-ms"] = (await now()) - t;
+  results["part-mix-relayouts"] = (await measure("relayout-score")).length + (await measure("render-score")).length - mixLayouts;
+  await page.setInputFiles("#score-file", join(tmp, "take-score.musicxml")); // back to one part for the steps below
+  await waitFor("open-score", 5);
 
   // 4b. Wait mode: the microphone is read 25 times a second while the cursor waits; the page must stay responsive
   t = await now();

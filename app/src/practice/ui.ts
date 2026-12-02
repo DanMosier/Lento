@@ -7,7 +7,7 @@ import { defaultPart, listParts, midiName, parseScore, partXml, quickPartList, s
 import { customPitch, customTiming } from "../core/tolerance";
 import { barsLabel, countInBars } from "../core/count-in";
 import { holdSettings } from "../core/hold-settings";
-import { choiceLabel, cleanChoice, pickParts, type PartChoice } from "./parts";
+import { choiceLabel, cleanChoice, heardOthers, partGain, pickParts, sameLayout, type PartChoice } from "./parts";
 import { analyze, DEFAULT_SETTINGS, PITCH_WINDOWS, TIMING_WINDOWS, type Analysis, type NoteResult, type Strictness } from "./analyze";
 import { type PitchTrack } from "./pitch";
 import { trackPitchAsync } from "./pitch-async";
@@ -79,7 +79,7 @@ let xml = "";
 let plainXml = ""; // the chosen parts only, as drawn
 let fullDoc: Document | null = null; // the whole file, parsed once and reused when parts change
 let choice: PartChoice | null = null;
-let accompParts: Score[] | null = null; // the other shown parts, parsed the first time they are played
+const accompParts = new Map<string, Score>(); // the other heard parts, by id, each parsed the first time it plays
 let fileName = "";
 let pieceId: string | null = null; // the library piece the score came from, if any
 let view: ScoreView = PLAIN_VIEW; // transposition and clef, saved per score
@@ -303,7 +303,7 @@ async function openScore(name: string, text: string, picked?: PartChoice): Promi
  */
 function loadSounds(): void {
   if (!score || !choice || !fullDoc) return;
-  const insts = [partInstrument(score), ...choice.shown.filter((id) => id !== choice!.practise).map((id) => {
+  const insts = [partInstrument(score), ...heardOthers(score.parts, choice).map((id) => {
     const p = score!.parts.find((x) => x.id === id)!;
     return partInstrument({ ...score!, partId: id, partName: p.name });
   })];
@@ -327,6 +327,7 @@ async function openFile(name: string, text: string, from: string | null = null):
   }
   pieceId = from;
   await openScore(name, text, picked);
+  ui.accomp.checked = !!score && !!choice && heardOthers(score.parts, choice).length > 0; // as set in the picker
 }
 
 /**
@@ -356,7 +357,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   view = v;
   showView();
   choice = (picked && cleanChoice(s.parts, picked)) ?? { practise: s.partId, shown: [s.partId] };
-  accompParts = null;
+  accompParts.clear();
   xml = text;
   fileName = name;
   score = s;
@@ -372,7 +373,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   ui.marksBtn.hidden = false;
   ui.driveBtn.hidden = !pieceId; // only a score from the library has a folder in Drive
   ui.partsBtn.textContent = choiceLabel(s.parts, choice);
-  ui.accompLabel.hidden = choice.shown.length < 2;
+  ui.accompLabel.hidden = !heardOthers(s.parts, choice).length;
   const opts = () => s.measures.map((m, i) => new Option(m, String(i)));
   ui.from.replaceChildren(...opts());
   ui.to.replaceChildren(...opts());
@@ -428,9 +429,25 @@ ui.partsBtn.addEventListener("click", async () => {
   if (training()) stopTrainer();
   if (player?.playing) stopPlayback();
   if (waiting()) stopWait();
-  const c = await pickParts(score.parts, choice);
-  if (c) await openScore(fileName, xml, c).catch((e) => status((e as Error).message, "error"));
+  const picked = await pickParts(score.parts, choice);
+  const c = picked && cleanChoice(score.parts, picked);
+  if (!c) return;
+  if (sameLayout(c, choice)) setMix(c); // only what you hear changed: no need to lay the score out again
+  else await openScore(fileName, xml, c).catch((e) => status((e as Error).message, "error"));
+  if (score && choice) ui.accomp.checked = heardOthers(score.parts, choice).length > 0;
 });
+
+/** Takes a new choice of which parts are heard, and how loud, keeping the score as it's drawn. */
+function setMix(c: PartChoice): void {
+  if (!score) return;
+  choice = c;
+  store.set(`parts:${fileName}`, c);
+  ui.partsBtn.textContent = choiceLabel(score.parts, c);
+  ui.accompLabel.hidden = !heardOthers(score.parts, c).length;
+  loadSounds();
+  const others = heardOthers(score.parts, c).length;
+  status(partGain(c, c.practise) > 0 ? `Playback: your part${others ? ` and ${others} other${others > 1 ? "s" : ""}` : " only"}.` : others ? `Playback: ${others} other part${others > 1 ? "s" : ""}, not yours.` : "Playback: every part is muted.");
+}
 ui.tempo.addEventListener("input", updateTempoLabel);
 
 // ---- save as default tempo: the slider's speed written into the score, so it opens at that speed next time ----
@@ -523,12 +540,31 @@ function follow(): void {
   frame = requestAnimationFrame(follow);
 }
 
-/** The other shown parts, when "Play other shown parts" is ticked (parsed the first time). */
+/**
+ * The other parts that are heard (set in the part picker, shown or not), when "Play other parts" is ticked. Each
+ * is parsed the first time it plays, transposed with the practised part when the view is.
+ */
 function accompaniment(): Score[] {
-  if (!ui.accomp.checked || !choice || !fullDoc) return [];
-  const doc = score?.doc ?? fullDoc; // transposed with the practised part when the view is
-  accompParts ??= choice.shown.filter((id) => id !== choice!.practise).map((id) => parseScore(doc!, id, undefined, holdSettings()));
-  return accompParts;
+  if (!ui.accomp.checked || !choice || !fullDoc || !score) return [];
+  return heardOthers(score.parts, choice).map((id) => {
+    let p = accompParts.get(id);
+    if (!p) {
+      let doc: Document = score!.doc ?? fullDoc!; // a shown part is in the score as shown
+      if (!isPlain(view) && !choice!.shown.includes(id)) {
+        // a part that's heard but not shown: a copy of just that part, changed the same way
+        doc = new DOMParser().parseFromString(partXml(fullDoc!, [id]), "application/xml");
+        applyView(doc, view, [id], choice!.practise);
+      }
+      p = parseScore(doc, id, undefined, holdSettings());
+      accompParts.set(id, p);
+    }
+    return p;
+  });
+}
+
+/** Each part's volume from the part picker, for these parts (the practised one first). */
+function gainsFor(parts: Score[]): number[] {
+  return parts.map((p) => (choice ? partGain(choice, p.partId) : 1));
 }
 
 async function startPlayback(mute = false, tap?: TapPlay): Promise<void> {
@@ -554,6 +590,7 @@ async function startPlaybackNow(mute = false, tap?: TapPlay): Promise<void> {
     loop: (tap ? tap.loop : ui.loop.checked) && !recorder!.recording,
     click: +ui.click.value,
     mute,
+    gains: gainsFor(parts),
   });
   osmd?.cursor.show();
   osmd?.cursor.reset();
@@ -1021,7 +1058,7 @@ function advanced(done: boolean): void {
   if (waitAccomp.length && score) {
     // the other parts play from the note you just found up to your next one
     const next = judge!.current?.beat ?? score.measureStarts[+ui.to.value + 1] ?? score.totalBeats;
-    player!.playSpan(waitAccomp, prev.beat, next, +ui.tempo.value / 100);
+    player!.playSpan(waitAccomp, prev.beat, next, +ui.tempo.value / 100, undefined, gainsFor(waitAccomp));
   }
   if (done) finishWait(true);
   else showStep();
@@ -1457,7 +1494,7 @@ export function closeScore(): void {
   xml = plainXml = fileName = "";
   fullDoc = null;
   choice = null;
-  accompParts = null;
+  accompParts.clear();
   analysis = null;
   loopStartAt = null;
   tapPlaces = null;

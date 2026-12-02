@@ -31,6 +31,20 @@ export function scoreXml(measures, bpm = 120, title = "Perf test") {
 <score-partwise version="4.0"><work><work-title>${title}</work-title></work><part-list><score-part id="P1"><part-name>Violoncello</part-name></score-part></part-list><part id="P1">${body}</part></score-partwise>`;
 }
 
+/** The score above with `n` parts (the extra ones a copy of the first: violin, viola, piano, ...). */
+export function ensembleXml(measures, n = 4, bpm = 120, title = "Ensemble") {
+  const one = scoreXml(measures, bpm, title);
+  const part = one.slice(one.indexOf('<part id="P1">'), one.indexOf("</score-partwise>"));
+  const names = ["Violoncello", "Violin", "Viola", "Piano", "Flute", "Oboe"];
+  let list = "";
+  let parts = "";
+  for (let i = 1; i <= n; i++) {
+    list += `<score-part id="P${i}"><part-name>${names[(i - 1) % names.length]}</part-name></score-part>`;
+    parts += part.replace('<part id="P1">', `<part id="P${i}">`);
+  }
+  return one.slice(0, one.indexOf("<part-list>")) + `<part-list>${list}</part-list>${parts}</score-partwise>`;
+}
+
 /** A bowed-string-like take of the score above: 16-bit mono WAV. */
 export function takeWav(measures, bpm = 120, rate = 22050) {
   const beat = 60 / bpm;

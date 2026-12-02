@@ -14,13 +14,17 @@ Settings, such as ±15 cents and ±80 ms).
 **Fermatas and caesuras** have no length in MusicXML, so playback holds a fermata 2× as long and pauses 1 beat at a
 caesura (half that at a breath mark) by default; both are set in Settings. The cursor and the check of a recording
 follow the same timing, and a score that writes its own slower tempo for a fermata plays as written.
-**Transpose** moves the score up or down by up to an octave (all shown parts together, respelled for the new key),
+**Parts** (for a score with several) picks the part you practise, which others to show, and which to hear, each with
+a mute button and a volume slider. Hearing and showing are separate, so other parts can play along without being drawn
+(cheaper to open, too). It's saved for each score, and works with the built-in sounds, your own SoundFont and Send to
+MIDI. The check of a recording only ever judges your part; use headphones so the other parts don't reach the mic.
+**Transpose** moves the score up or down by up to an octave (all parts together, respelled for the new key),
 and **Clef** shows your part in bass, tenor, alto or treble clef throughout. Both are saved for each score. They
 change a copy of the MusicXML before it's read, so playback, wait mode and the check of a recording all use the
 pitches you see; a clef change moves no pitch at all. Marks stay on their notes at any transposition.
 **Wait mode** is for learning the notes: the cursor stops on each note (showing its name and where it's played)
 and moves on only once the microphone hears it held in tune. There's no metronome. After three wrong tries it plays
-the note for you. The other shown parts can follow along, and at the end you get a tally of the notes that needed
+the note for you. The other parts you hear can follow along, and at the end you get a tally of the notes that needed
 several tries.
 The **speed trainer** loops the chosen measures and listens to each pass: a clean pass (80, 90 or 100% of notes in
 tune and on time, without falling behind) raises the tempo a step toward the target; two passes with mistakes in a
@@ -104,7 +108,7 @@ screen. Features never import each other.
 - `src/practice/` Practice: `pitch.ts` (YIN pitch tracking, in a worker), `align.ts` and `analyze.ts` (ports of
   `lento_practice` in Python, which stays the reference), `report.ts`, `ai-prompt.ts` (the take report and
   instructions an AI model reads) and `ai-panel.ts` (the Ask Claude box),
-  `parts.ts` (the part picker), `wait.ts` (wait mode's judging), `trainer.ts` (the speed trainer's rules), `marks.ts` and `marks-view.ts` (score marks), `layout.ts` (score size for the screen), `view.ts` (transpose and clef), `focus.ts` (the Hide controls mode), `recorder.ts`, `latency.ts` (headphone delay), `ui.ts`.
+  `parts.ts` (the part picker: practise, show, and hear each part with its own volume), `wait.ts` (wait mode's judging), `trainer.ts` (the speed trainer's rules), `marks.ts` and `marks-view.ts` (score marks), `layout.ts` (score size for the screen), `view.ts` (transpose and clef), `focus.ts` (the Hide controls mode), `recorder.ts`, `latency.ts` (headphone delay), `ui.ts`.
 - `src/library/` Library: browse and open scores. It hands a score to Practice with `requestOpenScore` from core.
 - `src/convert/` Convert PDF: queue PDFs for the PC's watcher and show its status; `review.ts` is the Review window,
   and `review-play.ts` plays the score being reviewed (loaded only when Play is pressed).
