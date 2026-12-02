@@ -27,6 +27,7 @@ import { scaleTempos } from "../core/tempo";
 import { DEFAULT_TRAINER, judgePass, SpeedTrainer, type TrainerConfig } from "./trainer";
 import { pageLayout, parseScoreSize, phoneScreen, SCORE_SIZES } from "./layout";
 import { setUpFocus } from "./focus";
+import { setUpFloatPlay } from "./float-play";
 import { guardRenderer, skippedNote } from "../core/osmd-safety";
 import { beatAt, beatPlaces, measureAt, tapPlay, type BeatPlace, type TapPlay } from "../core/tap";
 import { applyView, CLEF_LABELS, cleanView, isPlain, MAX_TRANSPOSE, PLAIN_VIEW, transposeLabel, type ClefChoice, type ScoreView } from "./view";
@@ -213,6 +214,7 @@ async function renderNow(text: string): Promise<void> {
   } finally {
     rendering = false;
   }
+  clearPause(); // the score was drawn again, so the cursor is back at the start
   drawScoreMarks();
 }
 
@@ -223,6 +225,7 @@ function relayout(): void {
   fitPage(osmd);
   layOut(osmd, "relayout-score");
   window.scrollTo({ top: document.body.scrollHeight * at, behavior: "instant" });
+  clearPause();
   drawScoreMarks();
 }
 
@@ -526,10 +529,12 @@ async function saveDefaultTempo(): Promise<void> {
   }
 }
 ui.from.addEventListener("change", () => {
+  clearPause();
   if (+ui.to.value < +ui.from.value) ui.to.value = ui.from.value;
   updateTempoLabel();
 });
 ui.to.addEventListener("change", () => {
+  clearPause();
   if (+ui.to.value < +ui.from.value) ui.from.value = ui.to.value;
 });
 
@@ -537,6 +542,8 @@ ui.to.addEventListener("change", () => {
 
 let frame = 0;
 let lastBeat = -1;
+/** Where playback was paused (a tap on a note, or the floating Pause), in beats; Play carries on from here. */
+let pausedAt: number | null = null;
 
 function moveCursorTo(beat: number): void {
   if (!osmd) return;
@@ -596,6 +603,7 @@ async function startPlaybackNow(mute = false, tap?: TapPlay): Promise<void> {
   const parts = [score, ...accompaniment()];
   const holds = holdSettings(); // Settings may have changed since the score opened
   for (const p of parts) p.setHolds(holds);
+  pausedAt = null;
   await player!.play({
     parts,
     fromMeasure: tap?.fromMeasure ?? +ui.from.value,
@@ -616,19 +624,72 @@ async function startPlaybackNow(mute = false, tap?: TapPlay): Promise<void> {
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(follow);
   ui.play.textContent = "Stop";
+  floatPlay.refresh();
 }
 
 function stopPlayback(): void {
   player?.stop();
   cancelAnimationFrame(frame);
   osmd?.cursor.hide();
+  pausedAt = null;
   ui.play.textContent = "Play";
+  floatPlay.refresh();
   if (recorder?.recording) void finishRecording();
+}
+
+/** The beat of the note the cursor is on, or null when it isn't showing. */
+function cursorBeat(): number | null {
+  if (!osmd || lastBeat < 0) return null;
+  const ts = osmd.cursor.Iterator?.currentTimeStamp;
+  return ts ? ts.RealValue * 4 : lastBeat;
+}
+
+/**
+ * Stops the sound but leaves the cursor on the page, at `beat` (a tapped note) or where it is now. Play then carries
+ * on from there. While recording, a pause would cut the take short, so it stops (and checks the take) instead.
+ */
+function pausePlayback(beat?: number): void {
+  if (recorder?.recording) return stopPlayback();
+  const at = beat ?? cursorBeat();
+  player?.stop();
+  cancelAnimationFrame(frame);
+  ui.play.textContent = "Play";
+  if (at === null || !score) {
+    stopPlayback();
+    return;
+  }
+  moveCursorTo(at);
+  pausedAt = cursorBeat() ?? at;
+  floatPlay.refresh();
+  status(`Paused at measure ${score.measures[measureAt(score.measureStarts, pausedAt)]}. Play carries on from here; tap a note to play from it.`);
+}
+
+/** Drops a pause (the range changed, the score was drawn again): the next Play starts from the first chosen measure. */
+function clearPause(): void {
+  if (pausedAt === null) return;
+  pausedAt = null;
+  if (!player?.playing) osmd?.cursor.hide();
+  floatPlay.refresh();
+}
+
+/** Play, or carry on from a pause. */
+function playOrResume(): void {
+  const tap = pausedAt !== null && score ? tapPlay(score.measureStarts, +ui.from.value, +ui.to.value, pausedAt, ui.loop.checked) : undefined;
+  startPlayback(false, tap).catch((e) => status((e as Error).message, "error"));
 }
 
 ui.play.addEventListener("click", () => {
   if (player?.playing) stopPlayback();
-  else startPlayback().catch((e) => status((e as Error).message, "error"));
+  else playOrResume();
+});
+
+const floatPlay = setUpFloatPlay({
+  play: ui.play,
+  hasScore: () => !!score && !ui.sheet.hidden,
+  playing: () => !!player?.playing,
+  paused: () => pausedAt !== null,
+  pause: () => pausePlayback(),
+  resume: playOrResume,
 });
 
 // ---- tap a note to play from it; hold a note to set where a loop starts, and another where it ends ----
@@ -654,7 +715,7 @@ function beatUnder(clientX: number, clientY: number): number | null {
   return beatAt(tapPlaces, clientX - c.left + ui.sheet.scrollLeft, clientY - c.top + ui.sheet.scrollTop);
 }
 
-/** Taps play only when nothing else is using the score. Playing doesn't count: a tap jumps there. */
+/** Taps work only when nothing else is using the score. While playing, a tap pauses on the tapped note. */
 const tapsAllowed = (): boolean => ui.tapPlay.checked && !!score && !marking && !recorder?.recording && !waiting() && !training();
 
 function holdNote(x: number, y: number): void {
@@ -709,6 +770,7 @@ ui.sheet.addEventListener("click", (e) => {
   if (!tapsAllowed() || !score || (e.target as Element).closest?.("button, a, input, select, label")) return;
   const beat = beatUnder(e.clientX, e.clientY);
   if (beat === null) return;
+  if (player?.playing) return pausePlayback(beat); // so you can scroll back up without the score running away
   const tap = tapPlay(score.measureStarts, +ui.from.value, +ui.to.value, beat, ui.loop.checked);
   startPlayback(false, tap).catch((err) => status((err as Error).message, "error"));
 });
@@ -1515,6 +1577,7 @@ export function closeScore(): void {
   analysis = null;
   loopStartAt = null;
   tapPlaces = null;
+  pausedAt = null;
   take = null;
   track = null;
   showingColors = false;

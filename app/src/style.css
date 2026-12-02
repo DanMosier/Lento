@@ -298,6 +298,17 @@ tr.score_suspect td:last-child { color: var(--score_suspect); }
   .bar { padding-block: 6px; }
 }
 
+/* Play/Pause pinned to the bottom corner, for when the score has scrolled the real Play button out of reach.
+   OSMD keeps the cursor near the middle of the screen, so a corner button never covers it. */
+.float-play {
+  position: fixed; z-index: 7; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom));
+  width: 52px; height: 52px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22); opacity: 0.9; touch-action: manipulation;
+}
+.float-play.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.float-play[hidden], .view.focus .float-play { display: none; }
+
 /* Score focus: just the score and a slim playback bar. */
 .view.focus .bar, .view.focus .controls, .view.focus .status { display: none; }
 body:has(#view-practice.focus:not([hidden])) .top { display: none; }
