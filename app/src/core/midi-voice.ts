@@ -16,6 +16,7 @@ interface Pending {
 
 export abstract class MidiVoice {
   private channels = new Map<string, number>();
+  private volumes = new Map<number, number>(); // channel volume (controller 7) last sent, by channel
   private pending: Pending[] = [];
 
   constructor(protected readonly ctx: BaseAudioContext) {}
@@ -36,16 +37,25 @@ export abstract class MidiVoice {
       const now = this.ctx.currentTime;
       this.send([0xc0 | ch, Math.max(0, Math.min(127, program - 1))], now);
       this.send([0xb0 | ch, 7, 100], now); // volume
+      this.volumes.set(ch, 100);
       this.send([0xb0 | ch, 91, 0], now); // no built-in reverb: Lento's own room sound is used instead
       this.send([0xb0 | ch, 93, 0], now); // no chorus
     }
     return ch;
   }
 
-  /** Plays one note of a part. `level` is 0..1 as in core/sounds (1 = the practised part). */
-  note(key: string, program: number, midi: number, when: number, dur: number, level: number): void {
+  /**
+   * Plays one note of a part. `level` is 0..1 as in core/sounds (1 = the practised part). `gain` is the part's
+   * volume setting (1 = usual), sent as the channel's volume so the tone stays the same; it tops out at 127%.
+   */
+  note(key: string, program: number, midi: number, when: number, dur: number, level: number, gain = 1): void {
     const ch = this.channel(key, program);
     const now = this.ctx.currentTime;
+    const vol = Math.max(0, Math.min(127, Math.round(100 * gain)));
+    if (this.volumes.get(ch) !== vol) {
+      this.volumes.set(ch, vol);
+      this.send([0xb0 | ch, 7, vol], now);
+    }
     if (this.pending.length > 64) this.pending = this.pending.filter((p) => p.off > now);
     const vel = Math.max(1, Math.min(127, Math.round(30 + 90 * level)));
     const off = when + dur;

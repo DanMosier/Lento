@@ -255,10 +255,11 @@ export class SoundBank {
     track: (n: AudioScheduledSourceNode) => void,
     shape: NoteShape = {},
     part?: { key: string; program: number },
+    gain = 1, // the part's volume setting (1 = usual): scales loudness without changing the tone
   ): boolean {
     if (this.outside) {
       this.outside.route?.(out);
-      this.outside.note(part?.key ?? instrument ?? "?", part?.program ?? gmProgram(instrument), midi, when, dur, level);
+      this.outside.note(part?.key ?? instrument ?? "?", part?.program ?? gmProgram(instrument), midi, when, dur, level, gain);
       return true;
     }
     const pack = instrument ? this.packs.get(instrument) : undefined;
@@ -290,7 +291,7 @@ export class SoundBank {
       stopAt = when + dur + release;
     } else stopAt = when + Math.min(length, dur + release);
     const env = ctx.createGain();
-    const peak = 0.55 * (0.45 + 0.55 * level) * (0.94 + 0.12 * v);
+    const peak = 0.55 * gain * (0.45 + 0.55 * level) * (0.94 + 0.12 * v);
     if (legIn) {
       env.gain.setValueAtTime(0, when);
       env.gain.linearRampToValueAtTime(peak, when + 0.05);

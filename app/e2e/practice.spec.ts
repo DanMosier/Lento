@@ -22,7 +22,38 @@ test("asks which part to practise in a score with several parts", async ({ page 
   await page.click('#parts-dialog button[value="ok"]');
   await scoreReady(page);
   await expect(page.locator("#parts-btn")).toBeVisible();
-  await expect(page.locator("#accomp-label")).toBeVisible(); // "Play other shown parts"
+  await expect(page.locator("#accomp-label")).toBeHidden(); // shown, but not turned on to hear
+});
+
+test("hears a part without showing it, with its own volume, saved for the score", async ({ page }) => {
+  await openScoreFile(page, DUET_XML, "duet.musicxml");
+  const dlg = page.locator("#parts-dialog");
+  await expect(dlg).toBeVisible();
+  const piano = dlg.locator(".parts-row", { hasText: "Piano" });
+  await expect(piano.getByRole("button", { name: "Hear Piano" })).toHaveAttribute("aria-pressed", "false");
+  await piano.getByRole("button", { name: "Hear Piano" }).click();
+  await piano.getByLabel("Piano volume").fill("60");
+  await expect(piano.locator(".parts-pct")).toHaveText("60%");
+  await page.click('#parts-dialog button[value="ok"]');
+  await scoreReady(page);
+  await expect(page.locator("#parts-btn")).toContainText("+ 1");
+  await expect(page.locator("#accomp")).toBeChecked(); // "Play other parts"
+  await page.click("#play");
+  await expect(page.locator("#play")).toHaveText("Stop");
+  await page.click("#play");
+
+  // only the sound changes: the score is not laid out again
+  await page.click("#parts-btn");
+  await page.locator("#parts-dialog .parts-row", { hasText: "Violoncello" }).getByRole("button", { name: /^Hear/ }).click();
+  await page.click('#parts-dialog button[value="ok"]');
+  await expect(page.locator("#status")).toContainText("1 other part, not yours");
+
+  // saved for this score
+  await page.reload();
+  await openScreen(page, "practice");
+  await openScoreFile(page, DUET_XML, "duet.musicxml");
+  await expect(piano.getByRole("button", { name: "Hear Piano" })).toHaveAttribute("aria-pressed", "true");
+  await expect(piano.getByLabel("Piano volume")).toHaveValue("60");
 });
 
 test("tempo slider changes the tempo shown", async ({ page }) => {
