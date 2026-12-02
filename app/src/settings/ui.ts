@@ -15,7 +15,7 @@ import { customPitch, customTiming, saveCustomPitch, saveCustomTiming } from "..
 import { publishedVersion, reloadToNewest, VERSION, versionLabel } from "../core/version";
 import { clearProblems, problems } from "../core/diag";
 import { showAiSettings } from "./ai";
-import { FEATURES, WHERE_LABEL, lastPc, pcSummary } from "../core/pc";
+import { FEATURES, LOG_LINES, WHERE_LABEL, ago, lastPc, logTail, pcSummary } from "../core/pc";
 import type { PcStatus } from "../core/library/model";
 
 const ui = {
@@ -59,6 +59,10 @@ const ui = {
   pcName: $("set-pc-name"),
   pcText: $("set-pc-text"),
   pcCheck: $<HTMLButtonElement>("set-pc-check"),
+  logOpen: $<HTMLAnchorElement>("set-log-open"),
+  log: $("set-log"),
+  logWhen: $("set-log-when"),
+  logRefresh: $<HTMLButtonElement>("set-log-refresh"),
   where: $("set-where"),
 };
 
@@ -110,7 +114,64 @@ async function checkPc(fromClick: boolean): Promise<void> {
     ui.pcCheck.disabled = false;
   }
 }
-ui.pcCheck.addEventListener("click", () => void checkPc(true));
+ui.pcCheck.addEventListener("click", () => {
+  void checkPc(true);
+  void loadLog(true);
+});
+
+function logNote(text: string): void {
+  ui.log.replaceChildren(Object.assign(document.createElement("li"), { className: "empty", textContent: text }));
+}
+
+let logLoading = false;
+/**
+ * Fetches the end of requests/_watch.log (a few tens of KB at most) and shows its last 200 lines in the small box,
+ * scrolled to the newest. Only runs while Settings is open, and quietly skipped when not signed in unless asked.
+ */
+async function loadLog(fromClick: boolean): Promise<void> {
+  const lib = library();
+  if (!lib) return logNote("Connect your Google Drive library above to see your PC's log.");
+  if (logLoading || (!fromClick && !auth.signedIn)) return;
+  logLoading = true;
+  ui.logRefresh.disabled = true;
+  ui.logWhen.textContent = "Loading…";
+  try {
+    const got = await lib.watchLog();
+    if (!got) {
+      ui.logOpen.hidden = true;
+      ui.logWhen.textContent = "";
+      return logNote("No log yet. Your PC writes one once its watcher has been installed and started.");
+    }
+    if (got.link) ui.logOpen.href = got.link;
+    ui.logOpen.hidden = !got.link;
+    const lines = logTail(got.text, LOG_LINES, got.cut);
+    ui.logWhen.textContent = got.modifiedTime ? `last written ${ago(got.modifiedTime)}` : "";
+    if (!lines.length) return logNote("The log is empty.");
+    const frag = document.createDocumentFragment();
+    let day = "";
+    for (const l of lines) {
+      const d = l.time.slice(0, 10);
+      if (d && d !== day) {
+        frag.append(Object.assign(document.createElement("li"), { className: "day", textContent: new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) }));
+        day = d;
+      }
+      const li = document.createElement("li");
+      if (l.problem) li.className = "problem";
+      if (l.time) li.append(Object.assign(document.createElement("time"), { dateTime: l.time.replace(" ", "T"), textContent: l.time.slice(11) }));
+      li.append(l.text);
+      frag.append(li);
+    }
+    ui.log.replaceChildren(frag);
+    ui.log.scrollTop = ui.log.scrollHeight;
+  } catch {
+    ui.logWhen.textContent = "";
+    if (fromClick || !ui.log.childElementCount) logNote("Couldn't fetch the log (offline, or not signed in to Google Drive).");
+  } finally {
+    logLoading = false;
+    ui.logRefresh.disabled = false;
+  }
+}
+ui.logRefresh.addEventListener("click", () => void loadLog(true));
 
 function showProblems(): void {
   const list = problems().reverse();
@@ -176,6 +237,7 @@ ui.connect.addEventListener("click", async () => {
     say(ui.driveStatus, `Connected: ${index.pieces.length} pieces in the library.`);
     libraryChanged();
     void checkPc(false);
+    void loadLog(false);
   } catch (e) {
     say(ui.driveStatus, (e as Error).message, "error");
   } finally {
@@ -362,5 +424,6 @@ export function enterSettings(): void {
   const seen = lastPc.get();
   if (seen) showPcStatus(seen.status);
   void checkPc(false);
+  void loadLog(false);
   if (!ui.driveStatus.textContent) say(ui.driveStatus, library() ? "A library folder is set." : "No library folder yet.");
 }

@@ -127,6 +127,7 @@ export async function useFakeLibrary(page: Page): Promise<void> {
       P.cachedIndex = P.loadIndex = async () => index;
       P.newerIndex = async () => null;
       P.pcStatus = async () => null;
+      P.watchLog = async () => (window as unknown as { __watchLog?: unknown }).__watchLog ?? null;
       P.pieceFolderLink = async (id: string) => `https://drive.google.com/drive/folders/folder-${id}`;
       P.readRootJson = async (name: string) => saved.get(`root/${name}`) ?? null;
       P.writeRootJson = async (name: string, content: unknown) => void saved.set(`root/${name}`, content);

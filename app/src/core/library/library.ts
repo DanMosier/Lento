@@ -3,6 +3,8 @@ import { Drive, type DriveFile, type FileCache } from "./drive";
 import { parseIndex, requestName, requestNameOf, type LibraryFile, type LibraryIndex, type PcStatus, type Piece } from "./model";
 
 export const INDEX_KEY = "library.json";
+/** The PC watcher's log, in requests/ (written by lento_library/watch.py). */
+export const WATCH_LOG = "_watch.log";
 
 export function fileKey(piece: Piece, file: LibraryFile): string {
   return `pieces/${piece.id}/${file.name}`;
@@ -133,6 +135,29 @@ export class DriveLibrary {
     const f = await this.drive.child(requests, "_status.json");
     if (!f) return null;
     return JSON.parse(new TextDecoder().decode(await this.drive.download(f.id))) as PcStatus;
+  }
+
+  /**
+   * The end of the PC watcher's log (requests/_watch.log): at most the last `tailBytes`, fetched fresh, plus its
+   * Drive link for the whole file. `cut` says the text starts part-way through, so its first line may be partial.
+   * Null if the watcher has never written one.
+   */
+  async watchLog(tailBytes = 48_000): Promise<{ text: string; link?: string; modifiedTime?: string; cut: boolean } | null> {
+    const requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+    if (!requests) return null;
+    this.ids.set("requests", requests);
+    const f = await this.drive.child(requests, WATCH_LOG);
+    if (!f) return null;
+    const size = Number(f.size);
+    const from = Number.isFinite(size) && size > tailBytes ? size - tailBytes : 0;
+    const data = await this.drive.downloadFrom(f.id, from);
+    let text = new TextDecoder().decode(data);
+    let cut = from > 0;
+    if (text.length > tailBytes * 1.5) {
+      text = text.slice(-tailBytes); // Drive sent the whole file anyway
+      cut = true;
+    }
+    return { text, link: f.webViewLink, modifiedTime: f.modifiedTime, cut };
   }
 
   /**

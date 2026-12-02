@@ -80,3 +80,33 @@ test("Your PC names the PC that runs conversions, and What runs where lists each
   await openScreen(page, "settings");
   await expect(page.locator("#set-pc-name")).toHaveText("CELLO-PC");
 });
+
+test("Your PC shows the last lines of the watcher's log in a small box, with a link to the whole file in Drive", async ({ page }) => {
+  await useFakeLibrary(page);
+  await page.evaluate(() => {
+    const rows = Array.from({ length: 260 }, (_, i) => `2026-12-02 06:${String(Math.floor(i / 10)).padStart(2, "0")}:00  checked score ${i}: fine`);
+    rows.push("2026-12-02 06:59:30  lookup: couldn't reach IMSLP", "2026-12-02 06:59:40  done: 2 converted, 0 failed");
+    (window as unknown as { __watchLog: unknown }).__watchLog = { text: rows.join("\n") + "\n", link: "https://drive.google.com/file/d/LOG/view", modifiedTime: new Date().toISOString(), cut: false };
+  });
+  await openScreen(page, "settings");
+  await page.locator("#set-pc-check").click();
+  const log = page.locator("#set-log");
+  await expect(log.locator("li:not(.day)")).toHaveCount(200);
+  await expect(log.locator("li").last()).toContainText("06:59:40done: 2 converted, 0 failed");
+  await expect(log.locator("li.problem")).toHaveText(["06:59:30lookup: couldn't reach IMSLP"]);
+  await expect(page.locator("#set-log-open")).toHaveAttribute("href", "https://drive.google.com/file/d/LOG/view");
+  await expect(page.locator("#set-log-when")).toContainText("last written just now");
+  // a small box scrolled to the newest line, not the whole screen
+  const box = await log.boundingBox();
+  expect(box!.height).toBeLessThan(220);
+  expect(await log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(4);
+});
+
+test("Your PC says when there's no watcher log yet", async ({ page }) => {
+  await useFakeLibrary(page);
+  await openScreen(page, "settings");
+  await page.locator("#set-log-refresh").click();
+  await expect(page.locator("#set-log")).toContainText("No log yet");
+  await expect(page.locator("#set-log-open")).toBeHidden();
+});
+

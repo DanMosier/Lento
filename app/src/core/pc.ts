@@ -53,3 +53,41 @@ export const FEATURES: FeatureWhere[] = [
   { name: "Convert PDF", needs: ["drive", "pc"], text: "Choosing, queueing, splitting and reviewing happen here, but the conversion itself runs on your PC with homr (it needs an NVIDIA graphics card). Reconvert and saved fixes also go through the PC." },
   { name: "AI feedback", needs: ["internet"], text: "Sends a take's report to Claude with your own API key. No PC needed." },
 ];
+
+/** One line of the PC watcher's log, ready to show. `time` is the PC's local time the line was written, if stamped. */
+export interface LogLine {
+  time: string;
+  text: string;
+  problem: boolean;
+}
+
+export const LOG_LINES = 200;
+
+const STAMP = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) {2}(.*)$/;
+// words that mean something went wrong; "0 failed" in a summary doesn't count
+const PROBLEM = /\b(error|errors|failed|failure|couldn't|can't|cannot|traceback|exception|warning|not found|denied)\b/i;
+const FINE = /\b0 (failed|errors?)\b/gi;
+
+/**
+ * The last `max` lines of the watcher's log, oldest first, each split into its time and message and marked when it
+ * reports a problem. Lines of a Python error (indented, after "Traceback") count as part of that problem.
+ * `cut` means the text starts part-way into the file, so its first line is dropped as possibly partial.
+ */
+export function logTail(text: string, max = LOG_LINES, cut = false): LogLine[] {
+  let rows = text.split(/\r?\n/);
+  if (cut) rows = rows.slice(1);
+  while (rows.length && !rows[rows.length - 1].trim()) rows.pop();
+  rows = rows.slice(-max);
+  let inTrace = false;
+  return rows.map((row) => {
+    const m = STAMP.exec(row);
+    const msg = m ? m[2] : row;
+    let problem = PROBLEM.test(msg.replace(FINE, ""));
+    if (/^Traceback\b/.test(msg)) inTrace = true;
+    else if (inTrace) {
+      problem = true;
+      if (!/^\s/.test(msg)) inTrace = false; // the unindented last line names the error
+    }
+    return { time: m ? m[1] : "", text: msg, problem };
+  });
+}

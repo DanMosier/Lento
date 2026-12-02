@@ -579,7 +579,12 @@
           <strong id="set-pc-name">No PC yet</strong>
           <span id="set-pc-text">Connect your Google Drive library above to see which PC works for it.</span>
         </div>
-        <div class="tools"><button id="set-pc-check" type="button">Check now</button><a class="button" href="https://github.com/DanMosier/Lento/blob/main/docs/pc-setup.md" target="_blank" rel="noopener">PC setup guide</a></div>
+        <div class="tools"><button id="set-pc-check" type="button">Check now</button><a id="set-log-open" class="button" target="_blank" rel="noopener" hidden>Open log in Drive</a><a class="button" href="https://github.com/DanMosier/Lento/blob/main/docs/pc-setup.md" target="_blank" rel="noopener">PC setup guide</a></div>
+        <div class="pc-log">
+          <div class="pc-log-head"><strong>Watcher log</strong><span id="set-log-when"></span><button id="set-log-refresh" type="button" class="small">Refresh</button></div>
+          <ol id="set-log" class="pc-log-lines" tabindex="0" aria-label="The last 200 lines of your PC's watcher log, newest at the bottom"></ol>
+          <p class="hint">What your PC's watcher has been doing, newest at the bottom. Each line starts with the time on your PC. Red lines mean something went wrong: the lines just above say what it was working on. “Open log in Drive” shows the whole file.</p>
+        </div>
         <details class="advanced where-list">
           <summary>What runs where</summary>
           <ul id="set-where" class="where-rows"></ul>

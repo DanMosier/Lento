@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, FEATURES, pcSummary } from "../src/core/pc";
+import { ago, FEATURES, LOG_LINES, logTail, pcSummary } from "../src/core/pc";
 import type { PcStatus } from "../src/core/library/model";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
@@ -33,5 +33,39 @@ describe("which PC runs the PC jobs", () => {
     const needs = Object.fromEntries(FEATURES.map((f) => [f.name, f.needs]));
     expect(needs["Convert PDF"]).toContain("pc");
     for (const n of ["Practice", "Tuner", "Exercises"]) expect(needs[n]).toEqual(["device"]);
+  });
+});
+
+describe("the PC watcher's log", () => {
+  const LOG = [
+    "2026-12-02 06:50:00  watching G:/Cello/requests every 30 s (Ctrl+C to stop)",
+    "2026-12-02 06:51:02  2 PDF(s) queued",
+    "2026-12-02 06:52:40  done: 2 converted, 0 failed",
+    "2026-12-02 06:53:10  lookup: couldn't reach IMSLP",
+    "2026-12-02 06:54:00  Traceback (most recent call last):",
+    '2026-12-02 06:54:00    File "watch.py", line 12, in run',
+    "2026-12-02 06:54:00  KeyError: 'pc'",
+    "2026-12-02 06:55:00  library changed: library.json rebuilt (412 pieces)",
+    "",
+  ].join("\n");
+
+  it("splits each line into the PC's time and the message", () => {
+    const lines = logTail(LOG);
+    expect(lines).toHaveLength(8);
+    expect(lines[0]).toEqual({ time: "2026-12-02 06:50:00", text: "watching G:/Cello/requests every 30 s (Ctrl+C to stop)", problem: false });
+  });
+  it("marks problems, a whole Python error included, but not a summary saying 0 failed", () => {
+    expect(logTail(LOG).map((l) => l.problem)).toEqual([false, false, false, true, true, true, true, false]);
+  });
+  it("keeps only the last lines asked for, oldest first", () => {
+    const many = Array.from({ length: 500 }, (_, i) => `2026-12-02 07:00:00  line ${i}`).join("\n");
+    const lines = logTail(many);
+    expect(lines).toHaveLength(LOG_LINES);
+    expect(lines[0].text).toBe("line 300");
+    expect(lines[LOG_LINES - 1].text).toBe("line 499");
+  });
+  it("drops a partial first line when the text starts part-way into the file, and copes with old lines without a time", () => {
+    expect(logTail("ed 3 PDFs\nlibrary folder found\n", 200, true)).toEqual([{ time: "", text: "library folder found", problem: false }]);
+    expect(logTail("an old line\r\n")[0]).toEqual({ time: "", text: "an old line", problem: false });
   });
 });

@@ -165,8 +165,23 @@ then quit the watcher from its tray menu and start it again (step 5).
 
 ## When something goes wrong
 
-The watcher's log is `requests\_watch.log` in the library folder (or right-click the tray icon > open log). It says
-what it did and why something failed.
+The watcher's log is `requests\_watch.log` in the library folder. It says what it did and why something failed.
+Three ways to read it:
+
+- **On your phone:** the app's Settings > Your PC shows its last 200 lines in a small box, newest at the bottom.
+  Tap **Open log in Drive** for the whole file.
+- **On the PC:** right-click the tray icon > Open log.
+- **In any text editor:** open the file from the Drive folder.
+
+How to read it:
+
+- Every line starts with the date and time on your PC, for example
+  `2026-12-02 06:52:40  done: 2 converted, 0 failed`. Lines written before timestamps were added have none.
+- Read from the bottom up. When something fails, the lines just above say what the watcher was working on.
+- In the app, lines about a problem are red (words like *failed*, *couldn't*, *error*). A Python error starts with
+  `Traceback (most recent call last):` and its **last** line names the error, which is the part to search for or
+  send to Claude.
+- Once the log passes about 1 MB it starts afresh, and the previous one is kept as `_watch.old.log` beside it.
 
 | Problem | What to do |
 | --- | --- |
