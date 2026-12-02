@@ -95,6 +95,219 @@ PIECES: list[Piece] = [
 ]
 
 
+# ---------------------------------------------------------------- pieces made by others (freely licensed MusicXML)
+
+SOURCES = Path(__file__).resolve().parent / "example-sources"
+GM = {"Violoncello": 43, "Violin": 41, "Viola": 42, "Contrabass": 44, "Harpsichord": 7, "Piano": 1}
+
+
+@dataclass
+class Imported:
+    id: str
+    title: str
+    composer: str
+    level: str
+    blurb: str
+    file: str  # in example-sources/, a .mxl or .musicxml
+    parts: list[tuple[str, str, str]]  # (name, abbreviation, instrument) per part, in order
+    source: str
+    license: str
+    rights: str  # written into the MusicXML
+    techniques: list[str] = field(default_factory=list)
+    drop_words: list[str] = field(default_factory=list)  # text labels the source wrote in place of part names
+    measures: tuple[int, int] | None = None  # only these measures (0-based, end excluded): one movement of a longer file
+
+
+IMPORTS: list[Imported] = [
+    Imported(
+        id="bach-prelude-1007",
+        title="Prelude from Cello Suite No. 1, BWV 1007",
+        composer="Johann Sebastian Bach",
+        level="Intermediate",
+        blurb="The famous G major prelude: flowing sixteenth notes, string crossings, and a climb to the high D at the end.",
+        file="cellofun-bach-suite1-prelude-clean.mxl",
+        parts=[("Cello", "Vc.", "Violoncello")],
+        techniques=["string crossings", "shifting", "bariolage"],
+        source="Clean playing edition by Cellofun.eu (2021), from IMSLP, dedicated by Cellofun.eu to the public domain: "
+               "https://imslp.org/wiki/Cello_Suite_No.1_in_G_major,_BWV_1007_(Bach,_Johann_Sebastian)",
+        license="Public domain (dedicated by Cellofun.eu)",
+        rights="Edition by Cellofun.eu, dedicated to the public domain (IMSLP).",
+    ),
+    *[Imported(
+        id=f"vivaldi-winter-{n}",
+        title=f"Winter (L'inverno), RV 297: {name}",
+        composer="Antonio Vivaldi",
+        level=level,
+        blurb=blurb + " Full score from The Four Seasons, with the solo part for cello, down a fourth in C minor: "
+                      "solo cello, two violin parts, viola, cellos, bass and harpsichord.",
+        file="cellofun-vivaldi-winter-full-score.mxl",
+        measures=span,
+        parts=[("Solo Cello", "Vc. solo", "Violoncello"), ("Violin I", "Vln. I", "Violin"), ("Violin II", "Vln. II", "Violin"),
+               ("Viola", "Vla.", "Viola"), ("Cellos", "Vc.", "Violoncello"), ("Bass", "Cb.", "Contrabass"),
+               ("Harpsichord", "Hpd.", "Harpsichord")],
+        drop_words=["Vc Solo", "Vln I", "Vln II", "Vla", "Celli", "Bass", "Movt II: Largo", "Movt. III: Allegro"],
+        techniques=["full score", "with strings"],
+        source="Transcription for cello soloist and strings by Cellofun.eu (2026), from IMSLP, dedicated by Cellofun.eu to the "
+               "public domain: https://imslp.org/wiki/Violin_Concerto_in_F_minor,_RV_297_(Vivaldi,_Antonio)",
+        license="Public domain (dedicated by Cellofun.eu)",
+        rights="Transcription by Cellofun.eu, dedicated to the public domain (IMSLP).",
+    ) for n, name, span, level, blurb in (
+        (1, "I. Allegro non molto", (0, 63), "Advanced", "Shivering repeated notes in the strings, then fast solo runs and broken chords."),
+        (2, "II. Largo", (63, 81), "Intermediate", "The slow movement: a singing solo line over pizzicato \"raindrops\"."),
+        (3, "III. Allegro", (81, 234), "Advanced", "The finale in 3/8: slippery scales on the ice, a brief Lento, and a stormy ending."),
+    )],
+]
+
+
+def read_source(name: str) -> str:
+    import zipfile
+    path = SOURCES / name
+    if path.suffix == ".mxl":
+        z = zipfile.ZipFile(path)
+        container = z.read("META-INF/container.xml").decode() if "META-INF/container.xml" in z.namelist() else ""
+        m = re.search(r'full-path="([^"]+)"', container)
+        inner = m.group(1) if m else next(n for n in z.namelist() if n.endswith((".musicxml", ".xml")) and not n.startswith("META-INF"))
+        return z.read(inner).decode("utf-8")
+    return path.read_text(encoding="utf-8")
+
+
+def clean_import(p: Imported) -> str:
+    """The source MusicXML with its title, composer, rights and part names set right (exports often leave them wrong)."""
+    from xml.etree import ElementTree as ET
+    raw = read_source(p.file)
+    raw = re.sub(r"<!DOCTYPE[^>]*>", "", raw)
+    root = ET.fromstring(raw.encode("utf-8"))
+    for tag in ("work", "movement-number", "movement-title", "credit", "defaults"):
+        for e in root.findall(tag):
+            root.remove(e)
+    work = ET.Element("work")
+    ET.SubElement(work, "work-title").text = p.title
+    root.insert(0, work)
+    mt = ET.Element("movement-title")
+    mt.text = p.title
+    root.insert(1, mt)
+    ident = root.find("identification")
+    for i, (kind, text, y, just, size) in enumerate((("title", p.title, 2900, "center", 20), ("composer", p.composer, 2700, "right", 11))):
+        cr = ET.Element("credit", page="1")
+        ET.SubElement(cr, "credit-type").text = kind
+        ET.SubElement(cr, "credit-words", {"default-x": "1050" if just == "center" else "1950", "default-y": str(y),
+                                           "justify": just, "valign": "top" if just == "center" else "bottom", "font-size": str(size)}).text = text
+        root.insert(list(root).index(root.find("part-list")), cr)
+    if ident is None:
+        ident = ET.Element("identification")
+        root.insert(2, ident)
+    for e in ident.findall("creator") + ident.findall("rights"):
+        ident.remove(e)
+    c = ET.Element("creator", type="composer")
+    c.text = p.composer
+    r = ET.Element("rights")
+    r.text = p.rights
+    ident.insert(0, c)
+    ident.insert(1, r)
+    sps = root.find("part-list").findall("score-part")
+    if len(sps) != len(p.parts):
+        raise ValueError(f"{p.id}: the source has {len(sps)} parts, the list names {len(p.parts)}")
+    for sp, (name, abbr, inst) in zip(sps, p.parts):
+        for tag, text in (("part-name", name), ("part-abbreviation", abbr)):
+            e = sp.find(tag)
+            if e is None:
+                e = ET.SubElement(sp, tag)
+            e.text = text
+            e.attrib.pop("print-object", None)
+        for e in sp.findall("part-name-display") + sp.findall("part-abbreviation-display"):
+            sp.remove(e)
+        for e in sp.findall("score-instrument/instrument-name"):
+            e.text = inst
+        for e in sp.findall("midi-instrument/midi-program"):
+            e.text = str(GM[inst])
+        for e in sp.findall("midi-instrument/midi-unpitched"):
+            pass
+    if p.drop_words:
+        for part in root.findall("part"):
+            for m in part.findall("measure"):
+                for d in list(m.findall("direction")):
+                    ws = [w for w in d.iter("words") if w.text]
+                    if not ws or not all(w.text.strip() in p.drop_words for w in ws):
+                        continue
+                    if all(":" in w.text for w in ws):  # "Movt II: Largo" -> "Largo"
+                        for w in ws:
+                            w.text = w.text.split(":", 1)[1].strip()
+                    else:
+                        m.remove(d)
+    for m in root.iter("measure"):  # the source's page layout: the app and the PDF lay out their own
+        for e in m.findall("print"):
+            m.remove(e)
+        m.attrib.pop("width", None)
+    if p.measures:
+        keep_measures(root, *p.measures)
+    body = ET.tostring(root, encoding="unicode")
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
+            '"http://www.musicxml.org/dtds/partwise.dtd">\n' + body + "\n")
+
+
+def keep_measures(root, start: int, end: int) -> None:
+    """Cuts the score down to measures [start, end) in every part, renumbered from 1. The first kept measure gets the
+    key, time, clefs and tempo in force there, so a movement taken from the middle of a file reads on its own."""
+    import copy
+    from xml.etree import ElementTree as ET
+    order = ["divisions", "key", "time", "staves", "clef", "transpose"]
+    for part in root.findall("part"):
+        ms = part.findall("measure")
+        state: dict[str, object] = {}
+        clefs: dict[str, object] = {}
+        tempo = None
+        for m in ms[:start]:
+            for a in m.findall("attributes"):
+                for e in a:
+                    if e.tag == "clef":
+                        clefs[e.get("number", "1")] = e
+                    elif e.tag in order:
+                        state[e.tag] = e
+            for snd in m.iter("sound"):
+                if snd.get("tempo"):
+                    tempo = snd.get("tempo")
+        for m in ms[:start] + ms[end:]:
+            part.remove(m)
+        kept = ms[start:end]
+        first = kept[0]
+        have = first.find("attributes")
+        if have is None:
+            have = ET.Element("attributes")
+            first.insert(0, have)
+        present = {e.tag for e in have} | {f"clef{e.get('number', '1')}" for e in have.findall("clef")}
+        add = []
+        for tag in order:
+            if tag == "clef":
+                add += [copy.deepcopy(c) for n, c in sorted(clefs.items()) if f"clef{n}" not in present]
+            elif tag in state and tag not in present:
+                add.append(copy.deepcopy(state[tag]))
+        rest = list(have)
+        for e in rest:
+            have.remove(e)
+        for e in sorted(add + rest, key=lambda e: order.index(e.tag) if e.tag in order else len(order)):
+            have.append(e)
+        if tempo and not any(snd.get("tempo") for snd in first.iter("sound")):
+            d = ET.Element("direction")
+            ET.SubElement(d, "direction-type")
+            d[0].append(ET.Element("words"))
+            ET.SubElement(d, "sound", tempo=tempo)
+            first.insert(list(first).index(have) + 1, d)
+        for i, m in enumerate(kept, 1):
+            m.set("number", str(i))
+            for k in ("implicit", "text"):
+                m.attrib.pop(k, None)
+
+
+def write_mxl(path: Path, xml: str) -> None:
+    """A compressed MusicXML (.mxl): big scores load faster, and the app reads either kind."""
+    import zipfile
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        z.writestr(zipfile.ZipInfo("mimetype"), "application/vnd.recordare.musicxml", compress_type=zipfile.ZIP_STORED)
+        z.writestr("META-INF/container.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<container><rootfiles>'
+                   '<rootfile full-path="score.musicxml" media-type="application/vnd.recordare.musicxml+xml"/></rootfiles></container>\n')
+        z.writestr("score.musicxml", xml)
+
+
 # ---------------------------------------------------------------- notation -> events
 
 @dataclass
@@ -308,15 +521,16 @@ def musicxml(p: Piece) -> str:
 
 # ---------------------------------------------------------------- MusicXML -> PDF
 
-def engrave_pdf(xml: str, title: str, composer: str) -> bytes:
+def engrave_pdf(xml: str, title: str, composer: str, license: str = "Public domain; engraving CC0 1.0.", scale: int = 45) -> bytes:
     import cairosvg
     import verovio
     from pypdf import PdfReader, PdfWriter
 
     tk = verovio.toolkit()
+    k = 45 / scale  # a smaller scale fits more music on each page: lay out a bigger page, then shrink it to A4
     tk.setOptions({
-        "pageWidth": 2100, "pageHeight": 2970,  # A4, tenths of a mm
-        "pageMarginLeft": 120, "pageMarginRight": 120, "pageMarginTop": 100, "pageMarginBottom": 100,
+        "pageWidth": round(2100 * k), "pageHeight": round(2970 * k),  # A4, tenths of a mm
+        "pageMarginLeft": round(120 * k), "pageMarginRight": round(120 * k), "pageMarginTop": round(100 * k), "pageMarginBottom": round(100 * k),
         "scale": 45, "adjustPageHeight": False, "breaks": "auto", "footer": "none", "header": "auto",
         "spacingSystem": 10, "justifyVertically": False, "mnumInterval": 1,
     })
@@ -327,7 +541,7 @@ def engrave_pdf(xml: str, title: str, composer: str) -> bytes:
         svg = tk.renderToSVG(page)
         pdf = cairosvg.svg2pdf(bytestring=svg.encode(), output_width=595, output_height=842)
         writer.add_page(PdfReader(io.BytesIO(pdf)).pages[0])
-    writer.add_metadata({"/Title": title, "/Author": composer, "/Subject": "Lento example piece. Public domain; engraving CC0 1.0."})
+    writer.add_metadata({"/Title": title, "/Author": composer, "/Subject": f"Lento example piece. {license}"})
     buf = io.BytesIO()
     writer.write(buf)
     return buf.getvalue()
@@ -348,6 +562,18 @@ def main() -> None:
             "source": p.source, "license": "Public domain music; engraving CC0 1.0",
         })
         print(f"{p.id}: {len(xml) // 1024} KB MusicXML, PDF written")
+    for p in IMPORTS:
+        xml = clean_import(p)
+        write_mxl(OUT / f"{p.id}.mxl", xml)
+        (OUT / f"{p.id}.pdf").write_bytes(engrave_pdf(xml, p.title, p.composer, p.license, 45 if len(p.parts) < 3 else 30))
+        index.append({
+            "id": p.id, "title": p.title, "composer": p.composer, "level": p.level, "blurb": p.blurb,
+            "parts": [name for name, _, _ in p.parts], "techniques": p.techniques,
+            "musicxml": f"{p.id}.mxl", "pdf": f"{p.id}.pdf",
+            "bytes": (OUT / f"{p.id}.mxl").stat().st_size + (OUT / f"{p.id}.pdf").stat().st_size,
+            "source": p.source, "license": p.license,
+        })
+        print(f"{p.id}: {(OUT / f'{p.id}.mxl').stat().st_size // 1024} KB .mxl, PDF written")
     (OUT / "index.json").write_text(json.dumps({"version": 1, "pieces": index}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 

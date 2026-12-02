@@ -20,6 +20,101 @@
       "bytes": 60921,
       "source": "Notebook for Anna Magdalena Bach (1725). Melody set two octaves lower for cello. Engraved for Lento.",
       "license": "Public domain music; engraving CC0 1.0"
+    },
+    {
+      "id": "bach-prelude-1007",
+      "title": "Prelude from Cello Suite No. 1, BWV 1007",
+      "composer": "Johann Sebastian Bach",
+      "level": "Intermediate",
+      "blurb": "The famous G major prelude: flowing sixteenth notes, string crossings, and a climb to the high D at the end.",
+      "parts": [
+        "Cello"
+      ],
+      "techniques": [
+        "string crossings",
+        "shifting",
+        "bariolage"
+      ],
+      "musicxml": "bach-prelude-1007.mxl",
+      "pdf": "bach-prelude-1007.pdf",
+      "bytes": 162244,
+      "source": "Clean playing edition by Cellofun.eu (2021), from IMSLP, dedicated by Cellofun.eu to the public domain: https://imslp.org/wiki/Cello_Suite_No.1_in_G_major,_BWV_1007_(Bach,_Johann_Sebastian)",
+      "license": "Public domain (dedicated by Cellofun.eu)"
+    },
+    {
+      "id": "vivaldi-winter-1",
+      "title": "Winter (L'inverno), RV 297: I. Allegro non molto",
+      "composer": "Antonio Vivaldi",
+      "level": "Advanced",
+      "blurb": "Shivering repeated notes in the strings, then fast solo runs and broken chords. Full score from The Four Seasons, with the solo part for cello, down a fourth in C minor: solo cello, two violin parts, viola, cellos, bass and harpsichord.",
+      "parts": [
+        "Solo Cello",
+        "Violin I",
+        "Violin II",
+        "Viola",
+        "Cellos",
+        "Bass",
+        "Harpsichord"
+      ],
+      "techniques": [
+        "full score",
+        "with strings"
+      ],
+      "musicxml": "vivaldi-winter-1.mxl",
+      "pdf": "vivaldi-winter-1.pdf",
+      "bytes": 939744,
+      "source": "Transcription for cello soloist and strings by Cellofun.eu (2026), from IMSLP, dedicated by Cellofun.eu to the public domain: https://imslp.org/wiki/Violin_Concerto_in_F_minor,_RV_297_(Vivaldi,_Antonio)",
+      "license": "Public domain (dedicated by Cellofun.eu)"
+    },
+    {
+      "id": "vivaldi-winter-2",
+      "title": "Winter (L'inverno), RV 297: II. Largo",
+      "composer": "Antonio Vivaldi",
+      "level": "Intermediate",
+      "blurb": "The slow movement: a singing solo line over pizzicato \"raindrops\". Full score from The Four Seasons, with the solo part for cello, down a fourth in C minor: solo cello, two violin parts, viola, cellos, bass and harpsichord.",
+      "parts": [
+        "Solo Cello",
+        "Violin I",
+        "Violin II",
+        "Viola",
+        "Cellos",
+        "Bass",
+        "Harpsichord"
+      ],
+      "techniques": [
+        "full score",
+        "with strings"
+      ],
+      "musicxml": "vivaldi-winter-2.mxl",
+      "pdf": "vivaldi-winter-2.pdf",
+      "bytes": 271921,
+      "source": "Transcription for cello soloist and strings by Cellofun.eu (2026), from IMSLP, dedicated by Cellofun.eu to the public domain: https://imslp.org/wiki/Violin_Concerto_in_F_minor,_RV_297_(Vivaldi,_Antonio)",
+      "license": "Public domain (dedicated by Cellofun.eu)"
+    },
+    {
+      "id": "vivaldi-winter-3",
+      "title": "Winter (L'inverno), RV 297: III. Allegro",
+      "composer": "Antonio Vivaldi",
+      "level": "Advanced",
+      "blurb": "The finale in 3/8: slippery scales on the ice, a brief Lento, and a stormy ending. Full score from The Four Seasons, with the solo part for cello, down a fourth in C minor: solo cello, two violin parts, viola, cellos, bass and harpsichord.",
+      "parts": [
+        "Solo Cello",
+        "Violin I",
+        "Violin II",
+        "Viola",
+        "Cellos",
+        "Bass",
+        "Harpsichord"
+      ],
+      "techniques": [
+        "full score",
+        "with strings"
+      ],
+      "musicxml": "vivaldi-winter-3.mxl",
+      "pdf": "vivaldi-winter-3.pdf",
+      "bytes": 969983,
+      "source": "Transcription for cello soloist and strings by Cellofun.eu (2026), from IMSLP, dedicated by Cellofun.eu to the public domain: https://imslp.org/wiki/Violin_Concerto_in_F_minor,_RV_297_(Vivaldi,_Antonio)",
+      "license": "Public domain (dedicated by Cellofun.eu)"
     }
   ]
 }

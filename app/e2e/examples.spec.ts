@@ -29,3 +29,16 @@ test("shows an example piece's PDF inside the app", async ({ page }) => {
   await expect(pdf).toBeHidden();
   await expect(page.locator("#examples-dialog")).toBeVisible(); // back to the list
 });
+
+test("opens a full-score example with the solo cello part chosen", async ({ page }) => {
+  await page.click("#examples-btn");
+  const card = page.locator("#examples-dialog .ex-card", { hasText: "II. Largo" });
+  await card.getByRole("button", { name: "Practice" }).click();
+  const parts = page.locator("#parts-dialog");
+  await expect(parts).toBeVisible();
+  await expect(parts.locator(".parts-row")).toHaveCount(7);
+  await page.click('#parts-dialog button[value="ok"]');
+  await scoreReady(page);
+  await expect(page.locator("#title")).toContainText("Largo");
+  await expect(page.locator("#parts-btn")).toContainText("Solo Cello");
+});
