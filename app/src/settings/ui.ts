@@ -15,6 +15,8 @@ import { customPitch, customTiming, saveCustomPitch, saveCustomTiming } from "..
 import { publishedVersion, reloadToNewest, VERSION, versionLabel } from "../core/version";
 import { clearProblems, problems } from "../core/diag";
 import { showAiSettings } from "./ai";
+import { FEATURES, WHERE_LABEL, lastPc, pcSummary } from "../core/pc";
+import type { PcStatus } from "../core/library/model";
 
 const ui = {
   folder: $<HTMLInputElement>("set-folder"),
@@ -53,7 +55,62 @@ const ui = {
   updateStatus: $("set-update-status"),
   problems: $("set-problems"),
   clearProblems: $<HTMLButtonElement>("set-clear-problems"),
+  pc: $("set-pc"),
+  pcName: $("set-pc-name"),
+  pcText: $("set-pc-text"),
+  pcCheck: $<HTMLButtonElement>("set-pc-check"),
+  where: $("set-where"),
 };
+
+/** What runs where: one row per feature with its tags, built once. */
+ui.where.replaceChildren(
+  ...FEATURES.map((f) => {
+    const li = document.createElement("li");
+    const name = document.createElement("strong");
+    name.textContent = f.name;
+    const tags = f.needs.map((w) => Object.assign(document.createElement("small"), { className: `where where-${w}`, textContent: w === "pc" ? "Needs your PC" : WHERE_LABEL[w] }));
+    const p = document.createElement("p");
+    p.textContent = f.text;
+    li.append(name, ...tags, p);
+    return li;
+  }),
+);
+
+function showPcStatus(s: PcStatus | null): void {
+  const sum = pcSummary(s);
+  ui.pc.dataset.state = sum.state;
+  ui.pcName.textContent = sum.name || "No PC yet";
+  ui.pcText.textContent = sum.text;
+}
+
+let pcChecking = false;
+/** Reads requests/_status.json from Drive. Quietly skipped when not signed in, unless asked from the button. */
+async function checkPc(fromClick: boolean): Promise<void> {
+  const lib = library();
+  if (!lib) {
+    ui.pc.dataset.state = "none";
+    ui.pcName.textContent = "No PC yet";
+    ui.pcText.textContent = "Connect your Google Drive library above first: your PC reports itself there.";
+    return;
+  }
+  if (pcChecking || (!fromClick && !auth.signedIn)) return;
+  pcChecking = true;
+  ui.pcCheck.disabled = true;
+  try {
+    const s = await lib.pcStatus();
+    lastPc.save(s);
+    showPcStatus(s);
+  } catch {
+    if (fromClick) {
+      ui.pc.dataset.state = "none";
+      ui.pcText.textContent = "Couldn't check on your PC (offline, or not signed in to Google Drive).";
+    }
+  } finally {
+    pcChecking = false;
+    ui.pcCheck.disabled = false;
+  }
+}
+ui.pcCheck.addEventListener("click", () => void checkPc(true));
 
 function showProblems(): void {
   const list = problems().reverse();
@@ -118,6 +175,7 @@ ui.connect.addEventListener("click", async () => {
     const index = await lib.loadIndex();
     say(ui.driveStatus, `Connected: ${index.pieces.length} pieces in the library.`);
     libraryChanged();
+    void checkPc(false);
   } catch (e) {
     say(ui.driveStatus, (e as Error).message, "error");
   } finally {
@@ -301,5 +359,8 @@ export function enterSettings(): void {
   showTolerance();
   showProblems();
   showAiSettings();
+  const seen = lastPc.get();
+  if (seen) showPcStatus(seen.status);
+  void checkPc(false);
   if (!ui.driveStatus.textContent) say(ui.driveStatus, library() ? "A library folder is set." : "No library folder yet.");
 }

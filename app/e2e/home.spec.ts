@@ -40,3 +40,11 @@ test("going home with a score open asks first, and Stay keeps the score", async 
   await expect(page.locator("#sheet svg").first()).toBeVisible();
   await goHome(page);
 });
+
+test("home cards say which features need your PC, and the note leads to Settings → Your PC", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator('.home-card[data-go="convert"] .where')).toHaveText("Needs your PC");
+  for (const s of ["practice", "exercises", "tuner"]) await expect(page.locator(`.home-card[data-go="${s}"] .where`)).toHaveText("This device");
+  await page.locator(".home-where button").click();
+  await expect(page.locator("#set-pc-head")).toBeVisible();
+});

@@ -58,7 +58,7 @@ export const LIBRARY = {
     { id: "bach_suite", title: "Bach Suite", composer: "Bach", genre: "Baroque", level: "Intermediate", tags: ["chords"], musicxml: true, files: [{ name: "bach_suite__x.pdf", kind: "pdf", variant: "x", musicxml: "bach_suite__x.musicxml" }] },
     { id: "elgar_salut", title: "Elgar Salut", composer: "Elgar", genre: "Romantic", level: "Beginner", files: [{ name: "elgar_salut__x.pdf", kind: "pdf", variant: "x" }] },
     { id: "faure_elegie", title: "Faure Elegie", composer: "Faure", files: [{ name: "faure_elegie__x.pdf", kind: "pdf", variant: "x", convert_failed: true, convert_error: "too faint" }] },
-    { id: "saint_swan", title: "Saint-Saens Swan", composer: "Saint-Saens", musicxml: true, files: [{ name: "saint_swan__x.pdf", kind: "pdf", variant: "x", musicxml: "saint_swan__x.musicxml", quality: "REVIEW", quality_note: "left out 116 slurs and 2 octave lines (8va) that did not start or end properly" }] },
+    { id: "saint_swan", title: "Saint-Saens Swan", composer: "Saint-Saens", locked: true, musicxml: true, files: [{ name: "saint_swan__x.pdf", kind: "pdf", variant: "x", musicxml: "saint_swan__x.musicxml", quality: "REVIEW", quality_note: "left out 116 slurs and 2 octave lines (8va) that did not start or end properly" }] },
   ],
 };
 
@@ -78,6 +78,35 @@ export const ORGANIZE_PLAN =
     .map(([f, ...rest]) => ["New downloads (to file)", `New downloads (to file)/${f}`, ...rest].map((c) => (/[",]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(","))
     .join("\r\n") +
   "\r\n";
+
+/** What the PC found checking LIBRARY's pieces online (details-check.json): one sure, one less sure, one not found. */
+export const DETAILS_CHECK = JSON.stringify({
+  total: 3,
+  checked: 3,
+  locked: 1,
+  pieces: {
+    bach_suite: {
+      at: "2026-12-02T03:00:00Z",
+      source: "IMSLP",
+      page: "Cello Suite No.1 in G major, BWV 1007 (Bach, Johann Sebastian)",
+      url: "https://imslp.org/wiki/Cello_Suite_No.1_in_G_major,_BWV_1007_(Bach,_Johann_Sebastian)",
+      score: 0.83,
+      sure: true,
+      was: { title: "Bach Suite", composer: "Bach", genre: "Baroque" },
+      found: { composer: "Johann Sebastian Bach", title: "Cello Suite No.1 in G major, BWV 1007: Prélude", catalog_no: "BWV 1007", key: "G major", year: "1717-23", genre: "Baroque", instrumentation: "cello" },
+    },
+    elgar_salut: {
+      at: "2026-12-02T03:00:10Z",
+      source: "IMSLP",
+      page: "Salut d'amour, Op.12 (Elgar, Edward)",
+      url: "https://imslp.org/wiki/Salut_d'amour,_Op.12_(Elgar,_Edward)",
+      score: 0.6,
+      sure: false,
+      found: { composer: "Edward Elgar", title: "Salut d'amour, Op.12", catalog_no: "Op.12", year: "1888", genre: "Romantic", instrumentation: "violin, piano" },
+    },
+    faure_elegie: { at: "2026-12-02T03:00:20Z", was: { title: "Faure Elegie", composer: "Faure" } },
+  },
+});
 
 /** Replaces the Google Drive library with LIBRARY, keeping anything the app saves in memory for this test. */
 export async function useFakeLibrary(page: Page): Promise<void> {
@@ -107,7 +136,8 @@ export async function useFakeLibrary(page: Page): Promise<void> {
       P.saveScore = async (id: string, name: string, xml: string) => void ((window as unknown as { __savedScore?: unknown }).__savedScore = { id, name, xml });
       // filing new downloads: the PC's plan, the requests the app leaves, and the PC's answer (see ORGANIZE_PLAN)
       P.readRootText = async (name: string) => {
-        const text = saved.get(`root/${name}`) ?? (window as unknown as { __orgPlan?: string }).__orgPlan;
+        const w = window as unknown as { __orgPlan?: string; __detailsCheck?: string };
+        const text = saved.get(`root/${name}`) ?? (name === "details-check.json" ? w.__detailsCheck : name === "organize-plan.csv" ? w.__orgPlan : undefined);
         return typeof text === "string" ? { text, modifiedTime: "1" } : null;
       };
       P.readRequestsJson = async (name: string) =>

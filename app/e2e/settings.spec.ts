@@ -1,5 +1,5 @@
 /** Settings: changes are kept and reach the features that use them. */
-import { goHome, openScreen, test, expect } from "./fixtures";
+import { goHome, openScreen, test, expect, useFakeLibrary } from "./fixtures";
 
 test("tuning (A =) set here is used by the Tuner", async ({ page }) => {
   await openScreen(page, "settings");
@@ -58,4 +58,25 @@ test("fermata and caesura lengths start at 2× and 1 beat, and stay after reload
   await openScreen(page, "settings");
   await expect(page.locator("#set-fermata")).toHaveValue("3");
   await expect(page.locator("#set-caesura")).toHaveValue("0");
+});
+
+test("Your PC names the PC that runs conversions, and What runs where lists each feature", async ({ page }) => {
+  await useFakeLibrary(page);
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    (DriveLibrary.prototype as unknown as Record<string, unknown>).pcStatus = async () => ({
+      pc: "CELLO-PC", state: "idle", heartbeat: new Date().toISOString(), interval_s: 30, queue: [], current: null, results: [],
+    });
+  });
+  await openScreen(page, "settings");
+  await page.locator("#set-pc-check").click();
+  await expect(page.locator("#set-pc-name")).toHaveText("CELLO-PC");
+  await expect(page.locator("#set-pc-text")).toContainText("is on and watching");
+  await page.locator(".where-list summary").click();
+  await expect(page.locator("#set-where li", { hasText: "Convert PDF" })).toContainText("Needs your PC");
+  await expect(page.locator("#set-where li", { hasText: "Tuner" })).toContainText("This device");
+  // shown again at once next time, before checking
+  await page.reload();
+  await openScreen(page, "settings");
+  await expect(page.locator("#set-pc-name")).toHaveText("CELLO-PC");
 });

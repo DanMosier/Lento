@@ -13,6 +13,7 @@ import type { ReviewItem } from "./review";
 import { saveVerdict, type Verdict } from "./verdict";
 import { flagged, isFlagged, recentlyDone, setSplit, type SplitEntry } from "./split-list";
 import { changeSplit, currentSplit, onSplitChanged, splitSyncNote, syncSplit } from "./split-store";
+import { lastPc } from "../core/pc";
 
 const SHOWN = 200;
 
@@ -574,7 +575,9 @@ async function loadPc(): Promise<void> {
   const lib = library();
   if (!lib) return;
   try {
-    showPc(await lib.pcStatus());
+    const s = await lib.pcStatus();
+    lastPc.save(s); // Settings → Your PC shows it at once
+    showPc(s);
   } catch {
     ui.pc.dataset.state = "unknown";
     ui.pc.textContent = "Couldn't check on your PC (offline, or not signed in to Drive yet).";

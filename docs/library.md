@@ -136,6 +136,51 @@ column like "J.S. Bach - Minuet in C"). It reads `Year Written`, `Genre / Era`, 
 `Phase / Level` (and similar names). Each piece is matched by the composer's surname and the closest title, ignoring
 "(Cello Part)" and "(Piano Score)"; only empty fields are filled (`--overwrite` replaces them), and "Unknown" is
 left empty. The report lists every piece, what it matched and what was filled, so you can check before `--apply`.
+A piece you have locked in the app (see below) is never changed by `details`, even with `--overwrite`.
+
+## Checking pieces' details online, and locking them
+
+Your PC looks every piece in the library up on [IMSLP](https://imslp.org) (and on
+[MusicBrainz](https://musicbrainz.org) when IMSLP doesn't have it, like works still in copyright), the same way it
+names new downloads in To file. From the work's IMSLP page it suggests a fuller title and the other details:
+
+| Now | Suggested |
+| --- | --- |
+| Cello Sonata 3 · Beethoven | **Cello Sonata No.3 in A major, Op.69** · Ludwig van Beethoven · Op.69 · A major · 1808 · Romantic · cello, piano |
+| Cello Suite 1 Prelude · Bach | **Cello Suite No.1 in G major, BWV 1007: Prélude** (a movement keeps its name) |
+
+**Nothing changes by itself.** You approve each suggestion in the app: **Library > Details**.
+
+- **Review**: pieces with something new. Tap one to see the suggestion beside what it has now ("Now: …" under each
+  field), change any field, then **Use these, lock**. **Keep mine, lock** keeps what it has. "IMSLP · sure" means a
+  close match; "less sure, check it" means look before you lock (the link opens the IMSLP page).
+  **Tick sure ones** then **Lock ticked** does many at once.
+- **Same**: what was found says nothing new. Tick all and lock them so they aren't checked again.
+- **Not found**: fill in what you know and **Lock**, or **Check again**.
+- **🔒 Locked**: the check never looks at these again, so edits you make later stay. Change a locked piece's details
+  here (**Save**), or **Unlock** it to have it checked afresh (it comes back on Review; still nothing changes until
+  you lock it again).
+
+Locking writes the details into `catalog.csv` with `locked` set to `yes`. You can also lock or unlock a piece by
+editing that column by hand.
+
+**How long it takes.** IMSLP is a volunteer site, so the PC asks it one thing a second: about 5 seconds a piece.
+The first run over a big library takes a few hours of PC time. The watcher does it by itself, 20 seconds at a time
+while it is idle (new downloads in To file are looked up first), and carries on where it stopped after a restart or
+a night off. After that, only new pieces, unlocked pieces and ones you asked to check again are looked up. The
+Details window shows how far it has got.
+
+To run it from a terminal instead (Ctrl+C stops it; the next run carries on):
+
+```powershell
+lento-library check-details --root "G:\My Drive\Sheet Music\Cello"             # everything not checked yet
+lento-library check-details --limit 20 --root "G:\My Drive\Sheet Music\Cello"  # just 20, to try it
+lento-library check-details --again none --root "..."                            # look again for the ones not found
+```
+
+What was found is kept in `details-check.json` in the library folder (written by the PC, read by the app). Exercises
+and excerpts (`exercises_…`, `excerpts_…`) are skipped: there's nothing on IMSLP to name them. Piece ids (folder
+names) are never renamed by the check, only the details shown in the app.
 
 ## Filing an existing folder
 
