@@ -368,3 +368,35 @@ def test_app_can_file_only_the_ticked_files_of_a_batch(tmp_path: Path) -> None:
     _ask(tmp_path, "2", {"id": "t2", "step": "apply", "batch": "Villa-Lobos, Heitor", "sources": ["gone.pdf"]})
     [res] = org.handle_requests(lib)
     assert not res["ok"] and "among those ticked" in res["message"]
+
+
+def test_answers_are_kept_by_id_for_a_while(tmp_path: Path) -> None:
+    messy(tmp_path)
+    lib = Library(tmp_path)
+    org.plan(lib)
+    for i in range(3):
+        _ask(tmp_path, str(i), {"id": f"r{i}", "step": "save", "edits": {}})
+        org.handle_requests(lib)
+    result = json.loads((tmp_path / "requests" / org.ORG_RESULT).read_text(encoding="utf-8"))
+    assert result["last"]["id"] == "r2"
+    assert [r["id"] for r in result["recent"]] == ["r0", "r1", "r2"]  # an app waiting for r0 still finds it
+    for i in range(3, 3 + org.RECENT_ANSWERS):
+        _ask(tmp_path, str(i), {"id": f"r{i}", "step": "save", "edits": {}})
+        org.handle_requests(lib)
+    result = json.loads((tmp_path / "requests" / org.ORG_RESULT).read_text(encoding="utf-8"))
+    assert len(result["recent"]) == org.RECENT_ANSWERS and result["recent"][0]["id"] == "r3"
+
+
+def test_the_heartbeat_goes_on_during_a_long_filing(tmp_path: Path) -> None:
+    import time as _time
+
+    from lento_library import watch
+
+    status = watch.Status(Library(tmp_path), 30)
+    with status.keepalive("organizing", "filing new downloads", every=0.05):
+        first = json.loads(status.path.read_text(encoding="utf-8"))
+        assert first["state"] == "organizing" and first["current"] == "filing new downloads"
+        _time.sleep(1.2)
+        later = json.loads(status.path.read_text(encoding="utf-8"))
+        assert later["heartbeat"] > first["heartbeat"]  # renewed while the step runs
+    assert json.loads(status.path.read_text(encoding="utf-8"))["state"] == "idle"

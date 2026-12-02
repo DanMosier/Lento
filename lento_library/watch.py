@@ -9,6 +9,7 @@ whether the PC is online and what it is doing.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import os
@@ -41,6 +42,7 @@ class Status:
     def __init__(self, lib: Library, interval: float, on_save: Callable[[dict], None] | None = None):
         self.path = lib.root / REQUESTS / STATUS
         self.on_save = on_save  # the tray icon, fed the same data as the file
+        self.lock = threading.RLock()  # keepalive() beats from another thread
         self.data: dict = {"format": "lento-watch", "version": 2, "pc": platform.node(), "interval_s": interval, "results": []}
         try:  # keep earlier results across restarts
             old = json.loads(self.path.read_text(encoding="utf-8"))
@@ -52,13 +54,35 @@ class Status:
         if state in ("idle", "stopped"):
             for k in ("current_files", "started", "batch", "page", "checked"):
                 self.data.pop(k, None)
-        self.data.update(state=state, queue=queue, current=current, heartbeat=now(), avg_s=self.average(), **extra)
-        self.save()
+        with self.lock:
+            self.data.update(state=state, queue=queue, current=current, heartbeat=now(), avg_s=self.average(), **extra)
+            self.save()
 
     def beat(self) -> None:
         """Renews the heartbeat without changing anything else (during a long conversion)."""
-        self.data["heartbeat"] = now()
-        self.save()
+        with self.lock:
+            self.data["heartbeat"] = now()
+            self.save()
+
+    @contextlib.contextmanager
+    def keepalive(self, state: str, current: str, every: float = 30.0):
+        """While a long step runs (filing hundreds of downloads, re-planning, looking them up), says so and renews the
+        heartbeat from another thread, so the app doesn't take the PC for off. Back to idle after."""
+        self.write(state, [], current)
+        done = threading.Event()
+
+        def beat() -> None:
+            while not done.wait(every):
+                self.beat()
+
+        t = threading.Thread(target=beat, name="heartbeat", daemon=True)
+        t.start()
+        try:
+            yield
+        finally:
+            done.set()
+            t.join(timeout=5)
+            self.write("idle", [])
 
     def save(self) -> None:
         self.path.parent.mkdir(exist_ok=True)
@@ -340,7 +364,13 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 if recheck(lib, status, stop):
                     lib.write_index()
                     wrote = True
-            for res in organize.handle_requests(lib):  # filing new downloads, asked for in the app's Library
+            org_waiting = organize.organize_requests(lib)
+            if org_waiting:
+                with status.keepalive("organizing", "filing new downloads"):
+                    org_done = organize.handle_requests(lib)
+            else:
+                org_done = []
+            for res in org_done:  # filing new downloads, asked for in the app's Library
                 print(f"organize {res.get('step')} {res.get('batch') or ''}: {res.get('message')}"
                       + (f" ({len(res.get('problems') or [])} problem(s))" if res.get("problems") else ""), flush=True)
                 if res.get("moved"):
@@ -357,7 +387,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             if details_requests(lib):  # Library > Details in the app: lock, unlock, check again
                 wrote = True
             if not pdfs and time.monotonic() >= next_lookup and (lib.root / organize.PLAN).is_file():
-                next_lookup = lookup_newfiles(lib)
+                next_lookup = lookup_newfiles(lib)  # at most LOOKUP_BUDGET seconds: no keepalive needed
             elif not pdfs and time.monotonic() >= next_details:  # new downloads first, then the library's pieces
                 next_details = check_library_details(lib)
             fixes = lib.apply_fixes()  # scores corrected in the app's Review window

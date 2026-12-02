@@ -20,6 +20,8 @@ import {
   requestFile,
   RESULT_FILE,
   setEdit,
+  answerTo,
+  GIVE_UP_MIN,
   tickedFirst,
   toFile,
   visible,
@@ -28,6 +30,7 @@ import {
   variantProblem,
   type Edit,
   type Edits,
+  type OrganizeRequest,
   type OrganizeResult,
   type PlanRow,
   type Show,
@@ -62,6 +65,7 @@ const ui = {
   filedList: $<HTMLUListElement>("lib-org-filed-list"),
   fresh: $<HTMLButtonElement>("lib-org-fresh"),
   status: $("lib-org-status"),
+  unstick: $<HTMLButtonElement>("lib-org-unstick"),
   confirm: $("lib-org-confirm"),
   confirmText: $("lib-org-confirm-text"),
   no: $<HTMLButtonElement>("lib-org-no"),
@@ -71,6 +75,7 @@ const ui = {
   apply: $<HTMLButtonElement>("lib-org-apply"),
 };
 
+const LOADING = "Loading the plan from Drive…";
 const PAGE = 80; // rows drawn at a time; "Show more" adds the next
 const POLL_MS = 10_000;
 const EDITS_KEY = "library.organizeEdits";
@@ -145,7 +150,7 @@ async function load(): Promise<void> {
   }
   if (loading) return;
   loading = true;
-  if (!rows) status("Loading the plan from Drive…");
+  if (!rows) status(LOADING);
   try {
     const [plan, res, st] = await Promise.all([
       lib.readRootText(PLAN_FILE),
@@ -155,12 +160,12 @@ async function load(): Promise<void> {
     rows = plan ? parsePlan(plan.text) : [];
     result = res as OrganizeResult | null;
     pc = st;
-    checkAnswer();
+    if (!checkAnswer()) await answeredLongAgo().catch(() => false);
     saveEdits(pruneEdits(rows, edits));
     const here = new Set(rows.map((r) => r.source));
     saveTicked(new Set([...ticked].filter((t) => here.has(t)))); // filed since: no longer ticked
-    if (!rows.length) status("");
-    else if (!pending) status("");
+    if (pending) drawWaiting();
+    else if (ui.status.textContent === LOADING) status(""); // keep the PC's answer, if one just came
   } catch (e) {
     status(`Couldn't load the plan: ${(e as Error).message}`, "error");
     rows ??= [];
@@ -173,14 +178,32 @@ async function load(): Promise<void> {
 
 /** Did the PC answer the request we're waiting on? */
 function checkAnswer(): boolean {
-  const last = result?.last;
-  if (!pending || !last || last.id !== pending.id) return false;
+  const last = pending ? answerTo(result, pending.id) : null;
+  if (!pending || !last) return false;
   setPending(null);
+  ui.unstick.hidden = true;
   const probs = last.problems ?? [];
   const msg = last.message ? last.message[0].toUpperCase() + last.message.slice(1) : "Done";
   if (last.ok) status(`Your PC: ${msg}.`);
   else status(`Your PC: ${msg}.${probs.length ? ` ${probs.slice(0, 3).join(" · ")}${probs.length > 3 ? ` (and ${probs.length - 3} more)` : ""}` : ""}`, "error");
   if (last.moved) host?.refresh();
+  return true;
+}
+
+/**
+ * A request the PC took (its file is gone from requests/) and answered so long ago that later answers have replaced
+ * its own: stop waiting for it. Older watchers kept only the latest answer, so a phone could wait for ever.
+ */
+async function answeredLongAgo(): Promise<boolean> {
+  const lib = library();
+  if (!pending || !lib || !result?.at) return false;
+  if (Date.parse(result.at) < pending.sent + 60_000) return false; // the PC hasn't written anything since
+  const id = pending.id;
+  if ((await lib.readRequestsJson(requestFile({ id } as OrganizeRequest)).catch(() => true)) !== null) return false;
+  if (!pending || pending.id !== id) return false;
+  setPending(null);
+  ui.unstick.hidden = true;
+  status("Your PC has done what you sent (its answer was replaced by a later one).");
   return true;
 }
 
@@ -192,8 +215,11 @@ function schedule(): void {
     const lib = library();
     if (!lib || !ui.dialog.open) return;
     try {
-      result = (await lib.readRequestsJson(RESULT_FILE)) as OrganizeResult | null;
-      if (checkAnswer()) return void load(); // the plan changed: fetch it again
+      [result, pc] = await Promise.all([
+        lib.readRequestsJson(RESULT_FILE) as Promise<OrganizeResult | null>,
+        lib.pcStatus().catch(() => pc), // on or off as it is now, not as it was when the window opened
+      ]);
+      if (checkAnswer() || (await answeredLongAgo())) return void load(); // the plan changed: fetch it again
       drawWaiting();
     } catch {
       /* offline for a moment: try again */
@@ -206,8 +232,10 @@ function drawWaiting(): void {
   if (!pending) return;
   const min = Math.floor((Date.now() - pending.sent) / 60000);
   const what = pending.step === "apply" ? "file them" : pending.step === "undo" ? "put them back" : pending.step === "plan" ? "look for new files" : "save your changes";
-  const off = pc && !pcOnline(pc) ? " It looks off: this goes through when it's back on." : "";
-  status(`Sent. Waiting for your PC to ${what}${min >= 1 ? ` (${min} min so far)` : ""}…${off}`);
+  const off = pc && !pcOnline(pc) ? " It looks off, or Google Drive on it hasn't caught up yet: this goes through when it does." : "";
+  const busy = pc && pcOnline(pc) && pc.state === "organizing" ? ` It's working on it now${pc.current ? ` (${pc.current})` : ""}.` : "";
+  status(`Sent. Waiting for your PC to ${what}${min >= 1 ? ` (${min} min so far)` : ""}…${busy || off}`);
+  ui.unstick.hidden = min < GIVE_UP_MIN;
 }
 
 async function send(step: Step, b?: string, fresh = false, sources?: string[]): Promise<void> {
@@ -572,6 +600,15 @@ ui.fresh.addEventListener("click", () =>
     },
   ),
 );
+ui.unstick.addEventListener("click", () => {
+  // the request stays in Drive: if the PC does it later, the list shows it next time
+  setPending(null);
+  ui.unstick.hidden = true;
+  clearTimeout(poll);
+  status("Stopped waiting. If your PC still does it, you'll see it here next time you open this.");
+  drawFiled();
+  drawFoot();
+});
 ui.no.addEventListener("click", endAsk);
 ui.yes.addEventListener("click", () => {
   const then = onYes;

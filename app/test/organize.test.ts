@@ -87,3 +87,14 @@ describe("ticked files", () => {
     expect(newRequest("apply", {}, "b")).not.toHaveProperty("sources");
   });
 });
+
+describe("answerTo", () => {
+  it("finds an answer as the latest or among the recent ones", async () => {
+    const { answerTo } = await import("../src/library/organize");
+    const res = { last: { id: "b", step: "apply", ok: true }, recent: [{ id: "a", step: "plan", ok: true }, { id: "b", step: "apply", ok: true }] };
+    expect(answerTo(res, "b")?.step).toBe("apply");
+    expect(answerTo(res, "a")?.step).toBe("plan");
+    expect(answerTo(res, "c")).toBeNull();
+    expect(answerTo(null, "a")).toBeNull();
+  });
+});

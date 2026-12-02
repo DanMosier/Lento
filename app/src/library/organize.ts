@@ -29,6 +29,8 @@ export type Edits = Record<string, Edit>; // by source
 export interface OrganizeResult {
   at?: string;
   last?: { id: string; step: string; batch?: string; ok: boolean; message?: string; problems?: string[]; moved?: number; at?: string };
+  /** The last few answers, newest last: two requests can be answered between two looks. */
+  recent?: { id: string; step: string; batch?: string; ok: boolean; message?: string; moved?: number; at?: string }[];
   /** Batches filed so far that Undo can put back. */
   filed?: { batch: string; files: number }[];
 }
@@ -233,3 +235,13 @@ export function toFile(rows: PlanRow[], ticked: Set<string>): { rows: PlanRow[];
 }
 
 export const requestFile = (r: OrganizeRequest): string => `organize__${r.id}.json`;
+
+/** The PC's answer to the request with this id, if it has answered it (the latest answer, or one of the recent). */
+export function answerTo(result: OrganizeResult | null, id: string): OrganizeResult["last"] | null {
+  if (!result) return null;
+  if (result.last?.id === id) return result.last;
+  return result.recent?.find((r) => r.id === id) ?? null;
+}
+
+/** Minutes after which a request still unanswered may be given up on in the app. */
+export const GIVE_UP_MIN = 10;
