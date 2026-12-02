@@ -101,6 +101,8 @@ def describe(data: dict, name: Callable[[str], str]) -> tuple[str, str]:
     if state == "checking":
         i, n = (data.get("checked") or [0, 0])[:2]
         return "busy", f"Lento: checking earlier conversions for broken slurs ({i} of {n})"
+    if state == "organizing":
+        return "busy", f"Lento: {data.get('current') or 'filing new downloads'}"[:TIP_MAX]
     if state == "stopped":
         return "stopped", "Lento: watcher stopped"
     if state == "waiting":

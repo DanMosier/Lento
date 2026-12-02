@@ -110,7 +110,8 @@ export async function useFakeLibrary(page: Page): Promise<void> {
         const text = saved.get(`root/${name}`) ?? (window as unknown as { __orgPlan?: string }).__orgPlan;
         return typeof text === "string" ? { text, modifiedTime: "1" } : null;
       };
-      P.readRequestsJson = async (name: string) => saved.get(`requests/${name}`) ?? null;
+      P.readRequestsJson = async (name: string) =>
+        saved.get(`requests/${name}`) ?? (name === "_organize.json" ? (window as unknown as { __orgResult?: unknown }).__orgResult : null) ?? null;
       P.fileAt = async (path: string) => ({ id: `id:${path}`, name: path.split("/").pop(), mimeType: "" });
       P.downloadId = async () => new TextEncoder().encode(xml).buffer;
       P.sendRequest = async (name: string, content: unknown) => {

@@ -654,6 +654,7 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .org-foot { position: sticky; bottom: 0; z-index: 2; border-top: 1px solid var(--line); padding: 8px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); display: grid; gap: 6px; }
 .org-foot .status { margin: 0; font-size: 0.85rem; }
 .org-foot .status:empty { display: none; }
+.org-unstick { justify-self: start; min-height: 36px; padding: 4px 12px; font-size: 0.85rem; }
 .org-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .org-actions button { min-height: 44px; flex: 1; max-width: 240px; }
 .org-confirm p { margin: 0 0 6px; font-size: 0.9rem; }

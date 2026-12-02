@@ -779,6 +779,9 @@ def organize_requests(lib: Library) -> list[Path]:
     return sorted(d.glob(f"{ORG_PREFIX}*.json")) if d.is_dir() else []
 
 
+RECENT_ANSWERS = 20
+
+
 def write_result(lib: Library, last: dict | None) -> None:
     path = lib.root / REQUESTS / ORG_RESULT
     data: dict = {"format": "lento-organize", "version": 1}
@@ -788,6 +791,11 @@ def write_result(lib: Library, last: dict | None) -> None:
         pass
     if last is not None:
         data["last"] = last
+        # the last few answers by id: two requests can be answered between two looks from a phone, and an app waiting
+        # for the first must still find its answer
+        recent = [r for r in data.get("recent", []) if isinstance(r, dict) and r.get("id") != last.get("id")]
+        brief = {k: last[k] for k in ("id", "step", "batch", "ok", "message", "moved", "at") if k in last}
+        data["recent"] = (recent + [brief])[-RECENT_ANSWERS:]
     data["at"] = _now()
     data["filed"] = filed_batches(lib)
     path.parent.mkdir(exist_ok=True)
