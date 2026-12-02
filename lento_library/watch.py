@@ -201,12 +201,72 @@ def wait_for_library(lib: Library, stop: threading.Event | None = None, on_statu
     return True
 
 
+LOG_MAX_BYTES = 1_000_000  # past this the log starts afresh; the one before is kept as _watch.old.log
+
+
+class StampedLog:
+    """The watcher's log file. Every line starts with the PC's local date and time ("2026-12-02 06:53:10  "), so
+    you can see when each thing happened. Once the file passes LOG_MAX_BYTES it is renamed to <name>.old.log (one
+    old copy is kept) and a new one begun, so it stays small enough for the app to show on a phone."""
+
+    def __init__(self, path: Path, max_bytes: int = LOG_MAX_BYTES, clock: Callable[[], datetime.datetime] = datetime.datetime.now):
+        self.path, self.max_bytes, self.clock = path, max_bytes, clock
+        self.lock = threading.Lock()
+        self.at_line_start = True
+        self.encoding = "utf-8"
+        self.file = self._open()
+
+    def _open(self):
+        if self.path.exists() and self.path.stat().st_size > self.max_bytes:
+            self._rotate()
+        return open(self.path, "a", encoding="utf-8", errors="replace", buffering=1)
+
+    def _rotate(self) -> None:
+        try:
+            os.replace(self.path, self.path.with_name(self.path.stem + ".old" + self.path.suffix))
+        except OSError:
+            pass  # Drive or an editor has it open: try again next time
+
+    def stamp(self) -> str:
+        return self.clock().strftime("%Y-%m-%d %H:%M:%S") + "  "
+
+    def write(self, text: str) -> int:
+        if not text:
+            return 0
+        with self.lock:
+            out = []
+            for part in text.splitlines(keepends=True):
+                if self.at_line_start:
+                    out.append(self.stamp())
+                out.append(part)
+                self.at_line_start = part.endswith(("\n", "\r"))
+            self.file.write("".join(out))
+            if self.at_line_start and self.file.tell() > self.max_bytes:
+                self.file.close()
+                self._rotate()
+                self.file = open(self.path, "a", encoding="utf-8", errors="replace", buffering=1)
+        return len(text)
+
+    def flush(self) -> None:
+        with self.lock:
+            self.file.flush()
+
+    def isatty(self) -> bool:
+        return False
+
+    def fileno(self) -> int:
+        return self.file.fileno()
+
+    def close(self) -> None:
+        with self.lock:
+            self.file.close()
+
+
 def open_log(path: Path) -> None:
-    """Sends this process's output to the log (appending). Done here rather than by the shell, so the watcher can
-    start before Google Drive has mounted the library folder the log lives in."""
+    """Sends this process's output to the log (appending), each line stamped with the time. Done here rather than
+    by the shell, so the watcher can start before Google Drive has mounted the library folder the log lives in."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    f = open(path, "a", encoding="utf-8", errors="replace", buffering=1)
-    sys.stdout = sys.stderr = f
+    sys.stdout = sys.stderr = StampedLog(path)
 
 
 def recheck(lib: Library, status: Status, stop: threading.Event | None = None) -> bool:

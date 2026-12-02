@@ -72,6 +72,17 @@ body {
 .set-pc span { color: var(--muted); }
 .set-pc[data-state="on"], .set-pc[data-state="busy"] { border-left-color: #2e8b57; }
 .set-pc[data-state="off"] { border-left-color: var(--accent); }
+.pc-log { margin: 8px 0; }
+.pc-log-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.pc-log-head span { color: var(--muted); font-size: 0.85rem; flex: 1; }
+.pc-log-lines { list-style: none; margin: 0; padding: 6px 8px; height: 11rem; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font: 0.78rem/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; contain: content; }
+.pc-log-lines li { white-space: pre-wrap; padding-left: 9ch; text-indent: -9ch; }
+.pc-log-lines li.day, .pc-log-lines li.empty { padding-left: 0; text-indent: 0; }
+.pc-log-lines time { color: var(--muted); margin-right: 6px; }
+.pc-log-lines .problem { color: var(--rec); }
+.pc-log-lines .day { color: var(--muted); text-align: center; margin: 4px 0; }
+.pc-log-lines .empty { color: var(--muted); font-family: inherit; }
+.pc-log .hint { font-size: 0.85rem; margin: 4px 0 0; }
 .where-rows { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 10px; }
 .where-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .where-rows li strong { margin-right: 2px; }

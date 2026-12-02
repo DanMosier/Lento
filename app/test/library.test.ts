@@ -82,12 +82,15 @@ function fakeDrive(files: Record<string, { id: string; body?: string; modifiedTi
     }
     if (url.searchParams.get("alt") === "media") {
       const f = byId.get(decodeURIComponent(url.pathname.split("/").pop()!));
-      return new Response((f && files[f.path]?.body) ?? f?.body ?? "", { status: f ? 200 : 404 }); // files may be changed by a test
+      const body = (f && files[f.path]?.body) ?? f?.body ?? "";
+      const range = /^bytes=(\d+)-$/.exec((init?.headers as Record<string, string> | undefined)?.Range ?? "");
+      if (range) calls.push(`range ${range[1]}`);
+      return new Response(range ? body.slice(Number(range[1])) : body, { status: f ? (range ? 206 : 200) : 404 }); // files may be changed by a test
     }
     const m = url.searchParams.get("q")!.match(/^'(.+)' in parents and name = '(.+)' and trashed = false$/)!;
     const parent = m[1] === "ROOT" ? "" : byId.get(m[1])!.path + "/";
     const f = files[parent + m[2].replace(/\\'/g, "'")];
-    const out: DriveFile[] = f ? [{ id: f.id, name: m[2], mimeType: "x", modifiedTime: f.modifiedTime, webViewLink: `https://drive/${f.id}` }] : [];
+    const out: DriveFile[] = f ? [{ id: f.id, name: m[2], mimeType: "x", modifiedTime: f.modifiedTime, webViewLink: `https://drive/${f.id}`, size: f.body === undefined ? undefined : String(f.body.length) }] : [];
     return new Response(JSON.stringify({ files: out }), { status: 200 });
   }) as typeof fetch;
   return { fetcher, calls, files, setOnline: (v: boolean) => (online = v) };
@@ -287,3 +290,25 @@ describe("Open in Drive: a piece's folder", () => {
     expect(opened[0].win.closed).toBe(true);
   });
 });
+
+describe("the PC watcher's log in Drive", () => {
+  it("fetches only the end of a long log, with its Drive link", async () => {
+    const body = Array.from({ length: 3000 }, (_, i) => `2026-12-02 07:00:00  line ${i}`).join("\n") + "\n";
+    const d = fakeDrive({ requests: { id: "REQ" }, "requests/_watch.log": { id: "LOG", body, modifiedTime: "t9" } });
+    const lib = new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache());
+    const got = (await lib.watchLog(10_000))!;
+    expect(got.cut).toBe(true);
+    expect(got.text.length).toBe(10_000);
+    expect(got.text.endsWith("line 2999\n")).toBe(true);
+    expect(got.link).toBe("https://drive/LOG");
+    expect(d.calls).toContain(`range ${body.length - 10_000}`);
+  });
+  it("fetches a short log whole, and says when there is none", async () => {
+    const d = fakeDrive({ requests: { id: "REQ" }, "requests/_watch.log": { id: "LOG", body: "hello\n" } });
+    const lib = new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache());
+    expect(await lib.watchLog()).toMatchObject({ text: "hello\n", cut: false });
+    const none = new DriveLibrary("ROOT", new Drive(async () => "token", fakeDrive({ requests: { id: "REQ" } }).fetcher), new MemoryCache());
+    expect(await none.watchLog()).toBeNull();
+  });
+});
+

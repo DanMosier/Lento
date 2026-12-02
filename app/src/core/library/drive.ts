@@ -6,13 +6,15 @@ export interface DriveFile {
   mimeType: string;
   modifiedTime?: string;
   webViewLink?: string;
+  /** Bytes, as Drive sends it (a string). Folders have none. */
+  size?: string;
 }
 
 /** Gets an OAuth access token; `fresh` asks for a new one after a 401. */
 export type TokenSource = (fresh?: boolean) => Promise<string>;
 
 const API = "https://www.googleapis.com/drive/v3/files";
-const FIELDS = "id,name,mimeType,modifiedTime,webViewLink";
+const FIELDS = "id,name,mimeType,modifiedTime,webViewLink,size";
 
 export class Drive {
   constructor(
@@ -158,6 +160,12 @@ export class Drive {
 
   async download(id: string): Promise<ArrayBuffer> {
     return (await this.request(`${API}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`)).arrayBuffer();
+  }
+
+  /** A file's bytes from `from` to its end (the tail of a log), so a long file isn't fetched whole. */
+  async downloadFrom(id: string, from: number): Promise<ArrayBuffer> {
+    if (from <= 0) return this.download(id);
+    return (await this.request(`${API}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`, { headers: { Range: `bytes=${from}-` } })).arrayBuffer();
   }
 }
 
