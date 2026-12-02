@@ -385,6 +385,7 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .piece-files { display: grid; gap: 8px; margin-top: 10px; }
 .edition { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .edition-name { color: var(--muted); font-size: 0.9rem; min-width: 7em; }
+.edition-size { color: var(--muted); font-size: 0.85rem; }
 .edition button { min-height: 40px; padding: 6px 12px; }
 .quality { font-size: 0.8rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; cursor: help; }
 .quality.review { color: var(--slightly_off); border: 1px solid var(--slightly_off); }

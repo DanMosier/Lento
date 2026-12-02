@@ -6,6 +6,7 @@
  */
 import { $ } from "../core/app";
 import { drawPage, pdfjs, type PdfDoc } from "../core/pdf";
+import { scoreSize } from "../core/score-size";
 
 export interface ExamplePiece {
   id: string;
@@ -14,6 +15,9 @@ export interface ExamplePiece {
   level: string;
   blurb: string;
   parts: string[];
+  /** How many parts the score has, and how many bars, so a big score is plain before it is opened. */
+  instruments?: number;
+  bars?: number;
   techniques: string[];
   musicxml: string;
   pdf: string;
@@ -103,7 +107,9 @@ function pieceCard(p: ExamplePiece, open: OpenExample, d: HTMLDialogElement): HT
   const card = el("article", "", "ex-card");
   const head = el("div", "", "ex-head");
   head.append(el("strong", p.title), el("span", p.level, `ex-level ex-${p.level.toLowerCase()}`));
-  const facts = el("p", [p.composer, p.parts.length > 1 ? p.parts.join(", ") : p.parts[0]].join(" · "), "ex-facts");
+  // the part names only while they are few: a symphony's forty would fill the card
+  const names = p.parts.length <= 3 ? p.parts.join(", ") : "";
+  const facts = el("p", [p.composer, scoreSize(p.instruments ?? p.parts.length, p.bars), names].filter(Boolean).join(" · "), "ex-facts");
   const blurb = el("p", p.blurb, "ex-blurb");
   const actions = el("div", "", "ex-actions");
   const practise = el("button", "Practice", "button primary");

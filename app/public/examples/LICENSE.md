@@ -15,6 +15,7 @@ files of them, as the table says.
 | Arioso, Sinfonia from Cantata BWV 156 (J. S. Bach) | Public domain | Arrangement for solo cello by D. S. Zelinsky, [on IMSLP](https://imslp.org/wiki/Ich_steh_mit_einem_Fu%C3%9F_im_Grabe,_BWV_156_(Bach,_Johann_Sebastian)), re-engraved for Lento | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): credit D. S. Zelinsky; copies and changes stay CC BY-SA 4.0 |
 | Cello Concerto in E minor, Op. 85: I. Adagio – Moderato (Elgar) | Public domain (Novello first edition, 1919) | Solo cello part arranged by Duncan McIntyre, [on IMSLP](https://imslp.org/wiki/Cello_Concerto,_Op.85_(Elgar,_Edward)), re-engraved for Lento | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): credit Duncan McIntyre |
 | Winter, RV 297, movements I–III (Vivaldi) | Public domain | Transcription for cello soloist and strings, in C minor, by [Cellofun.eu](https://cellofun.eu) (2026), [on IMSLP](https://imslp.org/wiki/Violin_Concerto_in_F_minor,_RV_297_(Vivaldi,_Antonio)), where Cellofun.eu dedicated it to the public domain. Split here into its three movements | Public domain |
+| Symphony No. 9 in D minor, Op. 125, movements I–IV (Beethoven) | Public domain | [OpenScore](https://openscore.org) edition (2019), transcribed by Hansen Wu from the public domain Breitkopf & Härtel score, [on MuseScore](https://musescore.com/user/13033246/scores/5733014). Split here into its four movements, leaving out parts with nothing to play in a movement. Each PDF is the matching pages of OpenScore's own PDF, with its title and credits pages | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); OpenScore asks to be credited, and we do |
 
 ## How the files are made
 
@@ -24,7 +25,7 @@ files of them, as the table says.
   `<rights>` line and the PDF's footer carry the credit its license asks for.
 - Pieces made by others start from their MusicXML, kept unchanged in `app/scripts/example-sources/`. The script fixes
   the title, composer, rights and part names (exports often leave them wrong), can cut out one movement, and renders
-  the PDF from the result. These ship as compressed MusicXML (`.mxl`).
+  the PDF from the result (or, when the edition comes with its own free PDF, takes that movement's pages from it). These ship as compressed MusicXML (`.mxl`).
 - Cellofun.eu's files still carry a "© cellofun.eu" line from their notation program; their own IMSLP upload
   dedicates them to the public domain, and we credit them anyway.
 - `index.json` is the list the app reads. It is generated too: change the script, not the JSON.

@@ -30,6 +30,8 @@ Lento Library/                      the folder you connect in the app
 - **Files:** `<piece_id>__<variant>.pdf` (variant = edition or part, e.g. `imslp-grutzmacher`, `cello-part`).
   MusicXML sits right beside its PDF with the same name (`.musicxml` or `.mxl`). That pairing is how the library
   knows which PDFs have MusicXML: `library.json` marks each PDF with its MusicXML, and each piece with `"musicxml": true/false`.
+- Each MusicXML's size goes in too: `"instruments"` (how many parts) and `"bars"`, shown in the Library list and a piece's
+  window. They are counted once per score and remembered in `requests/_sizes.json`, so rebuilding the index stays quick.
 - A piece with no catalog row still shows up, named from its id.
 
 ## On the PC

@@ -5,7 +5,8 @@ import { fileKey, openPieceFolder, type DriveLibrary } from "../core/library/lib
 import { store } from "../core/app";
 import { allTags, musicxmlOf, requestName, type LibraryFile, type LibraryIndex, type Piece } from "../core/library/model";
 import { timed } from "../core/perf";
-import { cell, choices, COLUMNS, rows, type ColumnId, type Filters, type Sort } from "./table";
+import { cell, choices, COLUMNS, rows, sizeOf, type ColumnId, type Filters, type Sort } from "./table";
+import { scoreSize } from "../core/score-size";
 import { addToSetlist, createSetlist, favoriteIds, isFavorite, markPlayed, setFavorite, setlists } from "./lists";
 import { changeLists, currentLists, onListsChanged, syncLists } from "./lists-store";
 import { closeSetlists, initSetlists, openSetlists } from "./sets-ui";
@@ -174,7 +175,7 @@ function header(): void {
       if (sort.by === c.id) h.setAttribute("aria-sort", sort.desc ? "descending" : "ascending");
       const b = el("button", c.label);
       b.type = "button";
-      b.title = `Sort by ${c.label.toLowerCase()}`;
+      b.title = `Sort by ${(c.long ?? c.label).toLowerCase()}`;
       b.addEventListener("click", () => sortBy(c.id));
       h.append(b);
       return h;
@@ -326,10 +327,12 @@ function showDetail(p: Piece, from: string | null = null): void {
   openFrom = from;
   const facts = el("dl", undefined, "lib-facts");
   for (const c of COLUMNS) {
-    if (c.id === "title" || c.id === "composer" || c.id === "musicxml" || c.id === "editions") continue;
+    if (c.id === "title" || c.id === "composer" || c.id === "musicxml" || c.id === "editions" || c.id === "instruments" || c.id === "bars") continue;
     const v = cell(p, c.id);
     if (v) facts.append(el("dt", c.label), el("dd", v));
   }
+  const size = sizeOf(p);
+  if (size.bars || size.instruments) facts.append(el("dt", "Size"), el("dd", scoreSize(size.instruments, size.bars)));
   if (p.catalog_no) facts.append(el("dt", "Catalogue"), el("dd", p.catalog_no));
   if (p.notes) facts.append(el("dt", "Notes"), el("dd", p.notes));
   const it = item(p);
@@ -428,6 +431,7 @@ function item(p: Piece): HTMLLIElement {
         q.title = QUALITY[xml.quality];
         row.append(q);
       }
+      if (p.files.length > 1 && (xml.bars || xml.instruments)) row.append(el("span", scoreSize(xml.instruments, xml.bars), "edition-size"));
     }
     if (f.kind === "pdf") row.append(button("PDF", undefined, (b) => void openFile(p, f, b)));
     if (needsXml(f)) {

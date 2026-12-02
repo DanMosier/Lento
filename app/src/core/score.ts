@@ -11,7 +11,7 @@ import { cleanHolds, NO_HOLDS, type HoldSettings } from "./holds";
 const STEP: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 export const NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 export const DEFAULT_TEMPO = 90;
-const CELLO = /\b(cello|violoncello|vc|vlc|celli)\b/i;
+const CELLO = /\b(cellos?|celli|violoncell[eio]s?|vc|vcs|vlc)\b/i; // English, Italian (Violoncelli) and French (Violoncelle) names
 const BEAT_UNITS: Record<string, number> = { whole: 4, half: 2, quarter: 1, eighth: 0.5, "16th": 0.25 };
 
 export function midiName(midi: number): string {

@@ -9,6 +9,9 @@ export interface LibraryFile {
   pages?: number;
   /** For a PDF: the MusicXML of the same name beside it, if there is one. */
   musicxml?: string;
+  /** That MusicXML's (or this MusicXML's) part count and bar count, counted on the PC. */
+  instruments?: number;
+  bars?: number;
   /** Lento_ConvertPDF's rating of that MusicXML. */
   quality?: "OK" | "REVIEW" | "UNRELIABLE" | string;
   /** What the converter found or repaired in it, in a sentence or two (only when it was flagged). */
@@ -149,7 +152,7 @@ export function folderIdFromLink(text: string): string | null {
 export function musicxmlOf(f: LibraryFile): LibraryFile | null {
   if (f.kind === "musicxml") return f;
   return f.musicxml
-    ? { name: f.musicxml, kind: "musicxml", variant: f.variant, quality: f.quality, ...(f.quality_note ? { quality_note: f.quality_note } : {}), from: f.from, ...(f.review ? { review: f.review } : {}) }
+    ? { name: f.musicxml, kind: "musicxml", variant: f.variant, quality: f.quality, ...(f.quality_note ? { quality_note: f.quality_note } : {}), from: f.from, ...(f.review ? { review: f.review } : {}), instruments: f.instruments, bars: f.bars }
     : null;
 }
 
