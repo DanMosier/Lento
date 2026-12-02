@@ -696,6 +696,8 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .det-maybe { color: var(--slightly_off); font-weight: 600; }
 .det-changed input { border-color: var(--accent); }
 .det-link { font-size: 0.85rem; overflow-wrap: anywhere; }
+.det-edition { width: 100%; min-height: 44px; margin-bottom: 8px; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.det-edition[hidden] { display: none; }
 a.button { text-decoration: none; }
 .org-edit-wrap { border-top: 1px solid var(--line); }
 .org-edit-tabs { margin: 0 12px; }

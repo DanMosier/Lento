@@ -1,5 +1,5 @@
 /**
- * Previews for the To file window: the PDF (Google Drive's own viewer) or the first bars of the MusicXML, so you can
+ * Previews for the To file and Details windows: the PDF (Google Drive's own viewer) or the first bars of the MusicXML, so you can
  * see which piece a badly named download is before you name it. Nothing loads until a preview is asked for, and the
  * score renderer is loaded the first time a MusicXML preview opens.
  */
@@ -32,7 +32,7 @@ let osmdHost: HTMLElement | null = null;
 let shown = 0; // the latest preview asked for; an older one that finishes late is dropped
 
 /** Shows the file at `path` (inside the library folder) in `box`. */
-export async function preview(box: HTMLElement, path: string, kind: "pdf" | "musicxml"): Promise<void> {
+export async function preview(box: HTMLElement, path: string, kind: "pdf" | "musicxml", gone = "This file isn't in Drive any more (filed or moved since?). Press Look for new files."): Promise<void> {
   const mine = ++shown;
   const msg = (text: string) => {
     if (mine === shown) box.replaceChildren(Object.assign(document.createElement("p"), { className: "hint org-prev-msg", textContent: text }));
@@ -43,7 +43,7 @@ export async function preview(box: HTMLElement, path: string, kind: "pdf" | "mus
   try {
     const f = await lib.fileAt(path);
     if (mine !== shown) return;
-    if (!f) return msg("This file isn't in Drive any more (filed or moved since?). Press Look for new files.");
+    if (!f) return msg(gone);
     if (kind === "pdf") {
       const frame = document.createElement("iframe");
       frame.className = "org-prev-pdf";

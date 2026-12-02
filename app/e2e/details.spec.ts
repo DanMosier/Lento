@@ -85,3 +85,20 @@ test("a piece not found can be checked again", async ({ page }) => {
   const [req] = await sent(page);
   expect(req).toMatchObject({ step: "recheck", pieces: { faure_elegie: {} } });
 });
+
+test("a piece's PDF and MusicXML open inside the window, to check before locking", async ({ page }, info) => {
+  await page.route("https://drive.google.com/file/d/**", (r) => r.fulfill({ contentType: "text/html", body: "<p>Drive PDF viewer</p>" }));
+  await page.locator("#lib-det-list .org-row", { hasText: "Prélude" }).click();
+  const tabs = page.locator("#lib-det .org-edit-tabs button");
+  await expect(tabs).toHaveText(["Details", "PDF", "MusicXML"]);
+  await tabs.nth(1).click();
+  await expect(page.locator("#lib-det .org-prev-pdf")).toHaveAttribute("src", /drive\.google\.com\/file\/d\/.+pieces%2Fbach_suite%2Fbach_suite__x\.pdf\/preview/);
+  await tabs.nth(2).click();
+  await expect(page.locator("#lib-det .org-prev-xml svg").first()).toBeVisible({ timeout: 15_000 });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/5-musicxml-${info.project.name}${DARK ? "-dark" : ""}.png` });
+  await tabs.nth(0).click();
+  await expect(page.getByRole("textbox", { name: "Title" })).toBeVisible();
+  // a piece with a PDF and no MusicXML yet
+  await page.locator("#lib-det-list .org-row", { hasText: "Salut" }).click();
+  await expect(page.locator("#lib-det .org-edit-tabs button").nth(2)).toBeDisabled();
+});
