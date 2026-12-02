@@ -39,6 +39,7 @@ PIECE_FIELDS = ("catalog_no", "key", "clefs", "positions", "notes", "year", "gen
 KINDS = {".pdf": "pdf", ".musicxml": "musicxml", ".mxl": "musicxml", ".xml": "musicxml"}
 MUSESCORE = (".mscz", ".mscx")
 INDEX_NAME = "library.json"
+LISTS_NAME = "lento-lists.json"  # the app's favorites and setlists (collections); see app/src/core/library/lists.ts
 REVIEW_SUFFIX = ".review.json"  # <score>.review.json: approved or rejected in the app's Review window
 REQUESTS = "requests"
 CHECKS_FILE = "_checks.json"  # in requests/: which version of the converter's checks the library's scores went through
@@ -183,13 +184,54 @@ class Library:
         if dest.exists():
             raise FileExistsError(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
+        waiting = self._inbox_entry(src)
         shutil.move(str(src), dest)
+        if waiting:
+            self.link_waiting(waiting, piece_id)
         if kind == "pdf":
             row = {c: "" for c in COLUMNS}
             row.update(piece_id=piece_id, file=dest.name, variant=variant, pages=count_pages(dest),
                        added=datetime.date.today().isoformat())
             self.append_catalog([row])
         return dest
+
+    # ---- collections (setlists) holding PDFs not filed yet ----
+
+    def _inbox_entry(self, src: Path) -> str | None:
+        """How a setlist names this file while it waits in inbox/ ("inbox:inbox/<folder>/<name>"), or None."""
+        try:
+            rel = src.resolve().relative_to(self.root.resolve())
+        except ValueError:
+            return None
+        return f"inbox:{rel.as_posix()}" if rel.parts and rel.parts[0] == "inbox" else None
+
+    def link_waiting(self, entry: str, piece_id: str) -> int:
+        """Swaps a waiting inbox entry for its new piece_id in every setlist of lento-lists.json (the app's
+        collections, such as the pieces of a split PDF). Returns how many setlists changed."""
+        path = self.root / LISTS_NAME
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return 0
+        now = int(datetime.datetime.now().timestamp() * 1000)
+        changed = 0
+        for s in (data.get("setlists") or {}).values():
+            pieces = s.get("pieces") if isinstance(s, dict) else None
+            if not isinstance(pieces, list) or entry not in pieces:
+                continue
+            out: list[str] = []
+            for p in pieces:
+                p = piece_id if p == entry else p
+                if p not in out:
+                    out.append(p)
+            s["pieces"] = out
+            s["updated"] = max(now, int(s.get("updated") or 0) + 1)  # newer, so the app's merge keeps this copy
+            changed += 1
+        if changed:
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(tmp, path)
+        return changed
 
     # ---- the index ----
 

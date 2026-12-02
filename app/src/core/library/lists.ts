@@ -14,7 +14,7 @@ export interface Favorite {
 export interface Setlist {
   id: string;
   name: string;
-  pieces: string[]; // piece ids, in playing order
+  pieces: string[]; // piece ids, in playing order (or "inbox:<path>" for a PDF not filed yet: see waitingEntry)
   created: number;
   updated: number; // the last change to its name or pieces (or when it was deleted)
   played?: number; // the last time a piece was opened from it
@@ -163,6 +163,23 @@ export function deleteSetlist(l: Lists, id: string, now = Date.now()): Lists {
   const s = l.setlists[id];
   if (!s) return l;
   return { ...l, setlists: { ...l.setlists, [id]: { ...s, pieces: [], deleted: true, updated: Math.max(now, s.updated + 1) } } };
+}
+
+// ---- pieces not filed yet ----
+
+/**
+ * A setlist can hold a PDF that is in the library's inbox/ but not filed as a piece yet (the pieces of a split PDF,
+ * before they're filed). It is kept as "inbox:<path inside the library>"; when the PC files that PDF
+ * (lento-library add), it swaps the entry for the new piece_id in lento-lists.json, so the setlist keeps its order.
+ */
+const WAITING = "inbox:";
+
+export const waitingEntry = (path: string): string => WAITING + path.replace(/^\/+/, "");
+export const isWaiting = (entry: string): boolean => entry.startsWith(WAITING);
+
+/** What to call a waiting entry: its file name without ".pdf". */
+export function waitingName(entry: string): string {
+  return (entry.slice(WAITING.length).split("/").pop() ?? entry).replace(/\.pdf$/i, "");
 }
 
 export function markPlayed(l: Lists, id: string, now = Date.now()): Lists {

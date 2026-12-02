@@ -10,13 +10,15 @@ import {
   createSetlist,
   deleteSetlist,
   editSetlist,
+  isWaiting,
   moveInSetlist,
   removeFromSetlist,
   setlists,
   type Setlist,
   type SetlistSort,
-} from "./lists";
-import { changeLists, currentLists, onListsChanged, syncNote } from "./lists-store";
+  waitingName,
+} from "../core/library/lists";
+import { changeLists, currentLists, onListsChanged, syncNote } from "../core/library/lists-store";
 
 interface Host {
   pieces(): Piece[];
@@ -163,7 +165,11 @@ function drawOne(s: Setlist): void {
     const li = el("li");
     const open = button("", "sets-piece", () => p && host?.openPiece(p, s.id));
     open.disabled = !p;
-    open.append(el("strong", p?.title ?? id), el("span", p ? p.composer : "No longer in the library", "piece-meta"));
+    const waiting = !p && isWaiting(id);
+    open.append(
+      el("strong", p?.title ?? (waiting ? waitingName(id) : id)),
+      el("span", p ? p.composer : waiting ? "Not filed yet" : "No longer in the library", "piece-meta"),
+    );
     const up = button("↑", "sets-icon", () => changeLists((l) => moveInSetlist(l, s.id, i, -1)), "Move up");
     const down = button("↓", "sets-icon", () => changeLists((l) => moveInSetlist(l, s.id, i, 1)), "Move down");
     up.disabled = i === 0;

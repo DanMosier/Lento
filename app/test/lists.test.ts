@@ -15,7 +15,7 @@ import {
   sameLists,
   setFavorite,
   setlists,
-} from "../src/library/lists";
+} from "../src/core/library/lists";
 
 describe("favorites", () => {
   it("stars and unstars a piece", () => {
@@ -92,5 +92,18 @@ describe("setlists", () => {
     expect(sameLists(parseLists(JSON.parse(JSON.stringify(l))), l)).toBe(true);
     expect(parseLists({ favorites: { a: "yes" }, setlists: { x: { name: 3 } } })).toEqual(emptyLists());
     expect(parseLists(null)).toEqual(emptyLists());
+  });
+});
+
+describe("pieces waiting in the inbox", () => {
+  it("keeps a split PDF's pieces in a collection until they're filed", async () => {
+    const { waitingEntry, isWaiting, waitingName } = await import("../src/core/library/lists");
+    const e = waitingEntry("inbox/Suites (split)/01 Suite 1.pdf");
+    expect(e).toBe("inbox:inbox/Suites (split)/01 Suite 1.pdf");
+    expect(isWaiting(e)).toBe(true);
+    expect(isWaiting("bach_cello-suite-1")).toBe(false);
+    expect(waitingName(e)).toBe("01 Suite 1");
+    const { lists } = createSetlist(emptyLists(), "Suites", [e, waitingEntry("inbox/Suites (split)/02 Suite 2.pdf")], 1, "s1");
+    expect(parseLists(JSON.parse(JSON.stringify(lists))).setlists.s1.pieces).toHaveLength(2);
   });
 });

@@ -183,7 +183,7 @@ describe("checking for a newer index", () => {
 
 describe("favorites and setlists file", () => {
   it("lives beside library.json, created once and then updated, and merges two devices' changes", async () => {
-    const { mergeLists, parseLists, setFavorite, emptyLists, favoriteIds } = await import("../src/library/lists");
+    const { mergeLists, parseLists, setFavorite, emptyLists, favoriteIds } = await import("../src/core/library/lists");
     const d = fakeDrive({});
     const phone = new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache());
     const pc = new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache());

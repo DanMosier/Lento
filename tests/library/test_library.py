@@ -478,3 +478,36 @@ def test_index_counts_instruments_and_bars_and_remembers_them(tmp_path: Path, mo
     monkeypatch.setattr(library, "score_size", lambda p: (_ for _ in ()).throw(AssertionError(f"re-read {p.name}")))
     again = {p["id"]: p for p in Library(tmp_path).index()["pieces"]}
     assert again["saint-saens_the-swan"]["files"][0]["bars"] == 3
+
+
+def test_add_from_inbox_links_waiting_collection(tmp_path: Path) -> None:
+    """A collection made after splitting a PDF holds its pieces as inbox paths; filing one swaps in its piece_id."""
+    import json
+
+    make_library(tmp_path)
+    lib = Library(tmp_path)
+    folder = tmp_path / "inbox" / "Suites (split)"
+    folder.mkdir(parents=True)
+    (folder / "01 Suite 1.pdf").write_bytes(b"%PDF /Type /Page")
+    (folder / "02 Suite 2.pdf").write_bytes(b"%PDF /Type /Page")
+    lists = {
+        "format": "lento-lists",
+        "version": 1,
+        "favorites": {},
+        "setlists": {
+            "s1": {
+                "id": "s1",
+                "name": "Suites",
+                "pieces": ["inbox:inbox/Suites (split)/01 Suite 1.pdf", "inbox:inbox/Suites (split)/02 Suite 2.pdf"],
+                "created": 5,
+                "updated": 5,
+            },
+            "s2": {"id": "s2", "name": "Other", "pieces": ["faure_elegie_op24"], "created": 1, "updated": 1},
+        },
+    }
+    (tmp_path / "lento-lists.json").write_text(json.dumps(lists), encoding="utf-8")
+    lib.add(folder / "02 Suite 2.pdf", "bach_cello-suite-2", "score")
+    got = json.loads((tmp_path / "lento-lists.json").read_text(encoding="utf-8"))["setlists"]
+    assert got["s1"]["pieces"] == ["inbox:inbox/Suites (split)/01 Suite 1.pdf", "bach_cello-suite-2"]
+    assert got["s1"]["updated"] > 5
+    assert got["s2"] == lists["setlists"]["s2"]

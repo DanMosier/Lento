@@ -2,8 +2,8 @@
  * Where favorites and setlists live: on this device at once (so a tap never waits for the network), and in the
  * library folder in Drive a moment later, which is how the phone and the PC share them. See lists.ts for merging.
  */
-import { store } from "../core/app";
-import { auth, library } from "../core/library/connection";
+import { store } from "../app";
+import { auth, library } from "./connection";
 import { LISTS_FILE, mergeLists, parseLists, sameLists, type Lists } from "./lists";
 
 const KEY = "library.lists";

@@ -450,7 +450,11 @@ async function openSplit(piece: Piece, file: LibraryFile, e: SplitEntry): Promis
   const lib = library();
   if (!lib) return;
   try {
-    const { openSplitter } = await import("../split/ui");
+    const [{ openSplitter }, { changeLists }, { createSetlist, waitingEntry }] = await Promise.all([
+      import("../split/ui"),
+      import("../core/library/lists-store"),
+      import("../core/library/lists"),
+    ]);
     await openSplitter({
       pdfName: file.name,
       title: piece.title || e.title,
@@ -458,6 +462,11 @@ async function openSplit(piece: Piece, file: LibraryFile, e: SplitEntry): Promis
       load: () => lib.downloadPdf(piece, file),
       save: (folder, files, progress) => lib.saveSplit(folder, files, progress),
       saved: () => changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "done")),
+      // a collection is a Library setlist; the pieces wait in it as inbox files until the PC files them
+      collect: (name, paths) => {
+        changeLists((l) => createSetlist(l, name, paths.map(waitingEntry)).lists);
+        return `Collection “${name.trim()}” made: find it in Library › Setlists. Its pieces open from there once they're filed.`;
+      },
     });
   } catch (err) {
     status(`Couldn't open the splitter: ${(err as Error).message}`, "error");
