@@ -49,7 +49,7 @@ export const FEATURES: FeatureWhere[] = [
   { name: "Practice", needs: ["device"], text: "Playback, slow-down, recording and note-by-note feedback all run in this browser. Open any MusicXML file; no account or PC needed. Scores from the Library need Google Drive, “Ask Claude about this take” needs the internet and your API key, and a saved default tempo reaches the library file once your PC files it." },
   { name: "Tuner", needs: ["device"], text: "Runs entirely in this browser." },
   { name: "Exercises", needs: ["device"], text: "Scales, arpeggios and Galamian days are made in this browser." },
-  { name: "Library", needs: ["drive"], text: "Browsing and opening scores needs only Google Drive. Your PC keeps the list (library.json) up to date, files new downloads, and converts PDFs you queue from here." },
+  { name: "Library", needs: ["drive"], text: "Browsing and opening scores needs only Google Drive. Your PC keeps the list (library.json) up to date, files new downloads, checks pieces' details online for you to approve in Details, and converts PDFs you queue from here." },
   { name: "Convert PDF", needs: ["drive", "pc"], text: "Choosing, queueing, splitting and reviewing happen here, but the conversion itself runs on your PC with homr (it needs an NVIDIA graphics card). Reconvert and saved fixes also go through the PC." },
   { name: "AI feedback", needs: ["internet"], text: "Sends a take's report to Claude with your own API key. No PC needed." },
 ];

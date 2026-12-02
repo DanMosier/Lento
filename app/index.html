@@ -245,6 +245,7 @@
         <div class="lib-view-btns">
         <button id="lib-sets-open" type="button">Setlists</button>
         <button id="lib-org-open" type="button" title="File new downloads: check the names your PC picked, change them, and file them">To file</button>
+        <button id="lib-det-open" type="button" title="Check each piece's title and details against IMSLP, and lock the ones you approve">Details</button>
         </div>
       </div>
       <div class="lib-filters">
@@ -315,6 +316,35 @@
           <div id="lib-org-actions" class="org-actions">
             <button id="lib-org-save" type="button" disabled>Save changes</button>
             <button id="lib-org-apply" type="button" class="primary" disabled>File these</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="lib-det" class="lib-detail lib-sets lib-org lib-det" aria-labelledby="lib-det-title">
+        <div class="lib-detail-top lib-sets-top">
+          <h2 id="lib-det-title">Check details</h2>
+          <button id="lib-det-close" type="button" aria-label="Close">✕</button>
+        </div>
+        <div class="org-head">
+          <p id="lib-det-progress" class="org-pc det-progress" role="status" aria-live="polite"></p>
+          <div class="cv-tabs org-tabs" role="tablist" aria-label="Show">
+            <button type="button" role="tab" data-show="review" aria-selected="true">Review <span class="lib-count"></span></button>
+            <button type="button" role="tab" data-show="same" aria-selected="false">Same <span class="lib-count"></span></button>
+            <button type="button" role="tab" data-show="none" aria-selected="false">Not found <span class="lib-count"></span></button>
+            <button type="button" role="tab" data-show="locked" aria-selected="false">🔒 Locked <span class="lib-count"></span></button>
+          </div>
+          <input id="lib-det-search" type="search" placeholder="Search titles and composers" aria-label="Search" />
+        </div>
+        <p id="lib-det-hint" class="hint org-hint"></p>
+        <ul id="lib-det-list" class="org-list"></ul>
+        <div class="org-foot">
+          <p id="lib-det-status" class="status" role="status" aria-live="polite"></p>
+          <div id="lib-det-confirm" class="org-confirm" hidden>
+            <p id="lib-det-confirm-text"></p>
+            <div class="org-actions"><button id="lib-det-no" type="button">Cancel</button><button id="lib-det-yes" type="button" class="primary">Yes</button></div>
+          </div>
+          <div id="lib-det-actions" class="org-actions">
+            <button id="lib-det-tick-sure" type="button">Tick sure ones</button>
+            <button id="lib-det-lock" type="button" class="primary" disabled>Lock ticked</button>
           </div>
         </div>
       </dialog>

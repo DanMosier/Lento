@@ -73,6 +73,8 @@ export interface Piece {
   instrumentation?: string;
   level?: string;
   tags?: string[];
+  /** Its details were approved in Library > Details: the PC's online check leaves it alone until it is unlocked. */
+  locked?: boolean;
   /** True when any edition has a MusicXML. */
   musicxml?: boolean;
   files: LibraryFile[];

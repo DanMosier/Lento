@@ -30,9 +30,10 @@ ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*(_[a-z0-9]+(-[a-z0-9]+)*){1,2}$")
 VARIANT_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 COLUMNS = ["piece_id", "file", "variant", "composer", "title", "catalog_no",
            "edition", "source", "pages", "key", "clefs", "positions", "tags",
-           "added", "notes", "year", "genre", "instrumentation", "level"]
+           "added", "notes", "year", "genre", "instrumentation", "level", "locked"]
 # added later, so an older catalog.csv may not have them yet (it gets them the next time a row is added)
-OPTIONAL = {"year", "genre", "instrumentation", "level"}
+OPTIONAL = {"year", "genre", "instrumentation", "level", "locked"}
+# locked=yes: the piece's details were approved in the app (Library > Details), so the online check leaves it alone
 # piece metadata copied from a piece's first catalog row into library.json
 PIECE_FIELDS = ("catalog_no", "key", "clefs", "positions", "notes", "year", "genre", "instrumentation", "level")
 KINDS = {".pdf": "pdf", ".musicxml": "musicxml", ".mxl": "musicxml", ".xml": "musicxml"}
@@ -269,6 +270,8 @@ class Library:
                     piece[k] = v
             if tags:
                 piece["tags"] = tags
+            if any(r.get("locked", "").strip().lower() in ("yes", "true", "1") for r in meta):
+                piece["locked"] = True
             pieces.append(piece)
         return {
             "format": FORMAT,

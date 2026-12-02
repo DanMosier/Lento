@@ -102,6 +102,8 @@ def match(lib: Library, sheet: list[Row], overwrite: bool = False) -> tuple[list
         pieces.setdefault(r["piece_id"], []).append(r)
     report, changed = [], 0
     for pid, rows in pieces.items():
+        if any(r.get("locked", "").strip().lower() in ("yes", "true", "1") for r in rows):
+            continue  # approved and locked in the app: never changed from a sheet
         comp = next((r["composer"] for r in rows if r["composer"]), "")
         sur = surname(comp) if comp else pid.split("_")[0].split("-")[0]
         cands = by_surname.get(sur, [])
