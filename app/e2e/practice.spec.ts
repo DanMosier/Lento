@@ -164,3 +164,36 @@ test("tapping a note plays from it", async ({ page }) => {
   await expect(page.locator("#play")).toHaveText("Stop", { timeout: 5000 });
   await page.click("#play");
 });
+
+test("tapping a note while it plays pauses there, and the floating button carries on", async ({ page }) => {
+  await openScoreFile(page, SOLO_XML);
+  await scoreReady(page);
+  await expect(page.locator("#float-play")).toBeHidden(); // the real Play button is in sight
+  const heads = page.locator("#sheet svg g.vf-notehead");
+  const tapHead = async (i: number) => {
+    const head = heads.nth(i);
+    await head.scrollIntoViewIfNeeded();
+    const box = (await head.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  await tapHead(0);
+  await expect(page.locator("#play")).toHaveText("Stop");
+  const float = page.locator("#float-play");
+  await expect(float).toBeVisible();
+  await expect(float).toHaveAttribute("aria-label", "Pause");
+  await tapHead(2); // pause on this note
+  await expect(page.locator("#play")).toHaveText("Play");
+  await expect(page.locator("#status")).toContainText("Paused at measure");
+  await expect(page.locator('#sheet img[id^="cursorImg"]')).toBeVisible(); // the cursor stays on the tapped note
+  await expect(float).toHaveAttribute("aria-label", "Play");
+  await float.click(); // carry on from the pause
+  await expect(page.locator("#play")).toHaveText("Stop");
+  await float.click(); // pause again
+  await expect(page.locator("#play")).toHaveText("Play");
+  await expect(page.locator("#status")).toContainText("Paused at measure");
+  await page.click("#play");
+  await expect(page.locator("#play")).toHaveText("Stop");
+  await page.click("#play"); // the real Stop stops for good
+  await expect(page.locator("#play")).toHaveText("Play");
+  await expect(float).toBeHidden();
+});
