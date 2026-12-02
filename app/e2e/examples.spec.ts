@@ -62,3 +62,13 @@ test("opens the Swan with its piano part and the Arioso's two voices", async ({ 
   await expect(page.locator("#title")).toContainText("Arioso");
   expect(errors).toEqual([]);
 });
+
+test("opens the Elgar concerto, with its key, time and clef changes", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.click("#examples-btn");
+  await page.locator("#examples-dialog .ex-card", { hasText: "Elgar" }).getByRole("button", { name: "Practice" }).click();
+  await scoreReady(page);
+  await expect(page.locator("#title")).toContainText("Cello Concerto");
+  expect(errors).toEqual([]);
+});

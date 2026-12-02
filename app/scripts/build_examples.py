@@ -33,6 +33,7 @@ OUT = Path(__file__).resolve().parents[1] / "public" / "examples"
 DIV = 24  # divisions per quarter note (24 so triplets come out whole)
 DUR = {"w": 96, "h": 48, "q": 24, "e": 12, "s": 6, "t": 3}
 TYPE = {96: "whole", 48: "half", 24: "quarter", 12: "eighth", 6: "16th", 3: "32nd"}
+ACC = {-1: "flat", 0: "natural", 1: "sharp", 2: "double-sharp"}
 STEP = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 SHARPS = "FCGDAEB"
 CLEF = {"bass": ("F", 4), "treble": ("G", 2), "tenor": ("C", 4)}
@@ -183,6 +184,142 @@ PIECES: list[Piece] = [
             "G2/e r/e r/q r/q r/h.!",
             )], "Pno.", instrument="piano"),
         ],
+    ),
+    Piece(
+        id="elgar-concerto-1",
+        title="Cello Concerto in E minor, Op. 85: I. Adagio \u2013 Moderato",
+        composer="Edward Elgar",
+        level="Advanced",
+        blurb="The solo part of the first movement: the famous opening chords and recitative, the 9/8 theme that climbs "
+              "through tenor and treble clef, the lyrical E major middle section and the return of the opening.",
+        key=1, time=(4, 4), tempo=56, tempo_word="Adagio",
+        techniques=["chords", "tenor clef", "treble clef", "shifting", "high positions"],
+        source="Solo part arranged by Duncan McIntyre, from IMSLP "
+               "(https://imslp.org/wiki/Cello_Concerto,_Op.85_(Elgar,_Edward)), licensed CC BY 3.0. "
+               "Re-engraved for Lento from McIntyre's part; the 1919 Novello first edition is the public domain original.",
+        license="Arrangement \u00a9 Duncan McIntyre, CC BY 3.0",
+        rights="Solo part arranged by Duncan McIntyre (CC BY 3.0, https://creativecommons.org/licenses/by/3.0/). "
+               "This engraving for Lento example pieces, CC BY 3.0.",
+        parts=[Part("Cello", [Staff(
+            "[G2,E3,B3]/h [E2,B2,G3,E4]/h | "
+            "[C2,G2,E3,D4]/e C4 B3 C4 [D#2,B2,F#3,A3~]/q A3/q | "
+            "A3/e G3 F#3 ^A3 G3/e C3~/h | "
+            "C3/e B2 A2 ^D3 C3/e ^E2 B2/h! | "
+            "%tempo=a_tempo E2/h r/h | "
+            "r/h r/q r/e! (B2/s C#3) | "
+            "D#3/s E3 F#3~/e F#3/e (D#3/s E3) F#3/s G3 A3~/e A3/e (F#3/s G3) | "
+            "A3/e B3 (C4 D4) (D#4 E4) E#4 F#4~ | "
+            "%time=9/8 %tempo=Moderato:66:q. F#4/e r/e r/e r/q. r/q. | "
+            "R*5 | "
+            "%clef=tenor (F#4/q G4/e F#4/q A4/e B4/q A4/e) | "
+            "(G4/q E4/e D4/q E4/e C4/q B3/e) | "
+            "(A3/q B3/e A3/q C4/e D4/q C4/e) | "
+            "(B3/q G3/e F#3/q G3/e E3/q D3/e) | "
+            "%clef=bass (C#3/q D3/e C#3/q E3/e F#3/q E3/e) | "
+            "(D3/q B2/e A#2/q B2/e G2/q F#2/e) | "
+            "B2~/h. B2~/q. | "
+            "B2/h. (E3/q G3/e) | "
+            "(C4/q A3/e) (C4/q B3/e) (A3/q E3/e) | "
+            "(D#3/q E3/e) (B3/q A3/e) G3~/q G3/s E4/s | "
+            "E4/h. %clef=tenor A4/q. | "
+            "B3/h. (D#4~/q D#4/s E4/s) | "
+            "(E4/q F#4/e) (E4/q G4/e) (A4/q G4/e) | "
+            "(F#4/q D4/e) (C4/q D4/e) %clef=treble (B4/q A4/e) | "
+            "(G4/q A4/e) (G4/q B4/e) (C5/q B4/e) | "
+            "(A4/q F#4/e) (E4/q F#4/e) (D#4/q B4/e) | "
+            "B4/q. A4/q. A#4/q. | "
+            "(B4/s B3 C#4 D#4 E4 F#4) G4 A4 B4 C#5 D#5 E5 F#5 G5 A5 B5 C#6 D#6 | "
+            "%tempo=a_tempo E6/q r/e r/q. r/q. | "
+            "R*5 | "
+            "%clef=tenor (F#4/q G4/e F#4/q A4/e B4/q A4/e) | "
+            "(G4/q E4/e D4/q E4/e C4/q B3/e) | "
+            "(A3/q B3/e A3/q C4/e D4/q C4/e) | "
+            "(B3/q G3/e F#3/q G3/e E3/q D3/e) | "
+            "%clef=bass (C3/q D3/e C3/q E3/e F#3/q E3/e) | "
+            "(D3/q B2/e A2/q B2/e G2/q F#2/e) | "
+            "B2/q r/e G2/q r/e F#2/q r/e | "
+            "E2~/h. E2/q r/e! | "
+            "%time=12/8 %tempo=a_tempo R | "
+            "%clef=tenor (E4/q. D#4/q.) (E4/q. D#4/q A3/e) | "
+            "G3/q r/e r/q. r/h. | "
+            "G4/q. F#4/q. G4/q. F#4/q. | "
+            "%clef=treble (B4/e D5/e.) (C#5/s F#5/q E5/e) (D5/q B4/e) (A#4/q G4/e) | "
+            "F#4~/q. F#4/q G4/e F#4/q B3/e %clef=bass (A#3/q G3/e) | "
+            "F#3/q r/e (A3/q. F#3/q.) A3/q. | "
+            "(F#3~/h. F#3/q. Fx3/q.) | "
+            "%key=4 (G#3/e. A3/s G#3/e) %clef=tenor (C#4/q F#4/e) (F#4/q. E4/q.) | "
+            "D#4/q. C#4/q D#4/e B3/q. A#3/q B3/e | "
+            "G#3/q r/e r/q. r/q. E4/q. | "
+            "(D#4/q. Fx3/e. G#3/s Fx3/e) G#3/q. (A#3/q B3/e) | "
+            "(B3/e. C4/s B3/e) (E4/q A4/e) (A4/q. G4/q.) | "
+            "F#4/q. (E4/e G4/e. F#4/s) D4/q. (C#4/e E4/e. D4/s) | "
+            "(B3~/q. B3/q A3/e) (F#3/q G3/e) G4/q. | "
+            "%clef=treble (F#4/e. G4/s F#4/e) (B4/q E5/e) E5/q. D5/q. | "
+            "%tempo=poco_stringendo (C#5~/q. C#5/q B4/e) (A4/q E4/e) (D#4/s E4 F#4 G4 A4 B4) | "
+            "(C5~/q. C5/q B4/e) (A4/q C4/e) (B3/s D#4 F#4 B4 D#5 F#5) | "
+            "(G5~/q. G5/q F#5/e) (D5/e D4/e. F4/s) (E4/e G#4 B4) | "
+            "%time=6/8 (C5/e C4/e. E4/s) B3~/q. | "
+            "%time=12/8 %tempo=a_tempo B3/q. C#4/q D#4~/e D#4/q E4/e A#4/q. | "
+            "(B4/q. Fx4/q.) (G#4/q D#4/e) (C#4/e A#3 B3) | "
+            "(B3/e. C4/s B3/e) (E4/q A4/e) (A4/q D4/e) G4/q. | "
+            "(F#4/e. G4/s F#4/e) (B4/q E5/e) E5/q. D5/q. | "
+            "C#5/e (E4/e. G4/s) (D4/e F#4 B4) (A4/e C4/e. E4/s) (D#4/s E4 F#4 G4 A4 B4) | "
+            "C5/e (E4/e. G4/s) (D#4/e F#4 B4) (A4/e C4/e. E4/s) (B3/s F#4 A4 B4 D#5 F#5) | "
+            "(G5~/q. G5/q F#5/e) (D5/e D4/e. F4/s) (E4/e G#4 B4) | "
+            "%time=6/8 (C5/e C4/e. E4/s) B3~/q. | "
+            "%time=12/8 %key=1 %tempo=a_tempo B3~/h. B3/q r/e r/q. | "
+            "(G4/q. F#4/q.) (G4/q. F#4/q.) | "
+            "(B4/e D5/e.) (C#5/s F#5/q E5/e) (D5/q B4/e) (A#4/q G4/e) | "
+            "^F#4 (B4/e D5/e. C#5/s) F#5/q! E5/e (D5/q B4/e) (A#4/q F#4~/e) | "
+            "F#4/q. A4/q. F#4/q. A4/q. | "
+            "%time=9/8 %tempo=Come_prima:66:q. (F#4/q G4/e F#4/q A4/e B4/q A4/e) | "
+            "(G4/q E4/e D4/q E4/e C4/q B3/e) | "
+            "%clef=tenor (A3/q B3/e A3/q C4/e D4/q C4/e) | "
+            "(B3/q G3/e F#3/q G3/e E3/q D3/e) | "
+            "%clef=bass (C#3/q D3/e C#3/q E3/e F#3/q E3/e) | "
+            "(D3/q B2/e A#2/q B2/e G2/q F#2/e) | "
+            "B2~/h. B2~/q. | "
+            "B2/h. (E3/q G3/e) | "
+            "(C4/e. B3/s A3/e) (C4/q B3/e) A3/e (D#4 E4) | "
+            "%clef=treble B4/q B4/e (C5/q D#5/e) (E5/q D5/e) | "
+            "(D5/e C5) G4 (F#4 E4) G4 (B4 A4) A4~ | "
+            "A4/s (B3 C#4 D#4 E4 F#4) G4 A4 B4 C#5 D#5 E5 F#5 G5 A5 B5 C#6 D#6 | "
+            "E6/q r/e r/q. r/q. | "
+            "R | "
+            "r/q. r/q. C5~/q. | "
+            "C5/q. A4/q. F#4/q. | "
+            "E4/q. E5/q. A#4/q. | "
+            "B4/h. D#4~/q D#4/s F#4/s | "
+            "(F#4/q G4/e F#4/q A4/e) (B4/q A4/e) | "
+            "(G4/q E4/e D4/q E4/e) (C4/q B3/e) | "
+            "%clef=tenor (A3/q B3/e A3/q C4/e) (D4/q C4/e) | "
+            "(B3/q G3/e F#3/q G3/e) (E3/q D3/e) | "
+            "%clef=bass (C3/q D3/e C3/q E3/e) (F#3/q E3/e) | "
+            "(D3/q B2/e A2/q B2/e) (G2/q F#2/e) | "
+            "B2/q r/e G2/q r/e F#2/q r/e | "
+            "E2/q r/e r/q. r/q.! | "
+            "%time=4/4 %tempo=Adagio:56 [G2,E3,B3]/h [E2,B2,G3,E4]/h | "
+            "[C2,G2,E3,D4]/e C4 [C2,G2,E3,B3] C4 [D#2,B2,F#3,A3~]/q A3/q | "
+            "A3/e G3 F#3 ^A3 G3/e C3~/h | "
+            "C3/e B2 A2 ^D3 C3/e ^E2 B2/h! | "
+            "%time=2/4 %tempo=Allegro_molto:132 E2/h | "
+            "C3/q. D#2/e | "
+            "E2/h | "
+            "[A2,F#3,C4]/q. D#4/e | "
+            "%clef=tenor E4/h | "
+            "C5/q. D#4/e | "
+            "E4/h | "
+            "[E3,C4,A4]/q. E5/e | "
+            "%tempo=a_tempo E5/e r/e G4/q | "
+            "F#4/e E4/s F#4 D#4/e E4/s F#4 | "
+            "G4/e A3/s B3 C4/e D4/s E4 | "
+            "F4/e G4/s A4 B4/e C#5/s D#5 | "
+            "E5/q r/e E4/s G4 | "
+            "B4/q r/e B3/s D#4 | "
+            "E4/q r/q | "
+            "r/h %clef=bass | "
+            "[E2,B2,G3,E4]/e r/e r/q!"
+        )], "Vc.")],
     ),
     Piece(
         id="bach-arioso",
@@ -465,20 +602,20 @@ class Ctl:
     dur: int = 0
 
 
-TOKEN = re.compile(r"^(\()?(\^)?(r|x|\[[^\]]+\]|[A-G][#b]?\d)(~)?(?:/([whqest])(\.|3)?)?(!)?(\*)?(\))?$")
+TOKEN = re.compile(r"^(\()?(\^)?(r|x|\[[^\]]+\]|[A-G][#bx]?\d)(~)?(?:/([whqest])(\.|3)?)?(!)?(\*)?(\))?$")
 
 
 def parse_pitch(s: str) -> tuple[str, int, int]:
-    m = re.fullmatch(r"([A-G])([#b]?)(\d)", s.strip())
+    m = re.fullmatch(r"([A-G])([#bx]?)(\d)", s.strip())
     if not m:
         raise ValueError(f"bad pitch {s!r}")
-    return m.group(1), {"": 0, "#": 1, "b": -1}[m.group(2)], int(m.group(3))
+    return m.group(1), {"": 0, "#": 1, "b": -1, "x": 2}[m.group(2)], int(m.group(3))
 
 
 def parse_staff(music: str, bar: int, pickup: int, where: str) -> list[list]:
     """Bars of events (Ev) and changes (Ctl). Also: R = a bar's rest, R*5 = five of them, ^A4 = a grace note,
     ! after a note = fermata, * = trill, /s3 = a sixteenth triplet note, x = hidden rest, [E3,C4~] = tie one note
-    of a chord, %clef=tenor, %time=9/8 (at the start of a bar), %tempo=Moderato:66:q. (word:bpm:unit)."""
+    of a chord, %clef=tenor, %time=9/8 and %key=4 (fifths; at the start of a bar), Fx3 = F double sharp, %tempo=Moderato:66:q. (word:bpm:unit)."""
     bars: list[list] = []
     dur = DIV
     triplet = False
@@ -497,6 +634,8 @@ def parse_staff(music: str, bar: int, pickup: int, where: str) -> list[list]:
                     evs.append(Ctl("time", (b, u)))
                 elif kind == "clef":
                     evs.append(Ctl("clef", val))
+                elif kind == "key":
+                    evs.append(Ctl("key", int(val)))
                 elif kind == "tempo":
                     word, bpm, unit = (val.split(":") + ["", "q"][len(val.split(":")) - 1:])[:3]
                     evs.append(Ctl("tempo", (word.replace("_", " "), int(bpm) if bpm else 0, unit)))
@@ -605,6 +744,11 @@ def write_staff_measure(evs: list[Ev], staff_no: int | None, voice: int, key: di
             if e.kind == "clef":
                 sign, line = CLEF[e.value]
                 out.append(f'<attributes><clef{f" number={chr(34)}{staff_no}{chr(34)}" if staff_no else ""}><sign>{sign}</sign><line>{line}</line></clef></attributes>')
+            elif e.kind == "key":
+                key.clear()
+                key.update(key_alters(e.value))
+                seen.clear()
+                out.append(f"<attributes><key><fifths>{e.value}</fifths></key></attributes>")
             elif e.kind == "time":
                 b, u = e.value
                 out.append(f"<attributes><time><beats>{b}</beats><beat-type>{u}</beat-type></time></attributes>")
@@ -622,7 +766,7 @@ def write_staff_measure(evs: list[Ev], staff_no: int | None, voice: int, key: di
         if e.grace:
             L, a, o = e.pitches[0]
             current = seen.get((L, o), key[L])
-            acc = f"<accidental>{ {-1: 'flat', 0: 'natural', 1: 'sharp'}[a] }</accidental>" if a != current else ""
+            acc = f"<accidental>{ACC[a]}</accidental>" if a != current else ""
             seen[(L, o)] = a
             out.append(f'<note><grace slash="yes"/><pitch><step>{L}</step>{f"<alter>{a}</alter>" if a else ""}<octave>{o}</octave></pitch>'
                        f"<voice>{voice}</voice><type>eighth</type>{acc}" + (f"<staff>{staff_no}</staff>" if staff_no else "") + "</note>")
@@ -657,7 +801,7 @@ def write_staff_measure(evs: list[Ev], staff_no: int | None, voice: int, key: di
                 L, a, o = p
                 current = seen.get((L, o), key[L])
                 if a != current and not tie_stop:
-                    x.append(f"<accidental>{ {-1: 'flat', 0: 'natural', 1: 'sharp'}[a] }</accidental>")
+                    x.append(f"<accidental>{ACC[a]}</accidental>")
                 seen[(L, o)] = a
             if e.triplet:
                 x.append("<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>")
@@ -730,6 +874,8 @@ def musicxml(p: Piece) -> str:
                  "</score-part>")
     x.append("</part-list>")
 
+    keys: dict = {}
+    beats_now: dict = {}
     for i, (part, staves, low) in enumerate(zip(p.parts, parsed, lower), 1):
         x.append(f'<part id="P{i}">')
         for b in range(nbars):
@@ -756,10 +902,16 @@ def musicxml(p: Piece) -> str:
                 staff_no = s if len(staves) > 1 else None
                 lo = low[s - 1]
                 seen: dict = {}
-                write_staff_measure(evs, staff_no, 2 * s - 1, key, beat, x, "up" if lo else "", seen)
+                kd = keys.setdefault((i, s), dict(key))  # each staff follows its own key changes
+                for e in evs:  # a time change also changes how notes are beamed
+                    if isinstance(e, Ctl) and e.kind == "time":
+                        tb, tu = e.value
+                        beats_now[(i, s)] = DIV * 3 // 2 if (tu == 8 and tb % 3 == 0) else DIV * 4 // tu
+                bt = beats_now.get((i, s), beat)
+                write_staff_measure(evs, staff_no, 2 * s - 1, kd, bt, x, "up" if lo else "", seen)
                 if lo:
                     x.append(f"<backup><duration>{sum(e.dur for e in evs)}</duration></backup>")
-                    write_staff_measure(lo[b], staff_no, 2 * s, key, beat, x, "down", seen)
+                    write_staff_measure(lo[b], staff_no, 2 * s, dict(kd), bt, x, "down", seen)
             if b == nbars - 1:
                 x.append('<barline location="right"><bar-style>light-heavy</bar-style></barline>')
             x.append("</measure>")

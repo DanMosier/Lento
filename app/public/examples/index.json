@@ -110,6 +110,28 @@
       "license": "Public domain (dedicated by Cellofun.eu)"
     },
     {
+      "id": "elgar-concerto-1",
+      "title": "Cello Concerto in E minor, Op. 85: I. Adagio – Moderato",
+      "composer": "Edward Elgar",
+      "level": "Advanced",
+      "blurb": "The solo part of the first movement: the famous opening chords and recitative, the 9/8 theme that climbs through tenor and treble clef, the lyrical E major middle section and the return of the opening.",
+      "parts": [
+        "Cello"
+      ],
+      "techniques": [
+        "chords",
+        "tenor clef",
+        "treble clef",
+        "shifting",
+        "high positions"
+      ],
+      "musicxml": "elgar-concerto-1.mxl",
+      "pdf": "elgar-concerto-1.pdf",
+      "bytes": 289592,
+      "source": "Solo part arranged by Duncan McIntyre, from IMSLP (https://imslp.org/wiki/Cello_Concerto,_Op.85_(Elgar,_Edward)), licensed CC BY 3.0. Re-engraved for Lento from McIntyre's part; the 1919 Novello first edition is the public domain original.",
+      "license": "Arrangement © Duncan McIntyre, CC BY 3.0"
+    },
+    {
       "id": "vivaldi-winter-1",
       "title": "Winter (L'inverno), RV 297: I. Allegro non molto",
       "composer": "Antonio Vivaldi",
