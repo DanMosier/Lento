@@ -30,9 +30,9 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 OUT = Path(__file__).resolve().parents[1] / "public" / "examples"
-DIV = 4  # divisions per quarter note
-DUR = {"w": 16, "h": 8, "q": 4, "e": 2, "s": 1}
-TYPE = {16: "whole", 8: "half", 4: "quarter", 2: "eighth", 1: "16th"}
+DIV = 24  # divisions per quarter note (24 so triplets come out whole)
+DUR = {"w": 96, "h": 48, "q": 24, "e": 12, "s": 6, "t": 3}
+TYPE = {96: "whole", 48: "half", 24: "quarter", 12: "eighth", 6: "16th", 3: "32nd"}
 STEP = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 SHARPS = "FCGDAEB"
 CLEF = {"bass": ("F", 4), "treble": ("G", 2), "tenor": ("C", 4)}
@@ -42,6 +42,7 @@ CLEF = {"bass": ("F", 4), "treble": ("G", 2), "tenor": ("C", 4)}
 class Staff:
     music: str
     clef: str = "bass"
+    voice2: str = ""  # a second, lower voice on the same staff (x = a hidden rest to fill its gaps)
 
 
 @dataclass
@@ -67,6 +68,8 @@ class Piece:
     pickup: int = 0  # divisions in the first, short bar
     source: str = ""
     techniques: list[str] = field(default_factory=list)
+    license: str = "Public domain music; engraving CC0 1.0"
+    rights: str = "Public domain. This engraving: CC0 1.0, Lento example pieces."
 
 
 # ---------------------------------------------------------------- the pieces
@@ -90,6 +93,134 @@ PIECES: list[Piece] = [
             "A2/e B2 C#3 D3 E3 F#3 | G3/q F#3 E3 | F#3/q A2 C#3 | D3/h. | "
             "D3/q G2/e F#2 G2/q | E3/q G2/e F#2 G2/q | D3/q C3 B2 | A2/e G2 F#2 G2 A2/q | "
             "D2/e E2 F#2 G2 A2 B2 | C3/q B2 A2 | B2/e D3 G2/q F#2 | G2/h."
+        )], "Vc.")],
+    ),
+    Piece(
+        id="saint-saens-swan",
+        title="The Swan (Le Cygne), from The Carnival of the Animals",
+        composer="Camille Saint-Sa\u00ebns",
+        level="Intermediate",
+        blurb="The most famous cello solo of all, with its rippling piano part: a long, slow melody that needs smooth bows, "
+              "shifts up to the high D and a singing tone.",
+        key=1, time=(6, 4), tempo=56, tempo_word="Adagio",
+        techniques=["legato", "shifting", "tenor clef", "with piano"],
+        source="Edition for violin and piano in G by Shin-Itchiro Yokoyama, from IMSLP "
+               "(https://imslp.org/wiki/Le_carnaval_des_animaux_(Saint-Sa%C3%ABns,_Camille)), licensed CC BY 3.0. "
+               "Solo line set an octave lower for cello (the original cello register) and re-engraved for Lento.",
+        license="Edition \u00a9 Shin-Itchiro Yokoyama, CC BY 3.0; changes for Lento under CC BY 3.0",
+        rights="Edition by Shin-Itchiro Yokoyama (CC BY 3.0, https://creativecommons.org/licenses/by/3.0/). "
+               "Cello version and engraving for Lento example pieces, CC BY 3.0.",
+        parts=[
+            Part("Cello", [Staff(
+            "R | (G4/q F#4 B3) (E4 D4 G3) | (A3~/h A3/e B3) C4/h r/q | E3/h (F#3/e G3) (A3 B3 C4 D4 E4 F#4) | "
+            "B4~/h. B4/e r/e r/q r/q | (G4/q F#4 B3) (E4 D4 G3) | (A#3~/h A#3/e B3) C#4/h. | "
+            "(F#3/q. G#3/e A#3 B3) (C#4 D4 E4 F#4 G#4 A#4) | D5~/h. D5/e r/e r/q r/q | (D5/q B4 G4) (E4 F#4 G4) | "
+            "(D4~/h D4/e E4) F#4/h r/q | (C5/q A4 F4) (D4 E4 F4) | (C4~/h C4/e D4) E4/h r/q | "
+            "(E4/q A3 B3) C4/h (D4/e E4 | F#4/h. E4/h) r/q | (E4/q A3 B3) C#4/h (D4/e E4 | F4/h. F#4/h.) | "
+            "(G4/q F#4 B3) (E4 D4 G3) | (A3~/h A3/e B3) C4/h r/q | E3/h (F#3/e G3) (A3 B3 C4 D4 E4 F#4) | "
+            "B4/w. | (B4/q A4 E4) (G4 F#4 C4) | (E4/q D4 G3) (A3 B3 G3) | B3/h. (C4/q D4 B3) | "
+            "E4/h. %tempo=Lento:40 (E4/q F#4 D4) | %tempo=a_tempo:56 (G4~/w. | G4/h. G4/e) r/e r/q r/q | R!",
+                clef="tenor",
+            )], "Vc."),
+            Part("Piano", [Staff(
+            "B3/s D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 | "
+            "B3/s D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 | "
+            "C4/s E4 C5 A4 C4 E4 C5 A4 C4 E4 C5 A4 C4 E4 C5 A4 C4 E4 C5 A4 C4 E4 C5 A4 | "
+            "C4/s E4 C5 A4 C4 E4 C5 A4 C4 E4 C5 A4 C4 F#4 C5 A4 C4 F#4 C5 A4 C4 F#4 C5 A4 | "
+            "B3/s D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 | "
+            "B3/s D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 | "
+            "C#4/s E4 C#5 A#4 C#4 E4 C#5 A#4 C#4 E4 C#5 A#4 C#4 E4 C#5 A#4 C#4 E4 C#5 A#4 C#4 E4 C#5 A#4 | "
+            "B3/s D4 B4 F#4 B3 D4 B4 F#4 B3 D4 B4 F#4 A#3 E4 A#4 F#4 A#3 E4 A#4 F#4 A#3 E4 A#4 F#4 | "
+            "D4/s F#4 B4 F#4 D4 F#4 B4 F#4 D4 F#4 B4 F#4 D4 F#4 B4 F#4 D4 F#4 B4 F#4 D4 F#4 B4 F#4 | "
+            "D4/s G4 D5 B4 D4 G4 D5 B4 D4 G4 D5 B4 C#4 E4 C#5 G4 C#4 E4 C#5 G4 C#4 E4 C#5 G4 | "
+            "C4/s D4 C5 G4 C4 D4 C5 G4 C4 D4 C5 G4 C4 D4 C5 F#4 C4 D4 C5 F#4 C4 D4 C5 F#4 | "
+            "C4/s F4 C5 A4 C4 F4 C5 A4 C4 F4 C5 A4 B3 D4 B4 F4 B3 D4 B4 F4 B3 D4 B4 F4 | "
+            "Bb3/s C4 Bb4 F4 Bb3 C4 Bb4 F4 Bb3 C4 Bb4 F4 Bb3 C4 Bb4 E4 Bb3 C4 Bb4 E4 Bb3 C4 Bb4 E4 | "
+            "A3/s E4 A4 E4 A3 E4 A4 E4 A3 B3 A4 D4 A3 C4 A4 E4 A3 C4 A4 E4 A3 C4 A4 E4 | "
+            "A3/s D4 A4 F#4 A3 D4 A4 F#4 A3 D4 A4 F#4 A3 C4 A4 E4 A3 C4 A4 E4 A3 C4 A4 E4 | "
+            "A3/s B3 A4 D4 A3 B3 A4 D4 A3 B3 A4 D4 A3 C#4 A4 E4 A3 C#4 A4 E4 A3 C#4 A4 E4 | "
+            "A3/s D4 A4 F4 B3 D4 A4 F4 C4 D4 A4 F4 C4 D4 A4 F#4 C4 D4 B4 F#4 C4 D4 C5 F#4 | "
+            "B3/s D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 | "
+            "C4/s E4 C5 A4 C4 E4 C5 A4 C4 E4 C5 A4 C4 E4 C5 A4 C4 E4 C5 A4 C4 E4 C5 A4 | "
+            "C4/s E4 C5 A4 C4 E4 C5 A4 C4 E4 C5 A4 C4 F#4 C5 A4 C4 F#4 C5 A4 C4 F#4 C5 A4 | "
+            "B3/s D4 B4 F4 B3 D4 B4 F4 B3 D4 B4 A4 D4 G#4 D5 B4 D4 G#4 D5 B4 D4 G#4 D5 B4 | "
+            "C4/s E4 C5 A4 C4 E4 C5 A4 C4 E4 C5 A4 C4 F#4 C5 A4 C4 F#4 C5 A4 C4 F#4 C5 A4 | "
+            "B3/s D4 B4 G4 B3 D4 B4 G4 B3 D4 B4 G4 [A3,C4,G4]/h. | "
+            "B3/s D4 B4 G4 D4 G4 D5 B4 G4 B4 G5 D5 r/h. | "
+            "B3/s E4 B4 G4 E4 G4 E5 B4 G4 B4 G5 E5 [A4,C5]/e r/e r/q r/q | "
+            "r/q E6/s G6 E7 B6 D6 G6 D7 B6 B5 E6 B6 G6 B5 D6 B6 G6 E5 G5 E6 B5 | "
+            "D5/s G5 D6 B5 B4 E5 B5 G5 B4 D5 B5 G5 E4 G4 E5 B4 D4 G4 D5 B4 B3 D4 B4 G4 | "
+            "B3/e r/e r/q r/q r/h.!",
+                clef="treble",
+            ), Staff(
+            "G2/e D3 G3 D3 G2 D3 G2 D3 G3 D3 G2 D3 | "
+            "G2/e D3 G3 D3 G2 D3 G2 D3 G3 D3 G2 D3 | "
+            "G2/e E3 A3 E3 G2 E3 G2 E3 A3 E3 G2 E3 | "
+            "G2/e E3 A3 E3 G2 E3 G2 D3 A3 D3 G2 D3 | "
+            "G2/e D3 G3 D3 G2 D3 G2 D3 G3 D3 G2 D3 | "
+            "G2/e D3 G3 D3 G2 D3 G2 D3 G3 D3 G2 D3 | "
+            "G2/e E3 A#3 E3 G2 E3 F#2 E3 A#3 E3 F#2 E3 | "
+            "F#2/e D3 F#3 D3 F#2 D3 F#2 C#3 F#3 C#3 F#2 C#3 | "
+            "B2/e F#3 B3 F#3 B2 F#3 B2 F#3 B3 F#3 B2 F#3 | "
+            "B2/e D3 B3 D3 B2 D3 Bb2 D3 Bb3 D3 Bb2 D3 | "
+            "A2/e D3 A3 D3 A2 D3 D2 D3 A3 D3 D2 D3 | "
+            "A2/e C3 A3 C3 A2 C3 Ab2 C3 Ab3 C3 Ab2 C3 | "
+            "G2/e C3 G3 C3 G2 C3 C2 C3 G3 C3 C2 C3 | "
+            "F2/e A2 F3 A2 F2 A2 E2 A2 E3 A2 E2 A2 | "
+            "D2/e A2 D3 A2 D2 A2 E2 A2 E3 A2 E2 A2 | "
+            "F2/e A2 F3 A2 F2 A2 E2 A2 E3 A2 E2 A2 | "
+            "D2/e A2 D3 A2 D2 A2 C3 C2 B2 B1 A2 A1 | "
+            "G2/e D3 G3 D3 G2 D3 G2 D3 G3 D3 G2 D3 | "
+            "G2/e E3 A3 E3 G2 E3 G2 E3 A3 E3 G2 E3 | "
+            "G2/e E3 A3 E3 G2 E3 G2 D3 A3 D3 G2 D3 | "
+            "G2/e D3 G3 D3 F2 B2 E2 B2 G#3 B2 E2 B2 | "
+            "A2/e E3 A3 E3 A2 E3 A2 F#3 A3 F#3 A2 F#3 | "
+            "B2/e D3 G3 D3 B2 D3 [E2,E3]/h. | "
+            "^D2 D3/e G3 B3 G3 D4 B3 r/h. | "
+            "[D2,D3]/q r/q r/q D4/e r/e r/q r/q | "
+            "r/q %clef=treble B5/e E5 B5 D5 E5 B4 D5 B4 B4 E4 | "
+            "B4/e D4 %clef=bass E4 B3 D4 B3 B3 E3 B3 D3 G3 D3 | "
+            "G2/e r/e r/q r/q r/h.!",
+            )], "Pno.", instrument="piano"),
+        ],
+    ),
+    Piece(
+        id="bach-arioso",
+        title="Arioso (Sinfonia from Cantata BWV 156)",
+        composer="Johann Sebastian Bach, arr. D. S. Zelinsky",
+        level="Intermediate",
+        blurb="Bach's slow, singing Arioso arranged for cello alone, in F major: a long melody with double stops, "
+              "a short tenor clef passage and lots of tied notes to sustain.",
+        key=-1, time=(4, 4), tempo=50, tempo_word="Adagio",
+        techniques=["double stops", "tenor clef", "legato", "phrasing"],
+        source="Arrangement for cello solo by D. S. Zelinsky, from IMSLP "
+               "(https://imslp.org/wiki/Ich_steh_mit_einem_Fu%C3%9F_im_Grabe,_BWV_156_(Bach,_Johann_Sebastian)), "
+               "licensed CC BY-SA 4.0. Re-engraved for Lento from Zelinsky's score.",
+        license="Arrangement © D. S. Zelinsky, CC BY-SA 4.0",
+        rights="Arrangement by D. S. Zelinsky, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). "
+               "This engraving: CC BY-SA 4.0, Lento example pieces.",
+        parts=[Part("Cello", [Staff(
+            "[F3,A3~]/q A3/s (Bb3 C4 D4) [E3,G3~]/q G3/s (A3 Bb3 C4) | "
+            "F3/e (F4/s D4) [D3,Bb3~]/q Bb3/s (G4 E4 C4) [E3,Bb3]/e* (A3/s Bb3) | "
+            "A3/e (G3/s F3) r/q [D3,F4~]/q F4/s (D4 E4 F4) | "
+            "[B2,G3~]/q G3/s (B3 D4 F4) [G3,E4~]/q E4/s (C4 A3 G3) | "
+            "[A2,F3~]/q F3/s (A3 C4 E4) [F3,D4~]/q D4/s (B3 G3 F3) | "
+            "(E3/s G3) (B3 C4) [E3,C4~]/q C4/s (D4 F4 A4) B3/e. C4/s | "
+            "[E3,C4]/q Bb2/e A2 [A3,Eb4~]/q Eb4/s (C4 A3 G3) | "
+            "[D3,F#3~]/q F#3/s (G3 A3 Bb3) (C4 D4 Eb4 F#4) A4/e C4 | "
+            "[G3,Bb3]/e (A3/s G3) %clef=tenor [D3,Bb4~]/q (Bb4/s A4 G4 A4/t F#4) [Bb3,G4~]/q | "
+            "G4/s (F4 Eb4 D4) (C4 Bb3 A3) F#4 (G4/e. A4/s) (A4/e. G4/s) | "
+            "[G3,G4]/q r/e %clef=bass F3/e [E3,Bb3~]/q Bb3/s (A3 G3 Bb3) | "
+            "[F3,A3~]/q A3/s (F3 G3 A3) (Bb3 C4 D4 Eb4) (F4/s Eb4/t D4) Eb4~/e | "
+            "Eb4/e D4 r/s (G3 A3 Bb3) (E3/s3 D3 E3) (F3 E3 F3) (G3 F3 G3) (A3 G3 A3) | "
+            "(Bb3/s3 A3 Bb3) G4~/e G4/s (A3 Bb3 G3) (A3/s C4) (F4 D4) (C4 Bb3) (E4 F4) | "
+            "A3/e G3 r/e E3/e [F3,A3~]/q A3/s (Bb3 C4 D4) | "
+            "[E3,G3~]/q G3/s (A3 Bb3 C4) F3/e (F4/s D4) Bb3~/q | "
+            "Bb3/s (G4 E4 C4) Bb3/e (A3/s Bb3) (A3/s C4) (A3 F3) Eb3/e (D3/s Eb3) | "
+            "(D3/s E3) (E3 F3) [Ab2,F3~]/q F3/s (E3 F3 D3) E3/e. F3~/s | "
+            "F3/s (A3 D4 B3) C4~/q C4/s (F4 D4 Bb3) [C3,A3]/e (G3/s F3) | "
+            "[A2,F3]/w",
+            voice2="X*5 | x/h x/q G2/q | X*3 | x/h D4/e x/e D3/e x/e | X*5 | x/h x/q D3/e C3 | X | x/h x/q C3/e x/e | X*2",
         )], "Vc.")],
     ),
 ]
@@ -314,13 +445,27 @@ def write_mxl(path: Path, xml: str) -> None:
 class Ev:
     pitches: list[tuple[str, int, int]]  # (letter, alter, octave); empty = rest
     dur: int
-    tie_start: bool = False
-    tie_stop: bool = False
+    tie_start: set = field(default_factory=set)  # indices into pitches that tie on to the next note
+    tie_stop: set = field(default_factory=set)  # indices into pitches tied from the note before
     slur_start: bool = False
     slur_stop: bool = False
+    grace: bool = False
+    fermata: bool = False
+    whole_bar: bool = False  # a rest filling the bar, whatever its length
+    hidden: bool = False  # a rest that isn't printed (x), to fill a second voice's gaps
+    triplet: bool = False
+    trill: bool = False
 
 
-TOKEN = re.compile(r"^(\()?(r|\[[^\]]+\]|[A-G][#b]?\d)(~)?(?:/([whqes])(\.)?)?(\))?$")
+@dataclass
+class Ctl:
+    """A change inside a bar: clef, time signature or tempo."""
+    kind: str
+    value: object
+    dur: int = 0
+
+
+TOKEN = re.compile(r"^(\()?(\^)?(r|x|\[[^\]]+\]|[A-G][#b]?\d)(~)?(?:/([whqest])(\.|3)?)?(!)?(\*)?(\))?$")
 
 
 def parse_pitch(s: str) -> tuple[str, int, int]:
@@ -330,34 +475,72 @@ def parse_pitch(s: str) -> tuple[str, int, int]:
     return m.group(1), {"": 0, "#": 1, "b": -1}[m.group(2)], int(m.group(3))
 
 
-def parse_staff(music: str, bar: int, pickup: int, where: str) -> list[list[Ev]]:
-    bars: list[list[Ev]] = []
+def parse_staff(music: str, bar: int, pickup: int, where: str) -> list[list]:
+    """Bars of events (Ev) and changes (Ctl). Also: R = a bar's rest, R*5 = five of them, ^A4 = a grace note,
+    ! after a note = fermata, * = trill, /s3 = a sixteenth triplet note, x = hidden rest, [E3,C4~] = tie one note
+    of a chord, %clef=tenor, %time=9/8 (at the start of a bar), %tempo=Moderato:66:q. (word:bpm:unit)."""
+    bars: list[list] = []
     dur = DIV
-    tie_next = False
-    for n, chunk in enumerate(music.split("|")):
-        evs: list[Ev] = []
-        for tok in chunk.split():
+    triplet = False
+    tie_next: set = set()  # pitches tied on from the last note
+    chunks = music.split("|")
+    for n, chunk in enumerate(chunks):
+        toks = chunk.split()
+        repeat = 1
+        evs: list = []
+        for tok in toks:
+            if tok.startswith("%"):
+                kind, _, val = tok[1:].partition("=")
+                if kind == "time":
+                    b, u = (int(v) for v in val.split("/"))
+                    bar = b * DIV * 4 // u
+                    evs.append(Ctl("time", (b, u)))
+                elif kind == "clef":
+                    evs.append(Ctl("clef", val))
+                elif kind == "tempo":
+                    word, bpm, unit = (val.split(":") + ["", "q"][len(val.split(":")) - 1:])[:3]
+                    evs.append(Ctl("tempo", (word.replace("_", " "), int(bpm) if bpm else 0, unit)))
+                else:
+                    raise ValueError(f"{where}: unknown {tok!r}")
+                continue
+            if re.fullmatch(r"[RX](\*\d+)?!?", tok):  # X = a hidden bar's rest, for a second voice; R! = with a fermata
+                repeat = int(tok[2:].rstrip("!")) if len(tok.rstrip("!")) > 1 else 1
+                evs.append(Ev([], bar, whole_bar=True, hidden=tok[0] == "X", fermata=tok.endswith("!")))
+                continue
             m = TOKEN.match(tok)
             if not m:
                 raise ValueError(f"{where}: can't read {tok!r}")
-            open_, body, tie, d, dot, close = m.groups()
+            open_, grace, body, tie, d, dot, ferm, trill, close = m.groups()
+            if grace:
+                evs.append(Ev([parse_pitch(body)], 0, grace=True))
+                continue
             if d:
-                dur = DUR[d] * 3 // 2 if dot else DUR[d]
-            if body == "r":
+                dur = DUR[d] * 3 // 2 if dot == "." else DUR[d] * 2 // 3 if dot == "3" else DUR[d]
+                triplet = dot == "3"
+            ties: set = set()
+            if body in ("r", "x"):
                 pitches = []
             elif body.startswith("["):
-                pitches = [parse_pitch(p) for p in body[1:-1].split(",")]
+                names = body[1:-1].split(",")
+                pitches = [parse_pitch(p.rstrip("~")) for p in names]
+                ties = {i for i, p in enumerate(names) if p.endswith("~")}
             else:
                 pitches = [parse_pitch(body)]
-            evs.append(Ev(pitches, dur, tie_start=bool(tie), tie_stop=tie_next, slur_start=bool(open_), slur_stop=bool(close)))
-            tie_next = bool(tie)
+            if tie:
+                ties = set(range(len(pitches)))
+            evs.append(Ev(pitches, dur, tie_start=ties, tie_stop={i for i, p in enumerate(pitches) if p in tie_next},
+                          slur_start=bool(open_), slur_stop=bool(close), fermata=bool(ferm), hidden=body == "x",
+                          triplet=triplet, trill=bool(trill)))
+            tie_next = {pitches[i] for i in ties}
         want = pickup if (n == 0 and pickup) else bar
-        last = n == len(music.split("|")) - 1
+        last = n == len(chunks) - 1
         got = sum(e.dur for e in evs)
         # The last bar of a piece with a pickup is short by the pickup.
         if got != want and not (last and pickup and got == bar - pickup):
-            raise ValueError(f"{where}: bar {n + (0 if pickup else 1)} has {got} divisions, wants {want}")
+            raise ValueError(f"{where}: bar {len(bars) + (0 if pickup else 1)} has {got} divisions, wants {want}: {chunk.strip()}")
         bars.append(evs)
+        for _ in range(repeat - 1):
+            bars.append([Ev([], bar, whole_bar=True, hidden=evs[-1].hidden)])
     return bars
 
 
@@ -374,10 +557,11 @@ def beam_groups(evs: list[Ev], beat: int) -> list[str | None]:
     """begin/continue/end for runs of eighths and shorter inside one beat."""
     out: list[str | None] = [None] * len(evs)
     t = 0
-    groups: dict[int, list[int]] = {}
+    groups: dict[tuple[int, int], list[int]] = {}
     for i, e in enumerate(evs):
-        if e.dur < DIV and e.pitches:
-            groups.setdefault(t // beat, []).append(i)
+        if isinstance(e, Ev) and 0 < e.dur < DIV and e.pitches:
+            # a triplet is beamed on its own
+            groups.setdefault((t // beat, t // (e.dur * 3) if e.triplet else -1), []).append(i)
         t += e.dur
     for idx in groups.values():
         # split at rests already excluded; need consecutive indices
@@ -387,6 +571,13 @@ def beam_groups(evs: list[Ev], beat: int) -> list[str | None]:
                 runs[-1].append(i)
             else:
                 runs.append([i])
+        merged: list[list[int]] = []
+        for r in runs:  # a clef change or grace note between two beamed notes doesn't break the beam
+            if merged and all(not isinstance(evs[j], Ev) or evs[j].grace for j in range(merged[-1][-1] + 1, r[0])):
+                merged[-1] += r
+            else:
+                merged.append(r)
+        runs = merged
         for r in runs:
             if len(r) < 2:
                 continue
@@ -405,25 +596,59 @@ def note_type(dur: int) -> tuple[str, bool]:
 
 
 def write_staff_measure(evs: list[Ev], staff_no: int | None, voice: int, key: dict[str, int], beat: int,
-                        out: list[str]) -> None:
-    seen: dict[tuple[str, int], int] = {}  # accidentals already shown in this bar
+                        out: list[str], stem: str = "", seen: dict | None = None) -> None:
+    seen = {} if seen is None else seen  # accidentals already shown in this bar
+    trip = 0  # notes into the current triplet
     beams = beam_groups(evs, beat)
     for e, beam in zip(evs, beams):
-        typ, dotted = note_type(e.dur)
+        if isinstance(e, Ctl):
+            if e.kind == "clef":
+                sign, line = CLEF[e.value]
+                out.append(f'<attributes><clef{f" number={chr(34)}{staff_no}{chr(34)}" if staff_no else ""}><sign>{sign}</sign><line>{line}</line></clef></attributes>')
+            elif e.kind == "time":
+                b, u = e.value
+                out.append(f"<attributes><time><beats>{b}</beats><beat-type>{u}</beat-type></time></attributes>")
+            elif e.kind == "tempo":
+                word, bpm, unit = e.value
+                q = round(bpm * {"q": 1, "q.": 1.5, "h": 2, "e": 0.5}[unit]) if bpm else 0
+                out.append(f'<direction placement="above"><direction-type><words font-weight="bold">{escape(word)}</words></direction-type>'
+                           + (f'<sound tempo="{q}"/>' if q else "") + "</direction>")
+            continue
+        if e.whole_bar:
+            out.append(f'<note{" print-object=" + chr(34) + "no" + chr(34) if e.hidden else ""}><rest measure="yes"/><duration>{e.dur}</duration><voice>{voice}</voice>'
+                       + (f"<staff>{staff_no}</staff>" if staff_no else "")
+                       + ('<notations><fermata type="upright"/></notations>' if e.fermata else "") + "</note>")
+            continue
+        if e.grace:
+            L, a, o = e.pitches[0]
+            current = seen.get((L, o), key[L])
+            acc = f"<accidental>{ {-1: 'flat', 0: 'natural', 1: 'sharp'}[a] }</accidental>" if a != current else ""
+            seen[(L, o)] = a
+            out.append(f'<note><grace slash="yes"/><pitch><step>{L}</step>{f"<alter>{a}</alter>" if a else ""}<octave>{o}</octave></pitch>'
+                       f"<voice>{voice}</voice><type>eighth</type>{acc}" + (f"<staff>{staff_no}</staff>" if staff_no else "") + "</note>")
+            continue
+        if e.triplet:
+            typ, dotted = note_type(e.dur * 3 // 2)
+            trip += 1
+        else:
+            typ, dotted = note_type(e.dur)
+            trip = 0
         chord_notes = e.pitches or [None]
         for k, p in enumerate(chord_notes):
             x = ["<note>"]
             if k:
                 x.append("<chord/>")
             if p is None:
+                x[0] = '<note print-object="no">' if e.hidden else "<note>"
                 x.append("<rest/>")
             else:
                 L, a, o = p
                 x.append(f"<pitch><step>{L}</step>{f'<alter>{a}</alter>' if a else ''}<octave>{o}</octave></pitch>")
             x.append(f"<duration>{e.dur}</duration>")
-            if p is not None and e.tie_stop:
+            tie_stop, tie_start = k in e.tie_stop, k in e.tie_start
+            if tie_stop:
                 x.append('<tie type="stop"/>')
-            if p is not None and e.tie_start:
+            if tie_start:
                 x.append('<tie type="start"/>')
             x.append(f"<voice>{voice}</voice><type>{typ}</type>")
             if dotted:
@@ -431,22 +656,34 @@ def write_staff_measure(evs: list[Ev], staff_no: int | None, voice: int, key: di
             if p is not None:
                 L, a, o = p
                 current = seen.get((L, o), key[L])
-                if a != current and not e.tie_stop:
+                if a != current and not tie_stop:
                     x.append(f"<accidental>{ {-1: 'flat', 0: 'natural', 1: 'sharp'}[a] }</accidental>")
                 seen[(L, o)] = a
+            if e.triplet:
+                x.append("<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>")
+            if stem and p is not None:
+                x.append(f"<stem>{stem}</stem>")
             if staff_no:
                 x.append(f"<staff>{staff_no}</staff>")
             if beam and k == 0:
                 x.append(f'<beam number="1">{beam}</beam>')
             nots = []
-            if p is not None and e.tie_stop:
+            if tie_stop:
                 nots.append('<tied type="stop"/>')
-            if p is not None and e.tie_start:
+            if tie_start:
                 nots.append('<tied type="start"/>')
+            if k == 0 and e.triplet and trip % 3 == 1:
+                nots.append('<tuplet type="start" bracket="no"/>')
+            if k == 0 and e.triplet and trip % 3 == 0:
+                nots.append('<tuplet type="stop"/>')
             if k == 0 and e.slur_start:
                 nots.append('<slur type="start" number="1"/>')
             if k == 0 and e.slur_stop:
                 nots.append('<slur type="stop" number="1"/>')
+            if k == 0 and e.fermata:
+                nots.append('<fermata type="upright"/>')
+            if k == 0 and e.trill:
+                nots.append("<ornaments><trill-mark/></ornaments>")
             if nots:
                 x.append(f"<notations>{''.join(nots)}</notations>")
             x.append("</note>")
@@ -460,6 +697,12 @@ def musicxml(p: Piece) -> str:
     key = key_alters(p.key)
     parsed = [[parse_staff(s.music, bar, p.pickup, f"{p.id}/{part.name}/staff {i + 1}") for i, s in enumerate(part.staves)]
               for part in p.parts]
+    lower = [[parse_staff(s.voice2, bar, p.pickup, f"{p.id}/{part.name}/staff {i + 1} voice 2") if s.voice2 else None
+              for i, s in enumerate(part.staves)] for part in p.parts]
+    for staves, low in zip(parsed, lower):
+        for st, lo in zip(staves, low):
+            if lo is not None and len(lo) != len(st):
+                raise ValueError(f"{p.id}: voice 2 has {len(lo)} bars, voice 1 has {len(st)}")
     counts = {len(b) for staves in parsed for b in staves}
     if len(counts) != 1:
         raise ValueError(f"{p.id}: parts have different numbers of bars: {counts}")
@@ -472,7 +715,7 @@ def musicxml(p: Piece) -> str:
          f'<movement-title>{escape(p.title)}</movement-title>',
          "<identification>",
          f'<creator type="composer">{escape(p.composer)}</creator>',
-         "<rights>Public domain. This engraving: CC0 1.0, Lento example pieces.</rights>",
+         f"<rights>{escape(p.rights)}</rights>",
          "<encoding><software>Lento build_examples.py</software></encoding>",
          "</identification>",
          f'<credit page="1"><credit-type>title</credit-type><credit-words default-x="1050" default-y="2900" justify="center" valign="top" font-size="20">{escape(p.title)}</credit-words></credit>',
@@ -487,7 +730,7 @@ def musicxml(p: Piece) -> str:
                  "</score-part>")
     x.append("</part-list>")
 
-    for i, (part, staves) in enumerate(zip(p.parts, parsed), 1):
+    for i, (part, staves, low) in enumerate(zip(p.parts, parsed, lower), 1):
         x.append(f'<part id="P{i}">')
         for b in range(nbars):
             num = b if p.pickup else b + 1
@@ -507,10 +750,16 @@ def musicxml(p: Piece) -> str:
                     # A tempo word rather than a metronome mark: the PDF engraver has no font for the note glyph.
                     x.append(f'<direction placement="above"><direction-type><words font-weight="bold">{escape(p.tempo_word)}</words></direction-type>'
                              f'<sound tempo="{q_tempo}"/></direction>')
-            for s, evs in enumerate(staves[b] if False else [st[b] for st in staves], 1):
+            for s, evs in enumerate([st[b] for st in staves], 1):
                 if s > 1:
                     x.append(f"<backup><duration>{sum(e.dur for e in staves[s - 2][b])}</duration></backup>")
-                write_staff_measure(evs, s if len(staves) > 1 else None, s, key, beat, x)
+                staff_no = s if len(staves) > 1 else None
+                lo = low[s - 1]
+                seen: dict = {}
+                write_staff_measure(evs, staff_no, 2 * s - 1, key, beat, x, "up" if lo else "", seen)
+                if lo:
+                    x.append(f"<backup><duration>{sum(e.dur for e in evs)}</duration></backup>")
+                    write_staff_measure(lo[b], staff_no, 2 * s, key, beat, x, "down", seen)
             if b == nbars - 1:
                 x.append('<barline location="right"><bar-style>light-heavy</bar-style></barline>')
             x.append("</measure>")
@@ -552,16 +801,22 @@ def main() -> None:
     index = []
     for p in PIECES:
         xml = musicxml(p)
-        (OUT / f"{p.id}.musicxml").write_text(xml, encoding="utf-8")
-        (OUT / f"{p.id}.pdf").write_bytes(engrave_pdf(xml, p.title, p.composer))
+        name = f"{p.id}.mxl" if len(xml) > 40_000 else f"{p.id}.musicxml"  # bigger scores go compressed
+        for old in (OUT / f"{p.id}.mxl", OUT / f"{p.id}.musicxml"):
+            old.unlink(missing_ok=True)
+        if name.endswith(".mxl"):
+            write_mxl(OUT / name, xml)
+        else:
+            (OUT / name).write_text(xml, encoding="utf-8")
+        (OUT / f"{p.id}.pdf").write_bytes(engrave_pdf(xml, p.title, p.composer, p.license))
         index.append({
             "id": p.id, "title": p.title, "composer": p.composer, "level": p.level, "blurb": p.blurb,
             "parts": [part.name for part in p.parts], "techniques": p.techniques,
-            "musicxml": f"{p.id}.musicxml", "pdf": f"{p.id}.pdf",
-            "bytes": (OUT / f"{p.id}.musicxml").stat().st_size + (OUT / f"{p.id}.pdf").stat().st_size,
-            "source": p.source, "license": "Public domain music; engraving CC0 1.0",
+            "musicxml": name, "pdf": f"{p.id}.pdf",
+            "bytes": (OUT / name).stat().st_size + (OUT / f"{p.id}.pdf").stat().st_size,
+            "source": p.source, "license": p.license,
         })
-        print(f"{p.id}: {len(xml) // 1024} KB MusicXML, PDF written")
+        print(f"{p.id}: {(OUT / name).stat().st_size // 1024} KB {name}, PDF written")
     for p in IMPORTS:
         xml = clean_import(p)
         write_mxl(OUT / f"{p.id}.mxl", xml)
@@ -574,6 +829,8 @@ def main() -> None:
             "source": p.source, "license": p.license,
         })
         print(f"{p.id}: {(OUT / f'{p.id}.mxl').stat().st_size // 1024} KB .mxl, PDF written")
+    order = {"Beginner": 0, "Easy": 1, "Intermediate": 2, "Advanced": 3}
+    index.sort(key=lambda e: order.get(e["level"], 9))
     (OUT / "index.json").write_text(json.dumps({"version": 1, "pieces": index}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 

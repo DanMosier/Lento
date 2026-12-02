@@ -17,9 +17,52 @@
       ],
       "musicxml": "minuet-in-g.musicxml",
       "pdf": "minuet-in-g.pdf",
-      "bytes": 60921,
+      "bytes": 61046,
       "source": "Notebook for Anna Magdalena Bach (1725). Melody set two octaves lower for cello. Engraved for Lento.",
       "license": "Public domain music; engraving CC0 1.0"
+    },
+    {
+      "id": "saint-saens-swan",
+      "title": "The Swan (Le Cygne), from The Carnival of the Animals",
+      "composer": "Camille Saint-Saëns",
+      "level": "Intermediate",
+      "blurb": "The most famous cello solo of all, with its rippling piano part: a long, slow melody that needs smooth bows, shifts up to the high D and a singing tone.",
+      "parts": [
+        "Cello",
+        "Piano"
+      ],
+      "techniques": [
+        "legato",
+        "shifting",
+        "tenor clef",
+        "with piano"
+      ],
+      "musicxml": "saint-saens-swan.mxl",
+      "pdf": "saint-saens-swan.pdf",
+      "bytes": 250404,
+      "source": "Edition for violin and piano in G by Shin-Itchiro Yokoyama, from IMSLP (https://imslp.org/wiki/Le_carnaval_des_animaux_(Saint-Sa%C3%ABns,_Camille)), licensed CC BY 3.0. Solo line set an octave lower for cello (the original cello register) and re-engraved for Lento.",
+      "license": "Edition © Shin-Itchiro Yokoyama, CC BY 3.0; changes for Lento under CC BY 3.0"
+    },
+    {
+      "id": "bach-arioso",
+      "title": "Arioso (Sinfonia from Cantata BWV 156)",
+      "composer": "Johann Sebastian Bach, arr. D. S. Zelinsky",
+      "level": "Intermediate",
+      "blurb": "Bach's slow, singing Arioso arranged for cello alone, in F major: a long melody with double stops, a short tenor clef passage and lots of tied notes to sustain.",
+      "parts": [
+        "Cello"
+      ],
+      "techniques": [
+        "double stops",
+        "tenor clef",
+        "legato",
+        "phrasing"
+      ],
+      "musicxml": "bach-arioso.mxl",
+      "pdf": "bach-arioso.pdf",
+      "bytes": 71593,
+      "source": "Arrangement for cello solo by D. S. Zelinsky, from IMSLP (https://imslp.org/wiki/Ich_steh_mit_einem_Fu%C3%9F_im_Grabe,_BWV_156_(Bach,_Johann_Sebastian)), licensed CC BY-SA 4.0. Re-engraved for Lento from Zelinsky's score.",
+      "license": "Arrangement © D. S. Zelinsky, CC BY-SA 4.0"
     },
     {
       "id": "bach-prelude-1007",
@@ -39,31 +82,6 @@
       "pdf": "bach-prelude-1007.pdf",
       "bytes": 162244,
       "source": "Clean playing edition by Cellofun.eu (2021), from IMSLP, dedicated by Cellofun.eu to the public domain: https://imslp.org/wiki/Cello_Suite_No.1_in_G_major,_BWV_1007_(Bach,_Johann_Sebastian)",
-      "license": "Public domain (dedicated by Cellofun.eu)"
-    },
-    {
-      "id": "vivaldi-winter-1",
-      "title": "Winter (L'inverno), RV 297: I. Allegro non molto",
-      "composer": "Antonio Vivaldi",
-      "level": "Advanced",
-      "blurb": "Shivering repeated notes in the strings, then fast solo runs and broken chords. Full score from The Four Seasons, with the solo part for cello, down a fourth in C minor: solo cello, two violin parts, viola, cellos, bass and harpsichord.",
-      "parts": [
-        "Solo Cello",
-        "Violin I",
-        "Violin II",
-        "Viola",
-        "Cellos",
-        "Bass",
-        "Harpsichord"
-      ],
-      "techniques": [
-        "full score",
-        "with strings"
-      ],
-      "musicxml": "vivaldi-winter-1.mxl",
-      "pdf": "vivaldi-winter-1.pdf",
-      "bytes": 939744,
-      "source": "Transcription for cello soloist and strings by Cellofun.eu (2026), from IMSLP, dedicated by Cellofun.eu to the public domain: https://imslp.org/wiki/Violin_Concerto_in_F_minor,_RV_297_(Vivaldi,_Antonio)",
       "license": "Public domain (dedicated by Cellofun.eu)"
     },
     {
@@ -88,6 +106,31 @@
       "musicxml": "vivaldi-winter-2.mxl",
       "pdf": "vivaldi-winter-2.pdf",
       "bytes": 271921,
+      "source": "Transcription for cello soloist and strings by Cellofun.eu (2026), from IMSLP, dedicated by Cellofun.eu to the public domain: https://imslp.org/wiki/Violin_Concerto_in_F_minor,_RV_297_(Vivaldi,_Antonio)",
+      "license": "Public domain (dedicated by Cellofun.eu)"
+    },
+    {
+      "id": "vivaldi-winter-1",
+      "title": "Winter (L'inverno), RV 297: I. Allegro non molto",
+      "composer": "Antonio Vivaldi",
+      "level": "Advanced",
+      "blurb": "Shivering repeated notes in the strings, then fast solo runs and broken chords. Full score from The Four Seasons, with the solo part for cello, down a fourth in C minor: solo cello, two violin parts, viola, cellos, bass and harpsichord.",
+      "parts": [
+        "Solo Cello",
+        "Violin I",
+        "Violin II",
+        "Viola",
+        "Cellos",
+        "Bass",
+        "Harpsichord"
+      ],
+      "techniques": [
+        "full score",
+        "with strings"
+      ],
+      "musicxml": "vivaldi-winter-1.mxl",
+      "pdf": "vivaldi-winter-1.pdf",
+      "bytes": 939744,
       "source": "Transcription for cello soloist and strings by Cellofun.eu (2026), from IMSLP, dedicated by Cellofun.eu to the public domain: https://imslp.org/wiki/Violin_Concerto_in_F_minor,_RV_297_(Vivaldi,_Antonio)",
       "license": "Public domain (dedicated by Cellofun.eu)"
     },
