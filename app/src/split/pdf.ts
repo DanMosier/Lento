@@ -5,26 +5,10 @@
  * off the page. It copies pages without changing them, and it copes with the permission-locked PDFs many free
  * sheet music sites publish.
  */
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import { pdfjs, type PdfDoc } from "../core/pdf";
 import type { Bookmark } from "./plan";
 
-type PdfJs = typeof import("pdfjs-dist");
-let lib: Promise<PdfJs> | null = null;
-
-function pdfjs(): Promise<PdfJs> {
-  lib ??= Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")])
-    .then(([m, worker]) => {
-      m.GlobalWorkerOptions.workerSrc = worker.default;
-      return m;
-    })
-    .catch((e: unknown) => {
-      lib = null; // offline the first time: try again next time
-      throw e;
-    });
-  return lib;
-}
-
-export type PdfDoc = PDFDocumentProxy;
+export { drawPage, type PdfDoc } from "../core/pdf";
 
 /** Opens the PDF. pdf.js takes over the bytes, so pass a copy if you still need them. */
 export async function openPdf(bytes: Uint8Array): Promise<PdfDoc> {
@@ -35,18 +19,6 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfDoc> {
     if ((e as { name?: string }).name === "PasswordException") throw new Error("This PDF needs a password to open, so it can't be split here.");
     throw new Error(`Couldn't read this PDF (${(e as Error).message}).`);
   }
-}
-
-/** Draws a page into the canvas, `width` CSS pixels wide (sharp on high-density screens). */
-export async function drawPage(doc: PdfDoc, pageNo: number, canvas: HTMLCanvasElement, width: number): Promise<void> {
-  const page = await doc.getPage(pageNo);
-  const base = page.getViewport({ scale: 1 });
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const vp = page.getViewport({ scale: (width * dpr) / base.width });
-  canvas.width = Math.round(vp.width);
-  canvas.height = Math.round(vp.height);
-  await page.render({ canvas, viewport: vp }).promise;
-  page.cleanup();
 }
 
 /** The PDF's bookmarks (top level), with the page each points at. Empty when it has none. */

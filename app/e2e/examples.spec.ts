@@ -1,0 +1,31 @@
+/** Practice > Example pieces: the free scores that ship with the app open without any sign-in or file. */
+import { openScreen, scoreReady, test, expect } from "./fixtures";
+
+test.beforeEach(async ({ page }) => {
+  await openScreen(page, "practice");
+});
+
+test("lists the example pieces and opens one in Practice", async ({ page }) => {
+  await page.click("#examples-btn");
+  const dlg = page.locator("#examples-dialog");
+  await expect(dlg).toBeVisible();
+  const card = dlg.locator(".ex-card", { hasText: "Minuet in G" });
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Practice" }).click();
+  await expect(dlg).toBeHidden();
+  await scoreReady(page);
+  await expect(page.locator("#title")).toContainText("Minuet in G");
+});
+
+test("shows an example piece's PDF inside the app", async ({ page }) => {
+  await page.click("#examples-btn");
+  const card = page.locator("#examples-dialog .ex-card", { hasText: "Minuet in G" });
+  await card.getByRole("button", { name: "PDF" }).click();
+  const pdf = page.locator("#ex-pdf");
+  await expect(pdf).toBeVisible();
+  await expect(pdf.locator("canvas.ex-pdf-page")).toHaveCount(1, { timeout: 15_000 });
+  await expect.poll(() => pdf.locator("canvas.ex-pdf-page").first().evaluate((c: HTMLCanvasElement) => c.width), { timeout: 15_000 }).toBeGreaterThan(100);
+  await pdf.getByRole("button", { name: "Close the PDF" }).click();
+  await expect(pdf).toBeHidden();
+  await expect(page.locator("#examples-dialog")).toBeVisible(); // back to the list
+});

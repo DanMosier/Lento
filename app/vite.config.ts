@@ -54,6 +54,13 @@ export default defineConfig({
         globIgnores: ["**/soundfont-*.js", "**/spessasynth_processor*.js", "**/claude-*.js", "**/ai-ask-*.js", "**/node.browser-*.js"],
         runtimeCaching: [
           {
+            // Example pieces (Practice): not installed with the app, so it starts fast; each file is kept once
+            // opened (or all of them, after "Keep all offline"), and refreshed in the background when online.
+            urlPattern: /\/examples\/[^/]+$/,
+            handler: "StaleWhileRevalidate",
+            options: { cacheName: "lento-examples", expiration: { maxEntries: 60 } },
+          },
+          {
             urlPattern: /\/assets\/(soundfont-|spessasynth_processor)[^/]*\.js$/,
             handler: "CacheFirst",
             options: { cacheName: "lento-soundfont-code", expiration: { maxEntries: 6 } },

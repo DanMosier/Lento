@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "pieces": [
+    {
+      "id": "minuet-in-g",
+      "title": "Minuet in G, BWV Anh. 114",
+      "composer": "Christian Petzold (once credited to J. S. Bach)",
+      "level": "Easy",
+      "blurb": "The minuet from the Notebook for Anna Magdalena Bach, two octaves down: steady eighth notes, string crossings and a C sharp in the second half.",
+      "parts": [
+        "Cello"
+      ],
+      "techniques": [
+        "first position",
+        "string crossings",
+        "extensions"
+      ],
+      "musicxml": "minuet-in-g.musicxml",
+      "pdf": "minuet-in-g.pdf",
+      "bytes": 60921,
+      "source": "Notebook for Anna Magdalena Bach (1725). Melody set two octaves lower for cello. Engraved for Lento.",
+      "license": "Public domain music; engraving CC0 1.0"
+    }
+  ]
+}
