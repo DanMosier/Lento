@@ -38,6 +38,11 @@ export interface SplitSource {
   save?: (folder: string, files: { name: string; bytes: Uint8Array }[], progress: (done: number) => void) => Promise<{ names: string[]; link?: string }>;
   /** Called after a save, so the PDF can be marked done on the To split list. */
   saved?: () => void;
+  /**
+   * Makes a collection (a Library setlist) of the saved pieces, by their paths in the library, and says where it is.
+   * Left out where there is no library; the splitter only asks, the host keeps the collections.
+   */
+  collect?: (name: string, paths: string[]) => string;
 }
 
 const THUMB = 240; // CSS pixels the pages are drawn at; the grid shows them smaller or at this size
@@ -55,6 +60,7 @@ let stopScan = false;
 let viewing = 0; // the page open in the page view (0: the grid is showing)
 let busy = false;
 let saved = false; // saved to the library, and nothing changed since: a second press would only make copies
+let offered: string[] | null = null; // the saved pieces' paths, while the collection question is showing
 let opened = 0; // which PDF is showing, so a slow load of an earlier one is thrown away
 let observer: IntersectionObserver | null = null;
 const near = new Set<number>(); // pages in or close to view, not drawn yet
@@ -112,6 +118,18 @@ function build() {
   const save = el("button", { type: "button", id: "sp-save", className: "primary", textContent: "Save to library" });
   const statusLine = el("p", { id: "sp-status", className: "status", role: "status" });
   statusLine.setAttribute("aria-live", "polite");
+  // after a save: offer to keep the new pieces together as a collection
+  const collectName = el("input", { type: "text", id: "sp-collect-name", maxLength: 80, autocomplete: "off" });
+  collectName.setAttribute("aria-label", "Collection name");
+  const collectAsk = el("label", { htmlFor: "sp-collect-name", id: "sp-collect-ask" });
+  const collectMake = el("button", { type: "submit", className: "primary", textContent: "Create collection" });
+  const collectSkip = el("button", { type: "button", textContent: "No thanks" });
+  const collect = el(
+    "form",
+    { id: "sp-collect", className: "sp-collect", hidden: true },
+    collectAsk,
+    el("div", { className: "sp-collect-row" }, collectName, collectMake, collectSkip),
+  );
   const d = el(
     "dialog",
     { id: "sp", className: "sp rv", ariaLabel: "Split a PDF" },
@@ -120,7 +138,7 @@ function build() {
     grid,
     view,
     partsBox,
-    el("footer", { className: "rv-bottom sp-bottom" }, download, save, statusLine),
+    el("footer", { className: "rv-bottom sp-bottom" }, collect, download, save, statusLine),
   );
   document.body.append(d);
   close.addEventListener("click", () => leave());
@@ -190,7 +208,15 @@ function build() {
   });
   download.addEventListener("click", () => void downloadParts());
   save.addEventListener("click", () => void saveParts());
-  return { dialog: d, name, sub, grid, list, summary, download, save, status: statusLine, size, suggest, tools, view, where, prev, next, sheet, sheetCanvas, lines, top };
+  collect.addEventListener("submit", (e) => {
+    e.preventDefault();
+    makeCollection();
+  });
+  collectSkip.addEventListener("click", () => {
+    collect.hidden = true;
+    offered = null;
+  });
+  return { collect, collectName, collectAsk, dialog: d, name, sub, grid, list, summary, download, save, status: statusLine, size, suggest, tools, view, where, prev, next, sheet, sheetCanvas, lines, top };
 }
 
 const countText = () => {
@@ -202,6 +228,7 @@ const countText = () => {
 function change(next: Cut[], focus?: string): void {
   cuts = next;
   saved = false;
+  hideCollect();
   refresh();
   if (focus) ui.lines.querySelector<HTMLElement>(focus)?.focus();
 }
@@ -245,6 +272,7 @@ export async function openSplitter(source: SplitSource): Promise<void> {
   cuts = [{ page: 1, y: 0 }];
   parts = [];
   saved = false;
+  hideCollect();
   scanning = false;
   ui.name.textContent = source.title;
   ui.sub.textContent = source.pdfName;
@@ -650,7 +678,32 @@ function saveParts(): Promise<void> {
       ...(link ? [el("a", { href: link, target: "_blank", rel: "noopener", textContent: "Open the folder" })] : []),
     );
     ui.status.dataset.kind = "ok";
+    if (s.collect && names.length > 1) offerCollection(names.map((n) => `inbox/${folder}/${n}`));
   });
+}
+
+/** Asks whether to keep the saved pieces together as a collection, named after the whole PDF to begin with. */
+function offerCollection(paths: string[]): void {
+  offered = paths;
+  ui.collectAsk.textContent = `Make a collection of these ${paths.length} pieces? It goes in Library › Setlists.`;
+  ui.collectName.value = src?.title ?? "";
+  ui.collect.hidden = false;
+  ui.collect.scrollIntoView({ block: "nearest" });
+}
+
+function hideCollect(): void {
+  offered = null;
+  if (ui) ui.collect.hidden = true;
+}
+
+function makeCollection(): void {
+  const name = ui.collectName.value.trim();
+  if (!name) return ui.collectName.focus();
+  if (!offered || !src?.collect) return;
+  const said = src.collect(name, offered);
+  hideCollect();
+  ui.status.append(` ${said}`); // after the save's line, which keeps its link to the folder
+  ui.status.dataset.kind = "ok";
 }
 
 function downloadParts(): Promise<void> {

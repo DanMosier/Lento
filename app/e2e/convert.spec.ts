@@ -250,3 +250,58 @@ test("Open in Drive in the Review window opens that piece's folder", async ({ pa
   await expectOpensDriveFolder(page, "#rv-drive", "saint_swan");
   await page.click("#rv-close");
 });
+
+/** Opens the splitter on a library PDF flagged for splitting, with saving to Drive stood in for. */
+async function splitFlagged(page: Page): Promise<string> {
+  await page.evaluate(async (pdf) => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    const P = DriveLibrary.prototype as unknown as Record<string, unknown>;
+    P.downloadPdf = async () => Uint8Array.from(pdf).buffer;
+    P.saveSplit = async (folder: string, files: { name: string }[], progress: (n: number) => void) => {
+      files.forEach((_, i) => progress(i + 1));
+      return { names: files.map((f) => f.name), link: `https://drive.google.com/drive/folders/inbox-${encodeURIComponent(folder)}` };
+    };
+  }, [...pdfBytes(3)]);
+  await page.click("#cv-tab-review");
+  await page.click(".cv-rv-open");
+  const name = (await page.locator("#rv-name").textContent())!;
+  await page.click("#rv-split");
+  await page.click("#rv-close");
+  await page.click("#cv-split-open");
+  await page.locator("#cv-split-list li", { hasText: name }).locator('button:has-text("Split")').click();
+  await expect(page.locator("#sp .sp-page")).toHaveCount(3, { timeout: 20_000 });
+  return (await page.locator("#sp-name").textContent())!;
+}
+
+test("after saving a split, it offers a collection of the pieces, named after the PDF", async ({ page }) => {
+  const title = await splitFlagged(page);
+  await page.locator("#sp .sp-page").nth(2).click(); // a second piece starts on page 3
+  await expect(page.locator("#sp-collect")).toBeHidden();
+  await page.click("#sp-save");
+  await expect(page.locator("#sp-status")).toContainText("Saved 2 PDFs");
+  await expect(page.locator("#sp-collect")).toBeVisible();
+  await expect(page.locator("#sp-collect-ask")).toContainText("these 2 pieces");
+  await expect(page.locator("#sp-collect-name")).toHaveValue(title);
+  await page.fill("#sp-collect-name", `${title} (all)`);
+  await page.click('#sp-collect button:has-text("Create collection")');
+  await expect(page.locator("#sp-collect")).toBeHidden();
+  await expect(page.locator("#sp-status")).toContainText(`Collection “${title} (all)” made`);
+  await expect(page.locator("#sp-status a")).toHaveCount(1); // the link to the saved folder stays
+  const sets = await page.evaluate(() => JSON.parse(localStorage.getItem("lento.library.lists") ?? "{}").setlists);
+  const made = Object.values(sets as Record<string, { name: string; pieces: string[] }>);
+  expect(made).toHaveLength(1);
+  expect(made[0].name).toBe(`${title} (all)`);
+  expect(made[0].pieces).toHaveLength(2);
+  expect(made[0].pieces[0]).toMatch(/^inbox:inbox\/.+ \(split\)\/.+\.pdf$/);
+});
+
+test("No thanks leaves the split without a collection", async ({ page }) => {
+  await splitFlagged(page);
+  await page.locator("#sp .sp-page").nth(1).click();
+  await page.click("#sp-save");
+  await expect(page.locator("#sp-collect")).toBeVisible();
+  await page.click('#sp-collect button:has-text("No thanks")');
+  await expect(page.locator("#sp-collect")).toBeHidden();
+  const sets = await page.evaluate(() => JSON.parse(localStorage.getItem("lento.library.lists") ?? "{}").setlists ?? {});
+  expect(Object.keys(sets)).toHaveLength(0);
+});

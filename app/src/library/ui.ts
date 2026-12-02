@@ -7,8 +7,8 @@ import { allTags, musicxmlOf, requestName, type LibraryFile, type LibraryIndex, 
 import { timed } from "../core/perf";
 import { cell, choices, COLUMNS, rows, sizeOf, type ColumnId, type Filters, type Sort } from "./table";
 import { scoreSize } from "../core/score-size";
-import { addToSetlist, createSetlist, favoriteIds, isFavorite, markPlayed, setFavorite, setlists } from "./lists";
-import { changeLists, currentLists, onListsChanged, syncLists } from "./lists-store";
+import { addToSetlist, createSetlist, favoriteIds, isFavorite, markPlayed, setFavorite, setlists } from "../core/library/lists";
+import { changeLists, currentLists, onListsChanged, syncLists } from "../core/library/lists-store";
 import { closeSetlists, initSetlists, openSetlists } from "./sets-ui";
 import { initOrganize, openOrganize } from "./organize-ui";
 import { initDetails, openDetails } from "./details-ui";
