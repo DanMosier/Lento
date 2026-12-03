@@ -94,6 +94,8 @@ function build() {
   const sheetCanvas = el("canvas", { width: 300, height: 388 });
   const lines = el("div", { className: "sp-lines" });
   const sheet = el("div", { id: "sp-sheet", className: "sp-sheet" }, sheetCanvas, lines);
+  const viewBody = el("div", { className: "sp-view-body" }, sheet);
+  watchWidth(viewBody);
   const top = el("button", { type: "button", id: "sp-top", textContent: "A piece starts at the top of this page" });
   top.setAttribute("aria-pressed", "false");
   const view = el(
@@ -101,7 +103,7 @@ function build() {
     { id: "sp-view", className: "sp-view", hidden: true, ariaLabel: "Page" },
     el("div", { className: "sp-view-bar" }, prev, where, next, done),
     viewHint,
-    el("div", { className: "sp-view-body" }, sheet),
+    viewBody,
     el("div", { className: "sp-view-foot" }, top),
   );
 
@@ -438,6 +440,33 @@ function closeView(): void {
   ui.grid.querySelector(`.sp-page[data-page="${page}"]`)?.scrollIntoView({ block: "nearest" });
 }
 
+/** The widest the page view gets on a big screen: past this a page is taller than any screen anyway. */
+const SHEET_MAX = 1200;
+
+/** Fits the open page to the width of the screen (minus the side gutters), so the music is as large as it can be. */
+function fitSheet(): number {
+  const body = ui.sheet.parentElement!;
+  const css = getComputedStyle(body);
+  const room = body.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+  const width = Math.max(200, Math.min(SHEET_MAX, Math.floor(room)));
+  ui.sheet.style.width = `${width}px`;
+  return width;
+}
+
+/** Turning the phone or resizing the window: fit the open page to the new width, and draw it sharp at that size. */
+let fitWidth = 0;
+let fitTimer = 0;
+function watchWidth(body: HTMLElement): void {
+  if (typeof ResizeObserver === "undefined") return;
+  new ResizeObserver(() => {
+    if (!viewing) return;
+    const w = fitSheet();
+    if (Math.abs(w - fitWidth) < 4) return;
+    clearTimeout(fitTimer);
+    fitTimer = window.setTimeout(() => viewing && showPage(viewing), 200);
+  }).observe(body);
+}
+
 let viewDraw = 0;
 function showPage(page: number): void {
   if (!doc || page < 1 || page > pages) return;
@@ -454,13 +483,11 @@ function showPage(page: number): void {
     const turned = p.rotate % 180 !== 0;
     const ratio = turned ? (y1 - y0) / (x1 - x0) : (x1 - x0) / (y1 - y0);
     ui.sheet.style.aspectRatio = String(ratio);
-    // the whole page in view where there's room (a wide screen), at least a readable width on a phone
-    const body = ui.sheet.parentElement!;
-    const room = body.clientHeight - 16;
-    ui.sheet.style.width = `${Math.round(Math.min(body.clientWidth - 20, 820, Math.max(room * ratio, 320)))}px`;
+    fitSheet();
     if (mine !== viewDraw) return;
     const canvas = el("canvas");
-    await drawPage(d, page, canvas, Math.max(300, ui.sheet.clientWidth));
+    fitWidth = ui.sheet.clientWidth;
+    await drawPage(d, page, canvas, Math.max(300, fitWidth));
     if (mine === viewDraw && viewing === page) {
       ui.sheetCanvas.replaceWith(canvas);
       ui.sheetCanvas = canvas;
