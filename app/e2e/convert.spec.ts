@@ -204,6 +204,17 @@ test("the page view adds, moves and removes a cut inside a page", async ({ page 
   await expect(page.locator("#sp-view-page")).toHaveText("Page 2 of 3");
   const sheet = page.locator("#sp-sheet");
   await expect(sheet.locator("canvas")).toBeVisible();
+  // the page fits the width of the screen (up to 1200 px on a big one)
+  await expect
+    .poll(() =>
+      sheet.evaluate((e) => {
+        const body = e.parentElement!;
+        const css = getComputedStyle(body);
+        const room = Math.min(1200, body.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
+        return Math.abs(e.getBoundingClientRect().width - room) <= 2;
+      }),
+    )
+    .toBe(true);
   await expect(sheet.locator(".sp-guide").first()).toBeAttached({ timeout: 15_000 }); // the gaps between lines, to snap to
   const box = (await sheet.boundingBox())!;
   await sheet.click({ position: { x: box.width / 2, y: box.height * 0.5 } });
