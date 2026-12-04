@@ -25,7 +25,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "1.9.0",
     "fflate": "0.8.3",
-    "opensheetmusicdisplay": "1.9.9",
+    "opensheetmusicdisplay": "^2.3.1",
     "pdfjs-dist": "5.4.624",
     "spessasynth_core": "4.4.9",
     "spessasynth_lib": "4.4.7"

@@ -148,7 +148,7 @@ try {
   // 3c. Tap a note of the long score to play from it: finding the note and starting must feel instant
   await page.waitForTimeout(800);
   const head = await page.evaluate(() => {
-    const h = [...document.querySelectorAll("#sheet svg g.vf-notehead")][40];
+    const h = [...document.querySelectorAll("#sheet svg .vf-notehead")][40];
     h.scrollIntoView({ block: "center" });
     const r = h.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
