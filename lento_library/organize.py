@@ -38,7 +38,8 @@ LOG = "organize-log.csv"
 PLAN_COLUMNS = ["batch", "source", "piece_id", "variant", "action", "composer", "title", "note"]
 LOG_COLUMNS = ["batch", "source", "dest", "moved"]
 SCORE_EXT = set(KINDS) | set(MUSESCORE)
-SKIP_TOP = {"pieces", REQUESTS, "inbox"}
+SKIP_TOP = {"pieces", REQUESTS}
+INBOX = "inbox"  # the app's splitter saves pieces in inbox/<PDF name> (split)/: each such folder is its own batch
 
 
 def slug(text: str) -> str:
@@ -512,7 +513,7 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
         filed = set()
     from_lib = filed | set(prefixes)
     known = COMPOSERS | {k for k in from_lib if len(k) >= 4 and k not in _NOT_SURNAMES and k not in GIVEN}
-    names = {p: parse(p.relative_to(lib.root).parts, p.stem, known) for p in files}
+    names = {p: parse(_naming_parts(p.relative_to(lib.root).parts), p.stem, known) for p in files}
     # a MusicXML file's own title (and composer) names it and the PDF beside it with the same name, so the two still
     # share a piece_id. Read for new files only.
     inside: dict[tuple[Path, str], tuple[str, str]] = {}
@@ -562,8 +563,7 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
         if rel in old:
             rows.append(old[rel])
             continue
-        parts = p.relative_to(lib.root).parts
-        batch = parts[0] if len(parts) > 1 else "(top folder)"
+        batch = batch_of(p.relative_to(lib.root).parts)
         nm = names[p]
         from_inside = ""
         if nm.surname in _KINDS_WITHOUT_COMPOSER and rel not in old:
@@ -609,6 +609,32 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
     rows.sort(key=lambda r: (r["batch"], r["source"]))
     write_csv(path, PLAN_COLUMNS, rows)
     return path, len(rows)
+
+
+def batch_of(parts: tuple[str, ...]) -> str:
+    """The batch a file is filed with: its top folder, or for inbox/ the folder inside it (one split PDF)."""
+    if len(parts) > 2 and parts[0] == INBOX:
+        return f"{INBOX}/{parts[1]}"
+    return parts[0] if len(parts) > 1 else "(top folder)"
+
+
+def _naming_parts(parts: tuple[str, ...]) -> tuple[str, ...]:
+    """The folders that can name a file's composer: inbox/ itself says nothing about it."""
+    return parts[1:] if len(parts) > 1 and parts[0] == INBOX else parts
+
+
+def unplanned_inbox(lib: Library) -> bool:
+    """True when inbox/ holds a score file that organize-plan.csv doesn't list yet and that wasn't filed already
+    (pieces the app's splitter just saved), so the watcher can look for new files without being asked."""
+    inbox = lib.root / INBOX
+    if not inbox.is_dir():
+        return False
+    found = [p for p in inbox.rglob("*") if p.is_file() and p.suffix.lower() in SCORE_EXT]
+    if not found:
+        return False
+    known = {r["source"] for r in read_csv(lib.root / PLAN)}
+    known |= {r["source"] for r in read_csv(lib.root / LOG) if r.get("moved") == "yes"}
+    return any(p.relative_to(lib.root).as_posix() not in known for p in found)
 
 
 def batches(lib: Library) -> dict[str, tuple[int, int]]:
@@ -666,6 +692,8 @@ def apply(lib: Library, batch: str, rebuild: bool = True, only: set[str] | None 
             entries.append({"batch": batch, "source": report.relative_to(lib.root).as_posix(),
                         "dest": dest.with_name(f"{dest.stem}.quality.json").relative_to(lib.root).as_posix(), "moved": "yes"})
         moved.append(dest.relative_to(lib.root).as_posix())
+        if r["source"].startswith(f"{INBOX}/"):  # a collection made after splitting holds it as inbox:<path>
+            lib.link_waiting(f"inbox:{r['source']}", r["piece_id"].strip())
         if dest.suffix == ".pdf":
             row = {c: "" for c in COLUMNS}
             row.update(piece_id=r["piece_id"].strip(), file=dest.name, variant=r["variant"].strip(), composer=r.get("composer", ""),
@@ -704,6 +732,9 @@ def undo(lib: Library, batch: str) -> list[str]:
             names.add(dest.name)
             if dest.parent.is_dir() and not any(dest.parent.iterdir()):
                 dest.parent.rmdir()
+            gone = not dest.parent.is_dir() or not any(f.suffix.lower() in SCORE_EXT for f in dest.parent.iterdir())
+            if r["source"].startswith(f"{INBOX}/") and gone:  # the piece is gone again: "Not filed yet" in its collection
+                lib.swap_in_lists(dest.parent.name, f"inbox:{r['source']}")
     write_csv(lib.root / LOG, LOG_COLUMNS, log)
     if names and lib.catalog_path.is_file():
         rows = [r for r in lib.catalog() if r["file"] not in names]

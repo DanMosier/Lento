@@ -91,7 +91,7 @@ Who writes each file, and who reads it:
 | `requests/convert__<pdf name>.json` | App: Convert PDF and Library | PC: the watcher | "Please convert this PDF" |
 | `requests/failed__<pdf name>.json` | PC: the watcher | App: Convert PDF | A conversion that failed, with homr's reason |
 | `requests/_status.json` | PC: the watcher | App: Convert PDF | What the PC is doing now, its queue, a heartbeat and recent results |
-| `inbox/` | You | You, with `lento-library add` | New downloads waiting to be filed |
+| `inbox/` | You, and the app's PDF splitter | The watcher (adds new files to the To file plan), `lento-library add` | New downloads and split pieces waiting to be filed |
 
 The naming rule matters: **a MusicXML file sits beside its PDF with the same name.** That pairing is how Lento knows
 which PDFs already have MusicXML. The full layout is in [library.md](library.md#layout).

@@ -179,6 +179,7 @@ class Batch:
 
 RESTART = 3  # run()'s return code when it updated itself and should be started again
 UPDATE_EVERY = 300.0  # seconds between looks for updates on GitHub (--auto-update), while idle
+INBOX_CHECK = 30.0  # seconds between looks in inbox/ for pieces the app's splitter saved, to put in the To file plan
 WAIT_CHECK = 10.0  # seconds between looks for a library folder that isn't there yet
 
 
@@ -377,6 +378,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     told_organize = False  # requests/_organize.json written once this run
     next_lookup = 0.0  # when to look new downloads up online again
     next_details = 0.0  # when to check library pieces' details online again
+    next_inbox = 0.0  # when to look in inbox/ for files not in the To file plan yet
     rechecked = False  # scores converted earlier have been put through the converter's latest checks
     print(f"watching {lib.root / REQUESTS} every {interval:g} s (Ctrl+C to stop)", flush=True)
     try:
@@ -437,6 +439,16 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     wrote = True  # apply and undo rebuild library.json
                 if res.get("step") == "plan":
                     next_lookup = 0.0  # new files to look up
+            if not pdfs and not org_waiting and time.monotonic() >= next_inbox:
+                next_inbox = time.monotonic() + INBOX_CHECK
+                try:
+                    if organize.unplanned_inbox(lib):  # a split saved from the app: show it in Library > To file
+                        with status.keepalive("organizing", "adding new pieces to the To file list"):
+                            _, n = organize.plan(lib)
+                        print(f"new files in inbox: added to the To file plan ({n} files in it)", flush=True)
+                        next_lookup = 0.0
+                except OSError as e:
+                    print(f"couldn't look in inbox: {e}", flush=True)
             if not told_organize:
                 told_organize = True  # the app's Undo list, before any request has been made
                 try:
