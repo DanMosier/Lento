@@ -38,6 +38,8 @@ def test_index_combines_folders_and_catalog(tmp_path: Path) -> None:
     bach, swan = data["pieces"]
     assert bach["title"] == "Cello Suite No. 1: Prelude" and bach["composer"] == "J. S. Bach"
     assert bach["tags"] == ["shifting", "string-crossings"]
+    # when the library found each file (tested in test_discovered_*)
+    assert bach["discovered"] == bach["files"][0].pop("discovered") and bach["files"][0].pop("musicxml_discovered")
     # the MusicXML beside a PDF (same name) is attached to it, not listed on its own
     assert bach["files"] == [{
         "name": "bach_cello-suite-1-prelude_bwv1007__barenreiter.pdf", "kind": "pdf", "variant": "barenreiter",
@@ -511,3 +513,70 @@ def test_add_from_inbox_links_waiting_collection(tmp_path: Path) -> None:
     assert got["s1"]["pieces"] == ["inbox:inbox/Suites (split)/01 Suite 1.pdf", "bach_cello-suite-2"]
     assert got["s1"]["updated"] > 5
     assert got["s2"] == lists["setlists"]["s2"]
+
+
+def _found(lib: Library) -> dict[str, str]:
+    return {f["name"]: f["discovered"] for p in lib.index()["pieces"] for f in p["files"]}
+
+
+def test_discovered_backfills_from_file_time_and_then_stays(tmp_path: Path) -> None:
+    import os
+
+    make_library(tmp_path)
+    swan = tmp_path / "pieces" / "saint-saens_the-swan" / "saint-saens_the-swan__imslp.mxl"
+    os.utime(swan, (1_600_000_000, 1_600_000_000))  # Linux has no creation time, so the modified time stands in
+    lib = Library(tmp_path)
+    first = _found(lib)
+    assert first["saint-saens_the-swan__imslp.mxl"] == "2020-09-13T12:26:40Z"
+    assert (tmp_path / "requests" / "_discovered.json").exists()
+    swan.write_bytes(b"PK changed")  # edited later: still discovered when first found
+    assert _found(lib) == first
+    data = lib.index()
+    bach = data["pieces"][0]
+    assert bach["discovered"] == min(bach["files"][0]["discovered"], bach["files"][0]["musicxml_discovered"])
+
+
+def test_discovered_keeps_date_when_moved_or_briefly_gone(tmp_path: Path) -> None:
+    import os
+
+    make_library(tmp_path)
+    old = tmp_path / "pieces" / "saint-saens_the-swan" / "saint-saens_the-swan__imslp.mxl"
+    os.utime(old, (1_600_000_000, 1_600_000_000))
+    lib = Library(tmp_path)
+    was = _found(lib)["saint-saens_the-swan__imslp.mxl"]
+    # moved to another piece under a new name (organize, or by hand): same size and modified time
+    (tmp_path / "pieces" / "saint-saens_le-cygne").mkdir()
+    new = tmp_path / "pieces" / "saint-saens_le-cygne" / "saint-saens_le-cygne__imslp.mxl"
+    old.rename(new)
+    os.utime(new, (1_600_000_000, 1_600_000_000))
+    assert _found(lib)["saint-saens_le-cygne__imslp.mxl"] == was
+    # gone for a while (Drive syncing), then back: keeps its date
+    moved = tmp_path / "away.mxl"
+    new.rename(moved)
+    assert "saint-saens_le-cygne__imslp.mxl" not in _found(lib)
+    moved.write_bytes(b"PK other")  # back, changed, so it can only be matched by name
+    moved.rename(new)
+    assert _found(lib)["saint-saens_le-cygne__imslp.mxl"] == was
+
+
+def test_discovered_new_file_is_never_in_the_future_and_gone_ones_expire(tmp_path: Path) -> None:
+    from lento_library.library import Discovered
+
+    make_library(tmp_path)
+    p = tmp_path / "pieces" / "saint-saens_the-swan" / "saint-saens_the-swan__imslp.mxl"
+    store = tmp_path / "requests" / "_discovered.json"
+    d = Discovered(store, now=1_000_000_000)  # a clock earlier than the file's own time
+    e: dict = {}
+    d.note(p, e, "discovered")
+    d.resolve()
+    assert e["discovered"] == "2001-09-09T01:46:40Z"
+    d.save()
+    p.unlink()
+    d = Discovered(store, now=1_000_000_000 + 86400)
+    d.resolve()
+    d.save()
+    assert json.loads(store.read_text())["files"]["saint-saens_the-swan/saint-saens_the-swan__imslp.mxl"]["gone"]
+    d = Discovered(store, now=1_000_000_000 + 40 * 86400)
+    d.resolve()
+    d.save()
+    assert json.loads(store.read_text())["files"] == {}

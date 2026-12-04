@@ -32,6 +32,11 @@ Lento Library/                      the folder you connect in the app
   knows which PDFs have MusicXML: `library.json` marks each PDF with its MusicXML, and each piece with `"musicxml": true/false`.
 - Each MusicXML's size goes in too: `"instruments"` (how many parts) and `"bars"`, shown in the Library list and a piece's
   window. They are counted once per score and remembered in `requests/_sizes.json`, so rebuilding the index stays quick.
+- Each file also gets `"discovered"`: when the library first found it (UTC; a PDF's MusicXML has `"musicxml_discovered"`),
+  and each piece the earliest of its files. It shows as **Found** in the Library list (sortable, newest first) and in a
+  piece's window. The dates are remembered in `requests/_discovered.json`. A file found for the first time gets its
+  creation time on the PC (on Windows and Drive for Desktop, a move keeps that and a copy resets it), so files that were
+  already there got the day they arrived in Drive. A file renamed or moved to another piece keeps its date.
 - A piece with no catalog row still shows up, named from its id.
 
 ## On the PC

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Piece } from "../src/core/library/model";
-import { cell, choices, rows, xmlState, type Filters } from "../src/library/table";
+import { cell, choices, rows, shortDate, xmlState, type Filters } from "../src/library/table";
 
 const pdf = (name: string, extra = {}) => ({ name, kind: "pdf" as const, variant: "x", ...extra });
 const P: Piece[] = [
@@ -41,5 +41,14 @@ describe("library table", () => {
     expect(xmlState(P[1])).toBe("");
     expect(choices(P, "genre")).toEqual(["Romantic", "Baroque"]); // most common first
     expect(choices(P, "level")).toEqual([]);
+  });
+
+  it("sorts by the date each piece was found, blanks last, and shows it as a short date", () => {
+    const Q = P.map((p, i) => ({ ...p, discovered: ["2026-12-03T10:00:00Z", "2024-01-05T00:00:00Z", undefined, "2026-12-04T00:17:14Z"][i] }));
+    expect(rows(Q, none, { by: "discovered", desc: true }).map((p) => p.id)).toEqual(["d", "a", "b", "c"]);
+    expect(rows(Q, none, { by: "discovered", desc: false }).map((p) => p.id)).toEqual(["b", "a", "d", "c"]);
+    expect(cell(Q[1], "discovered")).toBe(shortDate("2024-01-05T00:00:00Z"));
+    expect(cell(Q[1], "discovered")).toMatch(/2024/);
+    expect(cell(Q[2], "discovered")).toBe("");
   });
 });

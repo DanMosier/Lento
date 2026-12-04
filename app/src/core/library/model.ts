@@ -26,6 +26,10 @@ export interface LibraryFile {
   convert_failed?: boolean;
   /** Why it failed, when the PC said. */
   convert_error?: string;
+  /** When the library first found this file, UTC ("2026-12-04T00:17:14Z"); older files: when they arrived in Drive. */
+  discovered?: string;
+  /** For a PDF: when the library first found its MusicXML (usually when it was converted). */
+  musicxml_discovered?: string;
 }
 
 /** requests/_status.json, written by `lento-library watch` on the PC. */
@@ -80,6 +84,8 @@ export interface Piece {
   locked?: boolean;
   /** True when any edition has a MusicXML. */
   musicxml?: boolean;
+  /** When the library found the piece's first file (the earliest of its files' discovered). */
+  discovered?: string;
   files: LibraryFile[];
 }
 
