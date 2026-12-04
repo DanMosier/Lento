@@ -575,6 +575,23 @@
           <label class="button" for="cv-split-file">Split a PDF from this device</label>
           <input id="cv-split-file" type="file" accept="application/pdf,.pdf" hidden />
         </div>
+        <section class="cv-scan" aria-labelledby="cv-scan-title">
+          <h3 id="cv-scan-title">Find PDFs to split</h3>
+          <p class="hint">Your PC reads every PDF in the library and suggests the ones that hold several pieces, using the same signs as Suggest splits. Each PDF it reads is marked checked, so it is only read again if it changes.</p>
+          <div class="tools">
+            <button id="cv-scan-go" type="button" class="primary">Find PDFs to split</button>
+            <button id="cv-scan-refresh" type="button">Refresh</button>
+          </div>
+          <p id="cv-scan-status" class="hint" role="status" aria-live="polite"></p>
+          <div id="cv-scan-tabs" class="cv-tabs org-tabs" role="tablist" aria-label="Show" hidden>
+            <button type="button" role="tab" data-kind="all" aria-selected="true">All <span class="lib-count"></span></button>
+            <button type="button" role="tab" data-kind="set" aria-selected="false">Sets <span class="lib-count"></span></button>
+            <button type="button" role="tab" data-kind="parts" aria-selected="false">Score + part <span class="lib-count"></span></button>
+            <button type="button" role="tab" data-kind="pieces" aria-selected="false">Other <span class="lib-count"></span></button>
+          </div>
+          <ul id="cv-scan-list" class="cv-list cv-split-list"></ul>
+          <div class="tools"><button id="cv-scan-more" type="button" hidden>Show more</button></div>
+        </section>
       </div>
     </dialog>
 

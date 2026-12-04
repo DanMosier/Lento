@@ -14,6 +14,8 @@ import { saveVerdict, type Verdict } from "./verdict";
 import { flagged, isFlagged, recentlyDone, setSplit, type SplitEntry } from "./split-list";
 import { changeSplit, currentSplit, onSplitChanged, splitSyncNote, syncSplit } from "./split-store";
 import { lastPc } from "../core/pc";
+import type { Cut } from "../split/plan";
+import { initScan, openScan, renderScan } from "./split-scan-ui";
 
 const SHOWN = 200;
 
@@ -445,8 +447,11 @@ function splitRow(e: SplitEntry): HTMLLIElement {
   return row;
 }
 
-/** Opens the splitter (its own module, loaded now) on a flagged PDF; saving marks it done. */
-async function openSplit(piece: Piece, file: LibraryFile, e: SplitEntry): Promise<void> {
+/**
+ * Opens the splitter (its own module, loaded now) on a flagged PDF, or one the PC's scan suggested (with the cuts it
+ * found already in place); saving marks it done.
+ */
+async function openSplit(piece: Piece, file: LibraryFile, e: Pick<SplitEntry, "piece" | "pdf" | "title">, cuts?: Cut[]): Promise<void> {
   const lib = library();
   if (!lib) return;
   try {
@@ -459,6 +464,7 @@ async function openSplit(piece: Piece, file: LibraryFile, e: SplitEntry): Promis
       pdfName: file.name,
       title: piece.title || e.title,
       composer: piece.composer,
+      cuts,
       load: () => lib.downloadPdf(piece, file),
       save: (folder, files, progress) => lib.saveSplit(folder, files, progress),
       saved: () => changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "done")),
@@ -509,13 +515,16 @@ function renderSplit(): void {
 }
 onSplitChanged(() => {
   renderSplit();
+  renderScan();
   if (!ui.reviews.hidden) renderReviews();
   else renderSplitButton();
 });
 ui.splitOpen.addEventListener("click", () => {
   ui.split.showModal();
   renderSplit();
+  openScan();
 });
+initScan({ index: () => index, split: (piece, file, e, cuts) => void openSplit(piece, file, e, cuts), pdf: (piece, file) => void openPdf(piece, file) });
 $("cv-split-close").addEventListener("click", () => ui.split.close());
 ui.split.addEventListener("click", (e) => {
   if (e.target === ui.split) ui.split.close(); // a tap on the backdrop

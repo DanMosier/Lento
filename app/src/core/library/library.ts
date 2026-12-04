@@ -244,13 +244,32 @@ export class DriveLibrary {
     return this.drive.download(id);
   }
 
-  /** A JSON file the PC's watcher writes in requests/ (such as _organize.json), fetched fresh. Null if not there. */
-  async readRequestsJson(name: string): Promise<unknown | null> {
+  /**
+   * A JSON file the PC's watcher writes in requests/ (such as _organize.json), fetched fresh. Null if not there. With
+   * `keep`, it is saved on this device (cachedRequestsJson) and downloaded again only when it has changed.
+   */
+  async readRequestsJson(name: string, keep = false): Promise<unknown | null> {
     const requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
     if (!requests) return null;
     this.ids.set("requests", requests);
     const f = await this.drive.child(requests, name);
-    return f ? (JSON.parse(new TextDecoder().decode(await this.drive.download(f.id))) as unknown) : null;
+    if (!f) return null;
+    const key = `requests/${name}`;
+    const saved = keep ? await this.cache.get(key) : undefined;
+    const data = saved && saved.modifiedTime && saved.modifiedTime === f.modifiedTime ? saved.data : await this.drive.download(f.id);
+    const out = JSON.parse(new TextDecoder().decode(data)) as unknown;
+    if (keep && data !== saved?.data) await this.cache.put(key, { data, modifiedTime: f.modifiedTime });
+    return out;
+  }
+
+  /** A watcher file as last fetched with readRequestsJson(name, true), or null. Works offline. */
+  async cachedRequestsJson(name: string): Promise<unknown | null> {
+    const saved = await this.cache.get(`requests/${name}`);
+    try {
+      return saved ? (JSON.parse(new TextDecoder().decode(saved.data)) as unknown) : null;
+    } catch {
+      return null;
+    }
   }
 
   /** Leaves a request for the PC's watcher in requests/ (made if needed), e.g. organize__<id>.json. */
