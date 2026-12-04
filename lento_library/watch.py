@@ -343,6 +343,35 @@ def check_library_details(lib: Library) -> float:
     return 0.0 if n["left"] else time.monotonic() + LOOKUP_RETRY
 
 
+SPLIT_SCAN_BUDGET = 20.0  # seconds of reading library PDFs for splitting per look (see split_scan)
+
+
+def scan_for_splits(lib: Library, stop: threading.Event | None = None) -> bool:
+    """Reads a few library PDFs for Convert PDF's "Find PDFs to split" (split_scan, resuming where it stopped), giving
+    way at once to anything asked for in the app. Returns whether PDFs are left to read."""
+    from lento_library import check_details, split_scan
+
+    last = [0.0, False]
+
+    def asked() -> bool:  # looked at every 2 s at most: Drive's folders are slow to list
+        if stop and stop.is_set():
+            return True
+        if time.monotonic() - last[0] >= 2:
+            last[:] = [time.monotonic(), bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
+                                               or split_scan.requests(lib))]
+        return bool(last[1])
+
+    try:
+        n = split_scan.scan(lib, budget_s=SPLIT_SCAN_BUDGET, stop=asked)
+    except Exception as e:  # never let it stop the watcher
+        print(f"split scan: {e}", flush=True)
+        return False
+    if n["checked"]:
+        print(f"split scan: read {n['checked']} PDF(s), {n['found']} worth splitting"
+              + (f", {n['left']} to go" if n["left"] else ", all checked"), flush=True)
+    return n["left"] > 0
+
+
 def details_requests(lib: Library) -> bool:
     """Locks, unlocks and checks-again asked for in the app's Library > Details. Returns whether library.json was
     rebuilt."""
@@ -458,7 +487,19 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     print(f"couldn't write {organize.ORG_RESULT}: {e}", flush=True)
             if details_requests(lib):  # Library > Details in the app: lock, unlock, check again
                 wrote = True
-            if not pdfs and time.monotonic() >= next_lookup and (lib.root / organize.PLAN).is_file():
+            scan_left = False
+            try:
+                from lento_library import split_scan
+
+                for step in split_scan.handle_requests(lib):  # Convert PDF > To split > Find PDFs to split
+                    print(f"split scan: {step}", flush=True)
+                scanning = not pdfs and split_scan.wanted(lib)
+            except Exception as e:  # e.g. numpy not installed yet: never let it stop the watcher
+                print(f"split scan: {e}", flush=True)
+                scanning = False
+            if scanning:  # asked for in the app, so before the background lookups
+                scan_left = scan_for_splits(lib, stop)
+            elif not pdfs and time.monotonic() >= next_lookup and (lib.root / organize.PLAN).is_file():
                 next_lookup = lookup_newfiles(lib)  # at most LOOKUP_BUDGET seconds: no keepalive needed
             elif not pdfs and time.monotonic() >= next_details:  # new downloads first, then the library's pieces
                 next_details = check_library_details(lib)
@@ -483,11 +524,12 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     if on_status:
                         on_status({"state": "restarting", "update": subject})
                     return RESTART
+            wait = 1.0 if scan_left else interval  # PDFs left to read: carry on soon
             if stop:
-                if stop.wait(interval):
+                if stop.wait(wait):
                     break
             else:
-                time.sleep(interval)
+                time.sleep(wait)
     except KeyboardInterrupt:
         pass
     status.write("stopped", [])

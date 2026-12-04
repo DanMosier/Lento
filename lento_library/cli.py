@@ -55,6 +55,13 @@
       first run takes a few hours and carries on where it stopped. --again none checks the pieces nothing was found
       for again; --again all forgets every earlier check (locked pieces stay locked).
 
+  lento-library split-scan [--again] [--limit N] [--root FOLDER]
+      Reads every library PDF not checked yet for signs that it holds several pieces (a book of etudes, a suite, a
+      score with its part), with the same rules as the app's "Suggest splits", and prints each one worth splitting.
+      Each PDF read is marked checked in requests/_split_scan.json (read again only if it changes), and the app
+      shows the results in Convert PDF > To split. The watcher does the same, a little at a time, after "Find PDFs
+      to split" is pressed in the app. --again forgets every check and reads them all again.
+
   lento-library exercise [--key KEY ...] [--overwrite] [--musescore EXE] [--root FOLDER]
       Writes a Galamian-style practice day (scales, bowings, rhythms, accelerations, arpeggios, minor, chromatic,
       double stops, with Feuillard scale fingerings) into the library as pieces/exercises_galamian-day-<key>-major/,
@@ -85,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lento-library", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
-                 "check-details"):
+                 "check-details", "split-scan"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -120,6 +127,9 @@ def main(argv: list[str] | None = None) -> int:
         if name == "check-details":
             p.add_argument("--limit", type=int, help="check at most this many pieces, then stop")
             p.add_argument("--again", choices=["none", "all"], help="check again the pieces nothing was found for, or all")
+        if name == "split-scan":
+            p.add_argument("--again", action="store_true", help="read every PDF again, even those already checked")
+            p.add_argument("--limit", type=int, help="read at most this many PDFs, then stop")
         if name == "recheck":
             p.add_argument("--force", action="store_true", help="check again even if this version of the checks already ran")
         if name == "join":
@@ -148,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
             return convert(lib, args)
         if args.cmd == "check-details":
             return check_details(lib, args.limit, args.again)
+        if args.cmd == "split-scan":
+            return split_scan(lib, args.again, args.limit)
         if args.cmd == "recheck":
             found = lib.recheck_scores(force=args.force, on_file=lambda i, n, p: print(f"\r{i}/{n}", end="", flush=True))
             print()
@@ -217,6 +229,32 @@ def main(argv: list[str] | None = None) -> int:
         print("PROBLEM:", p)
     print(f"{len(rep.problems)} problem(s), {len(rep.notes)} note(s)")
     return 1 if rep.problems else 0
+
+
+def split_scan(lib: Library, again: bool, limit: int | None) -> int:
+    """Reads library PDFs for ones holding several pieces (what Convert PDF's "Find PDFs to split" asks the watcher
+    for), printing each one worth splitting. Ctrl+C stops it; what's read stays checked."""
+    from lento_library import split_scan as ss
+
+    data = ss.read_results(lib)
+    if again:
+        data["files"] = {}
+    data["state"] = "scanning"
+    ss.write_results(lib, data)
+    done = [0]
+
+    def on_file(p: Path, e: dict) -> None:
+        done[0] += 1
+        if ss.suggested(e):
+            print(f"{ss.key(p)}: {e['pieces']} pieces ({e['kind']}), {e['pages']} pages", flush=True)
+
+    try:
+        n = ss.scan(lib, budget_s=float("inf"), stop=lambda: limit is not None and done[0] >= limit, on_file=on_file)
+    except KeyboardInterrupt:
+        print("stopped")
+        return 0
+    print(f"read {n['checked']} PDF(s): {n['found']} worth splitting, {n['left']} not read yet")
+    return 0
 
 
 def _staves(xml: Path) -> list[int]:

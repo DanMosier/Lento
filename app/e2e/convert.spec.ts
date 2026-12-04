@@ -316,3 +316,78 @@ test("No thanks leaves the split without a collection", async ({ page }) => {
   const sets = await page.evaluate(() => JSON.parse(localStorage.getItem("lento.library.lists") ?? "{}").setlists ?? {});
   expect(Object.keys(sets)).toHaveLength(0);
 });
+
+/** What the PC's library scan found (requests/_split_scan.json), for "Find PDFs to split". */
+const SCAN = {
+  format: "lento-split-scan",
+  version: 1,
+  state: "stopped",
+  at: "2026-12-04T01:00:00+00:00",
+  total: 4,
+  checked: 3,
+  files: {
+    "elgar_salut/elgar_salut__x.pdf": { pages: 3, pieces: 3, kind: "set", cuts: [{ page: 2, y: 0, why: "first line indented, title at the top" }, { page: 3, y: 0 }] },
+    "faure_elegie/faure_elegie__x.pdf": { pages: 6, pieces: 2, kind: "parts", cuts: [{ page: 4, y: 0 }] },
+    "bach_suite/bach_suite__x.pdf": { pages: 3, pieces: 2, kind: "pieces", cuts: [{ page: 2, y: 0.5, why: "title between the lines" }] },
+  },
+};
+
+async function openScan(page: Page, scan: unknown = SCAN): Promise<void> {
+  await page.evaluate(async ([s, pdf]) => {
+    (window as unknown as { __splitScan?: unknown }).__splitScan = s;
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    (DriveLibrary.prototype as unknown as Record<string, unknown>).downloadPdf = async () => Uint8Array.from(pdf as number[]).buffer;
+  }, [scan, [...pdfBytes(3)]] as const);
+  await page.click("#cv-tab-review");
+  await page.click("#cv-split-open");
+  await expect(page.locator("#cv-scan-list li")).toHaveCount(3);
+}
+
+test("Find PDFs to split shows what the PC's scan suggests, sorted and filtered", async ({ page }) => {
+  await openScan(page);
+  await expect(page.locator("#cv-scan-status")).toHaveText("Stopped: 3 of 4 PDFs checked. 3 to look at.");
+  await expect(page.locator("#cv-scan-list li").first()).toContainText("Elgar Salut");
+  await expect(page.locator("#cv-scan-list li").first()).toContainText("3 pieces in 3 pages · new piece on p. 2, 3");
+  await expect(page.locator("#cv-scan-tabs [data-kind=parts]")).toHaveText("Score + part (1)");
+  await page.click("#cv-scan-tabs [data-kind=parts]");
+  await expect(page.locator("#cv-scan-list li")).toHaveCount(1);
+  await expect(page.locator("#cv-scan-list li")).toContainText("Faure Elegie");
+  await page.click("#cv-scan-tabs [data-kind=all]");
+
+  // Add puts it on the To split list; Skip takes it off the suggestions for good
+  await page.locator("#cv-scan-list li", { hasText: "Elgar Salut" }).locator('button:has-text("Add")').click();
+  await expect(page.locator("#cv-split-list li", { hasText: "Elgar Salut" })).toBeVisible();
+  await page.locator("#cv-scan-list li", { hasText: "Faure Elegie" }).locator('button:has-text("Skip")').click();
+  await expect(page.locator("#cv-scan-list li")).toHaveCount(1);
+  await expect(page.locator("#cv-scan-status")).toContainText("1 to look at");
+});
+
+test("Find PDFs to split asks the PC to start and stop", async ({ page }) => {
+  await openScan(page);
+  await expect(page.locator("#cv-scan-go")).toHaveText("Check new PDFs");
+  await page.click("#cv-scan-go");
+  await expect(page.locator("#cv-scan-go")).toHaveText("Stop scanning");
+  await expect(page.locator("#cv-scan-status")).toContainText("Asked your PC to start");
+  await page.click("#cv-scan-go");
+  await expect(page.locator("#cv-scan-go")).toHaveText("Check new PDFs");
+  const sent = await page.evaluate(() => (window as unknown as { __orgSent: { step: string }[] }).__orgSent.map((r) => r.step));
+  expect(sent).toEqual(["start", "stop"]);
+});
+
+test("Split on a suggestion opens the splitter with the PC's cuts in place", async ({ page }) => {
+  await openScan(page);
+  await page.locator("#cv-scan-list li", { hasText: "Elgar Salut" }).locator('button:has-text("Split")').click();
+  await expect(page.locator("#sp .sp-page")).toHaveCount(3, { timeout: 20_000 });
+  await expect(page.locator("#sp-status")).toContainText("Your PC's scan suggests 3 pieces");
+  await expect(page.locator("#sp-parts li")).toHaveCount(3);
+  await expect(page.locator("#sp-parts")).toContainText("Suggested: first line indented");
+  await page.click("#sp-close");
+});
+
+test("no scan yet: one button to start it", async ({ page }) => {
+  await page.click("#cv-tab-review");
+  await page.click("#cv-split-open");
+  await expect(page.locator("#cv-scan-status")).toHaveText("Your PC hasn't scanned the library yet.");
+  await expect(page.locator("#cv-scan-go")).toHaveText("Find PDFs to split");
+  await expect(page.locator("#cv-scan-tabs")).toBeHidden();
+});

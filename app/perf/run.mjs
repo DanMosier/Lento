@@ -23,12 +23,26 @@ const TAKE_MEASURES = 90; // 3 minutes at 120 bpm
 const BIG_MEASURES = 400;
 const REVIEW_MEASURES = 1500; // about the length of a converted sonata with its piano part
 const REVIEW_LIST = 800; // conversions in the Review tab's list
+const SCAN_FILES = 2800; // library PDFs the PC's split scan has read (about the size of Daniel's library)
 writeFileSync(join(tmp, "take-score.musicxml"), scoreXml(TAKE_MEASURES, 120, "Three minute piece"));
 writeFileSync(join(tmp, "ensemble.musicxml"), ensembleXml(TAKE_MEASURES, 4, 120, "Ensemble piece"));
 writeFileSync(join(tmp, "big-score.musicxml"), scoreXml(BIG_MEASURES, 120, "Long piece"));
 writeFileSync(join(tmp, "take.wav"), takeWav(TAKE_MEASURES));
 writeFileSync(join(tmp, "book.pdf"), sheetPdf(80, [1, 9, 17, 30, 44, 61])); // an 80-page book of six pieces, for the splitter
 writeFileSync(join(tmp, "mic.wav"), takeWav(12, 120, 48000)); // what the fake microphone "plays" in wait mode
+
+/** The PC's split scan of a big library: every PDF checked, two in three worth splitting (the rv_ pieces' among them). */
+function splitScan(n) {
+  const files = {};
+  for (let i = 0; i < n; i++) {
+    const many = i % 3 !== 0;
+    files[`rv_${i}/rv_${i}__x.pdf`] = {
+      size: 1, mtime: 1, pages: 20, pieces: many ? 2 + (i % 9) : 1, kind: many ? ["set", "parts", "pieces"][i % 3] : "one",
+      cuts: many ? Array.from({ length: 1 + (i % 9) }, (_, k) => ({ page: 2 + k * 2, y: k % 2 ? 0.4 : 0, why: "first line indented, title at the top" })) : [],
+    };
+  }
+  return { format: "lento-split-scan", version: 1, state: "done", at: "2026-12-04T00:00:00+00:00", total: n, checked: n, files };
+}
 
 // ---- bundle size: what the phone downloads before the app can start ----
 const html = readFileSync(join(root, "dist", "index.html"), "utf8");
@@ -291,7 +305,7 @@ try {
   // 7. The Convert PDF Review window on a long converted score: open it, then the next page of bars. Drive isn't
   // reachable here, so the library's offline copies are used.
   await page.route(/googleapis\.com|accounts\.google\.com|drive\.google\.com/, (r) => r.abort());
-  await page.evaluate(async ([idx, xml]) => {
+  await page.evaluate(async ([idx, xml, scan]) => {
     await new Promise((res) => {
       const r = indexedDB.open("lento-library", 1);
       r.onupgradeneeded = () => r.result.createObjectStore("files");
@@ -299,6 +313,7 @@ try {
         const tx = r.result.transaction("files", "readwrite");
         const put = (key, text) => tx.objectStore("files").put({ data: new TextEncoder().encode(text).buffer, modifiedTime: "x" }, key);
         put("library.json", JSON.stringify(idx));
+        put("requests/_split_scan.json", JSON.stringify(scan));
         put("pieces/rv_x/rv_x__score.musicxml", xml);
         tx.oncomplete = res;
       };
@@ -320,6 +335,7 @@ try {
       ],
     },
     scoreXml(REVIEW_MEASURES, 120, "Long sonata"),
+    splitScan(SCAN_FILES),
   ]);
   await page.goto("http://localhost:4179/");
   await waitFor("ready");
@@ -366,7 +382,16 @@ try {
   // 8. The PDF splitter: open an 80-page book (its code and pdf.js load the first time), draw the first pages, mark
   // a piece, and make the PDFs. The page must stay responsive while pages draw.
   await page.click("#rv-close");
+  // the To split screen with the PC's scan of the whole library (this device's copy: Drive isn't reachable here)
+  t = await now();
   await page.click("#cv-split-open");
+  await page.waitForSelector("#cv-scan-list li");
+  results["split-scan-open-ms"] = (await now()) - t;
+  await page.click('#cv-scan-tabs [data-kind="parts"]');
+  await page.click("#cv-scan-more");
+  await page.waitForFunction(() => document.querySelectorAll("#cv-scan-list li").length === 80);
+  results["split-scan-longest-block-ms"] = await longestTask(t);
+  if (!/2,800 PDFs checked/.test((await page.textContent("#cv-scan-status")) ?? "")) errors.push(`split scan: ${await page.textContent("#cv-scan-status")}`);
   t = await now();
   await page.setInputFiles("#cv-split-file", join(tmp, "book.pdf"));
   await waitFor("split-open");

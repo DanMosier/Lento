@@ -36,6 +36,8 @@ export interface SplitSource {
   load: () => Promise<ArrayBuffer>;
   /** Saves the pieces to the library; left out for a PDF from this device (download only). */
   save?: (folder: string, files: { name: string; bytes: Uint8Array }[], progress: (done: number) => void) => Promise<{ names: string[]; link?: string }>;
+  /** Where pieces start, found by the PC's library scan: used when the PDF has no bookmarks (check them, then save). */
+  cuts?: Cut[];
   /** Called after a save, so the PDF can be marked done on the To split list. */
   saved?: () => void;
   /**
@@ -295,7 +297,8 @@ export async function openSplitter(source: SplitSource): Promise<void> {
       doc = d;
       pages = d.numPages;
       const marks = bookmarkCuts(await bookmarks(d), pages);
-      cuts = normalizeCuts(marks ?? [], pages);
+      const found = !marks && source.cuts?.length ? source.cuts.filter((c) => c.page <= pages) : null;
+      cuts = normalizeCuts(marks ?? found ?? [], pages);
       parts = partsForCuts(cuts, pages, [], titleFor);
       ui.suggest.disabled = false;
       fillGrid();
@@ -303,7 +306,9 @@ export async function openSplitter(source: SplitSource): Promise<void> {
       status(
         marks
           ? `${pages} pages. The PDF's bookmarks suggest ${parts.length} pieces: check where each starts, then save.`
-          : `${pages} pages. Tap the first page of each piece after the first, or press Suggest splits.`,
+          : found
+            ? `${pages} pages. Your PC's scan suggests ${parts.length} pieces: check where each starts (✂ opens a page), then save.`
+            : `${pages} pages. Tap the first page of each piece after the first, or press Suggest splits.`,
       );
     });
   } catch (e) {

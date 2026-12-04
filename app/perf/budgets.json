@@ -1,6 +1,6 @@
 {
   "startup-js-kb": 20,
-  "all-js-kb": 572,
+  "all-js-kb": 575,
   "soundfont-js-kb": 350,
   "claude-js-kb": 100,
   "startup-ms": 600,
@@ -39,6 +39,8 @@
   "split-longest-block-ms": 200,
   "split-suggest-ms": 30000,
   "split-suggest-longest-block-ms": 200,
+  "split-scan-open-ms": 400,
+  "split-scan-longest-block-ms": 150,
   "make-exercise-ms": 200,
   "open-exercise-ms": 8000
 }
