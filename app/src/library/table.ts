@@ -6,7 +6,7 @@ import type { Piece } from "../core/library/model";
 import { matching, musicxmlOf } from "../core/library/model";
 
 export type ColumnId =
-  | "title" | "composer" | "genre" | "year" | "instrumentation" | "level" | "key" | "tags" | "instruments" | "bars" | "editions" | "musicxml";
+  | "title" | "composer" | "genre" | "year" | "instrumentation" | "level" | "key" | "tags" | "instruments" | "bars" | "editions" | "musicxml" | "discovered";
 
 export interface Column {
   id: ColumnId;
@@ -30,7 +30,31 @@ export const COLUMNS: Column[] = [
   { id: "bars", label: "Bars", width: 60, numeric: true },
   { id: "editions", label: "PDFs", width: 56, numeric: true },
   { id: "musicxml", label: "MusicXML", width: 96 },
+  { id: "discovered", label: "Found", width: 124, long: "Date found" },
 ];
+
+const dayFormat = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" });
+const days = new Map<string, string>(); // ISO time -> "Dec 4, 2026", so scrolling doesn't format the same dates again
+
+/** A library.json time ("2026-12-04T00:17:14Z") as a short local date, or "" if there is none. */
+export function shortDate(iso: string | undefined): string {
+  if (!iso) return "";
+  let s = days.get(iso);
+  if (s === undefined) {
+    const t = Date.parse(iso);
+    s = Number.isNaN(t) ? "" : dayFormat.format(t);
+    days.set(iso, s);
+  }
+  return s;
+}
+
+const timeFormat = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** The same with the time of day, for the piece's window. */
+export function longDate(iso: string | undefined): string {
+  const t = iso ? Date.parse(iso) : Number.NaN;
+  return Number.isNaN(t) ? "" : timeFormat.format(t);
+}
 
 /** "Yes", "check" (converted automatically, may be wrong), "MuseScore", or "" for none. */
 const RANK: Record<string, number> = { Approved: 4, Yes: 3, check: 2, Rejected: 1 }; // the best file of a piece decides
@@ -68,6 +92,8 @@ export function cell(p: Piece, id: ColumnId): string {
       return String(p.files.filter((f) => f.kind === "pdf").length || "");
     case "musicxml":
       return xmlState(p);
+    case "discovered":
+      return shortDate(p.discovered);
     default:
       return p[id] ?? "";
   }
@@ -106,11 +132,13 @@ export function rows(pieces: Piece[], f: Filters, sort: Sort): Piece[] {
   );
   const col = COLUMNS.find((c) => c.id === sort.by) ?? COLUMNS[0];
   const dir = sort.desc ? -1 : 1;
-  const keyed = found.map((p) => ({ p, v: cell(p, col.id) }));
+  // dates sort by their ISO time (which sorts as text), not by how they are shown
+  const keyed = found.map((p) => ({ p, v: col.id === "discovered" ? (p.discovered ?? "") : cell(p, col.id) }));
   keyed.sort((a, b) => {
     if (!a.v !== !b.v) return a.v ? -1 : 1;
     let c = 0;
-    if (col.numeric) {
+    if (col.id === "discovered") c = a.v < b.v ? -1 : a.v > b.v ? 1 : 0;
+    else if (col.numeric) {
       const x = num(a.v);
       const y = num(b.v);
       c = Number.isNaN(x) || Number.isNaN(y) ? collator.compare(a.v, b.v) : x - y;

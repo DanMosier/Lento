@@ -27,6 +27,16 @@ test("shows how many instruments and bars a piece has, in the list and its windo
   await expect(page.locator("#lib-detail .lib-facts")).toContainText("1 instrument · 42 bars");
 });
 
+test("the Found column sorts newest first, and a piece's window says when the library found it", async ({ page }) => {
+  await page.locator(".lib-head button", { hasText: "Found" }).click();
+  const titles = page.locator(".lib-body .lib-row");
+  await expect(titles.nth(0)).toContainText("Elgar Salut");
+  await expect(titles.nth(1)).toContainText("Bach Suite");
+  await expect(titles.nth(0)).toContainText("2026");
+  await titles.nth(1).click();
+  await expect(page.locator("#lib-detail .lib-facts")).toContainText(/Found.*2025/);
+});
+
 test("a piece's window opens and closes (✕, and a tap outside it)", async ({ page }) => {
   await page.locator(".lib-body .lib-row", { hasText: "Elgar Salut" }).click();
   await expect(page.locator("#lib-detail")).toBeVisible();

@@ -44,6 +44,7 @@ REVIEW_SUFFIX = ".review.json"  # <score>.review.json: approved or rejected in t
 REQUESTS = "requests"
 CHECKS_FILE = "_checks.json"  # in requests/: which version of the converter's checks the library's scores went through
 SIZES_FILE = "_sizes.json"  # in requests/: each score's instrument and bar counts, so library.json is rebuilt without re-reading them
+DISCOVERED_FILE = "_discovered.json"  # in requests/: when the library first found each score file (see Discovered)
 FORMAT = "lento-library"
 VERSION = 1
 
@@ -248,6 +249,7 @@ class Library:
         requested = set(self.requests())
         failed = set(self.failed_requests())
         sizes = SizeCache(self.root / REQUESTS / SIZES_FILE)
+        found = Discovered(self.root / REQUESTS / DISCOVERED_FILE)
         pieces = []
         for folder in self.folders():
             pid = folder.name
@@ -265,10 +267,12 @@ class Library:
                 if KINDS[p.suffix.lower()] != "pdf":
                     continue
                 entry = file_entry(p, by_file.get(p.name))
+                found.note(p, entry, "discovered")
                 xml = xml_by_stem.get(p.stem)
                 if xml:
                     paired.add(xml.name)
                     entry["musicxml"] = xml.name
+                    found.note(xml, entry, "musicxml_discovered")
                     entry.update(sizes.of(xml))
                     level, note = quality_info(folder / f"{p.stem}.quality.json")
                     if p.stem in from_musescore:
@@ -293,6 +297,7 @@ class Library:
             for x in xml_by_stem.values():  # MusicXML with no PDF beside it
                 if x.name not in paired:
                     entry = file_entry(x, None)
+                    found.note(x, entry, "discovered")
                     entry.update(sizes.of(x))
                     level, note = quality_info(folder / f"{x.stem}.quality.json")
                     if x.stem in from_musescore:
@@ -325,6 +330,12 @@ class Library:
                 piece["locked"] = True
             pieces.append(piece)
         sizes.save()
+        found.resolve()
+        found.save()
+        for piece in pieces:  # a piece was discovered when its first file was
+            first = min((v for f in piece["files"] for k in ("discovered", "musicxml_discovered") if (v := f.get(k))), default="")
+            if first:
+                piece["discovered"] = first
         return {
             "format": FORMAT,
             "version": VERSION,
@@ -615,6 +626,86 @@ class SizeCache:
             tmp.replace(self.path)
         except OSError:
             pass  # only a cache: the next rebuild reads the scores again
+
+
+def _stamp(t: float) -> str:
+    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def created_time(st: os.stat_result) -> float:
+    """When the file was created on this disk: on Windows (and Drive for Desktop) a move keeps it and a copy resets it,
+    so it is when the file arrived. Where the system doesn't record it (Linux), the modified time instead."""
+    t = getattr(st, "st_birthtime", None)
+    if not t and os.name == "nt":
+        t = st.st_ctime  # creation time on Windows
+    if not t or t < 315532800:  # missing or before 1980: not believable
+        t = st.st_mtime
+    return t
+
+
+class Discovered:
+    """When the library first found each score file: "discovered" in library.json (UTC, like "2026-12-04T00:17:14Z").
+
+    Remembered in requests/_discovered.json by piece folder and file name, with the file's size and modified time:
+    - a file seen for the first time gets the earlier of now and its creation time, so the first build after this
+      was added fills in old files with when they arrived, and a file that waited in inbox/ keeps the day it came;
+    - a file renamed, or moved to another piece, keeps its date (found again by its size and modified time);
+    - a file that is gone is remembered for GONE_DAYS, so one that briefly disappears while Drive syncs keeps its date."""
+
+    GONE_DAYS = 30
+
+    def __init__(self, path: Path, now: float | None = None):
+        self.path = path
+        self.now = datetime.datetime.now(datetime.timezone.utc).timestamp() if now is None else now
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.old: dict = data["files"] if isinstance(data, dict) and isinstance(data.get("files"), dict) else {}
+        except (OSError, ValueError):
+            self.old = {}
+        self.new: dict = {}
+        self.waiting: list[tuple[str, list[int], float, dict, str]] = []  # first seen this build: key, stamp, created, entry, field
+
+    def note(self, p: Path, entry: dict, field: str) -> None:
+        """Sets entry[field] to p's discovered time, now if it's known, else in resolve()."""
+        try:
+            st = p.stat()
+        except OSError:
+            return
+        key = f"{p.parent.name}/{p.name}"
+        stamp = [st.st_size, st.st_mtime_ns]
+        hit = self.old.get(key)
+        if isinstance(hit, dict) and isinstance(hit.get("at"), str):
+            self.new[key] = {"at": hit["at"], "stamp": stamp}
+            entry[field] = hit["at"]
+        else:
+            self.waiting.append((key, stamp, created_time(st), entry, field))
+
+    def resolve(self) -> None:
+        """Dates the files seen for the first time, and keeps (for a while) the files no longer there."""
+        gone = {k: v for k, v in self.old.items() if k not in self.new and isinstance(v, dict) and isinstance(v.get("at"), str)}
+        by_stamp = {tuple(v["stamp"]): k for k, v in gone.items() if isinstance(v.get("stamp"), list)}
+        for key, stamp, created, entry, field in self.waiting:
+            was = by_stamp.pop(tuple(stamp), None)  # the same file under a new name or in a new piece
+            at = gone.pop(was)["at"] if was else _stamp(min(self.now, created))
+            self.new[key] = {"at": at, "stamp": stamp}
+            entry[field] = at
+        self.waiting = []
+        cutoff = _stamp(self.now - self.GONE_DAYS * 86400)
+        for k, v in gone.items():
+            since = v.get("gone") if isinstance(v.get("gone"), str) else _stamp(self.now)
+            if since >= cutoff:
+                self.new[k] = {**v, "gone": since}
+
+    def save(self) -> None:
+        if self.new == self.old:
+            return
+        try:
+            self.path.parent.mkdir(exist_ok=True)
+            tmp = self.path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps({"version": 1, "files": self.new}, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            pass  # the next build dates new files again, from their creation time
 
 
 def file_entry(p: Path, row: dict[str, str] | None) -> dict:

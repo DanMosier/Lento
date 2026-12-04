@@ -5,7 +5,7 @@ import { fileKey, openPieceFolder, type DriveLibrary } from "../core/library/lib
 import { store } from "../core/app";
 import { allTags, musicxmlOf, requestName, type LibraryFile, type LibraryIndex, type Piece } from "../core/library/model";
 import { timed } from "../core/perf";
-import { cell, choices, COLUMNS, rows, sizeOf, type ColumnId, type Filters, type Sort } from "./table";
+import { cell, choices, COLUMNS, longDate, rows, shortDate, sizeOf, type ColumnId, type Filters, type Sort } from "./table";
 import { scoreSize } from "../core/score-size";
 import { addToSetlist, createSetlist, favoriteIds, isFavorite, markPlayed, setFavorite, setlists } from "../core/library/lists";
 import { changeLists, currentLists, onListsChanged, syncLists } from "../core/library/lists-store";
@@ -184,7 +184,7 @@ function header(): void {
 }
 
 function sortBy(id: ColumnId): void {
-  sort = sort.by === id ? { by: id, desc: !sort.desc } : { by: id, desc: false };
+  sort = sort.by === id ? { by: id, desc: !sort.desc } : { by: id, desc: id === "discovered" }; // newest first
   store.set("library.sort", sort);
   render();
 }
@@ -286,7 +286,7 @@ function newRow(): HTMLElement {
   r.tabIndex = 0;
   COLUMNS.forEach((c, k) => {
     // plain text cells (fewer elements to lay out while scrolling); only the title has a span, for two lines
-    const d = el("div", undefined, `lib-c${c.numeric ? " num" : ""}${c.id === "composer" || c.id === "year" ? " muted" : ""}`);
+    const d = el("div", undefined, `lib-c${c.numeric ? " num" : ""}${c.id === "composer" || c.id === "year" || c.id === "discovered" ? " muted" : ""}`);
     d.setAttribute("role", "cell");
     if (k === 0) {
       const s = el("button", "☆", "lib-star");
@@ -327,7 +327,7 @@ function showDetail(p: Piece, from: string | null = null): void {
   openFrom = from;
   const facts = el("dl", undefined, "lib-facts");
   for (const c of COLUMNS) {
-    if (c.id === "title" || c.id === "composer" || c.id === "musicxml" || c.id === "editions" || c.id === "instruments" || c.id === "bars") continue;
+    if (c.id === "title" || c.id === "composer" || c.id === "musicxml" || c.id === "editions" || c.id === "instruments" || c.id === "bars" || c.id === "discovered") continue;
     const v = cell(p, c.id);
     if (v) facts.append(el("dt", c.label), el("dd", v));
   }
@@ -335,6 +335,7 @@ function showDetail(p: Piece, from: string | null = null): void {
   if (size.bars || size.instruments) facts.append(el("dt", "Size"), el("dd", scoreSize(size.instruments, size.bars)));
   if (p.catalog_no) facts.append(el("dt", "Catalogue"), el("dd", p.catalog_no));
   if (p.notes) facts.append(el("dt", "Notes"), el("dd", p.notes));
+  if (p.discovered) facts.append(el("dt", "Found"), el("dd", longDate(p.discovered)));
   const it = item(p);
   it.querySelector(".piece-head")?.after(listActions(p), facts);
   ui.detailBody.replaceChildren(it);
@@ -434,6 +435,11 @@ function item(p: Piece): HTMLLIElement {
       if (p.files.length > 1 && (xml.bars || xml.instruments)) row.append(el("span", scoreSize(xml.instruments, xml.bars), "edition-size"));
     }
     if (f.kind === "pdf") row.append(button("PDF", undefined, (b) => void openFile(p, f, b)));
+    if (p.files.length > 1 && f.discovered) {
+      const d = el("span", `found ${shortDate(f.discovered)}`, "edition-size");
+      d.title = [`Found ${longDate(f.discovered)}`, f.musicxml_discovered && `MusicXML ${longDate(f.musicxml_discovered)}`].filter(Boolean).join(" · ");
+      row.append(d);
+    }
     if (needsXml(f)) {
       if (isRequested(f)) {
         row.append(el("span", "MusicXML requested", "requested"));
