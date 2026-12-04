@@ -208,6 +208,11 @@ class Library:
     def link_waiting(self, entry: str, piece_id: str) -> int:
         """Swaps a waiting inbox entry for its new piece_id in every setlist of lento-lists.json (the app's
         collections, such as the pieces of a split PDF). Returns how many setlists changed."""
+        return self.swap_in_lists(entry, piece_id)
+
+    def swap_in_lists(self, entry: str, new: str) -> int:
+        """Swaps one setlist entry for another in every setlist of lento-lists.json (a filed piece's id for its
+        inbox path, or back on undo). Returns how many setlists changed."""
         path = self.root / LISTS_NAME
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -221,7 +226,7 @@ class Library:
                 continue
             out: list[str] = []
             for p in pieces:
-                p = piece_id if p == entry else p
+                p = new if p == entry else p
                 if p not in out:
                     out.append(p)
             s["pieces"] = out

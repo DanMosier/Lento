@@ -701,7 +701,7 @@ function saveParts(): Promise<void> {
     s.saved?.();
     saved = true;
     ui.status.replaceChildren(
-      `Saved ${names.length} PDF${names.length === 1 ? "" : "s"} to inbox/${folder} in your library, ready to file.${s.saved ? " Marked done on the To split list." : ""} `,
+      `Saved ${names.length} PDF${names.length === 1 ? "" : "s"} to inbox/${folder} in your library. Your PC adds them to Library › To file within a minute or so.${s.saved ? " Marked done on the To split list." : ""} `,
       ...(link ? [el("a", { href: link, target: "_blank", rel: "noopener", textContent: "Open the folder" })] : []),
     );
     ui.status.dataset.kind = "ok";

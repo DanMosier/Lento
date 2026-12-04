@@ -400,3 +400,55 @@ def test_the_heartbeat_goes_on_during_a_long_filing(tmp_path: Path) -> None:
         later = json.loads(status.path.read_text(encoding="utf-8"))
         assert later["heartbeat"] > first["heartbeat"]  # renewed while the step runs
     assert json.loads(status.path.read_text(encoding="utf-8"))["state"] == "idle"
+
+
+def _split(root: Path) -> Path:
+    """What the app's splitter saves: inbox/<PDF name> (split)/NN - Composer - Title.pdf, plus a collection."""
+    folder = root / "inbox" / "Bach Suites (split)"
+    folder.mkdir(parents=True)
+    for name in ("01 - Bach - Cello Suite No. 1.pdf", "02 - Bach - Cello Suite No. 2.pdf"):
+        (folder / name).write_bytes(b"%PDF")
+    lists = {"setlists": {"s1": {"name": "Bach Suites", "updated": 1, "pieces": [
+        "inbox:inbox/Bach Suites (split)/01 - Bach - Cello Suite No. 1.pdf",
+        "inbox:inbox/Bach Suites (split)/02 - Bach - Cello Suite No. 2.pdf"]}}}
+    (root / "lento-lists.json").write_text(json.dumps(lists), encoding="utf-8")
+    return folder
+
+
+def test_split_pieces_in_inbox_are_planned_as_their_own_batch(tmp_path: Path) -> None:
+    """Pieces saved by the splitter show in To file, one batch per split PDF (they used to be left out)."""
+    _split(tmp_path)
+    lib = Library(tmp_path)
+    assert org.unplanned_inbox(lib)
+    path, n = org.plan(lib)
+    rows = {r["source"]: r for r in org.read_csv(path)}
+    assert n == 2
+    one = rows["inbox/Bach Suites (split)/01 - Bach - Cello Suite No. 1.pdf"]
+    assert (one["batch"], one["piece_id"], one["action"]) == ("inbox/Bach Suites (split)", "bach_cello-suite-no-1", "move")
+    assert not org.unplanned_inbox(lib)
+
+
+def test_filing_split_pieces_updates_their_collection_and_undo_puts_it_back(tmp_path: Path) -> None:
+    _split(tmp_path)
+    lib = Library(tmp_path)
+    org.plan(lib)
+    moved, bad = org.apply(lib, "inbox/Bach Suites (split)")
+    assert not bad and len(moved) == 2
+    lists = json.loads((tmp_path / "lento-lists.json").read_text(encoding="utf-8"))
+    assert lists["setlists"]["s1"]["pieces"] == ["bach_cello-suite-no-1", "bach_cello-suite-no-2"]
+    assert not org.unplanned_inbox(lib)  # filed: not planned again
+    org.undo(lib, "inbox/Bach Suites (split)")
+    lists = json.loads((tmp_path / "lento-lists.json").read_text(encoding="utf-8"))
+    assert lists["setlists"]["s1"]["pieces"][0] == "inbox:inbox/Bach Suites (split)/01 - Bach - Cello Suite No. 1.pdf"
+    assert (tmp_path / "inbox" / "Bach Suites (split)" / "01 - Bach - Cello Suite No. 1.pdf").is_file()
+
+
+def test_watcher_puts_new_split_pieces_in_the_plan_unasked(tmp_path: Path, monkeypatch) -> None:
+    from lento_library import watch
+
+    _split(tmp_path)
+    (tmp_path / "pieces").mkdir()
+    monkeypatch.setattr(watch, "lookup_newfiles", lambda lib: 1e12)  # no online lookups in tests
+    assert watch.run(Library(tmp_path), ["true"], "no", interval=0, once=True) == 0
+    rows = org.read_csv(tmp_path / org.PLAN)
+    assert {r["batch"] for r in rows} == {"inbox/Bach Suites (split)"}
