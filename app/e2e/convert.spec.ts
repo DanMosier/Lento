@@ -153,7 +153,7 @@ test("tapping a note in the Review window plays from there", async ({ page }) =>
   await page.click("#cv-tab-review");
   await page.click(".cv-rv-open");
   await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
-  const head = page.locator("#rv-xml svg g.vf-notehead").last();
+  const head = page.locator("#rv-xml svg .vf-notehead").last();
   await head.scrollIntoViewIfNeeded();
   const box = (await head.boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);

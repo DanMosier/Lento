@@ -157,7 +157,7 @@ test("tapping a note plays from it", async ({ page }) => {
   await openScoreFile(page, SOLO_XML);
   await scoreReady(page);
   await expect(page.locator("#tap-play")).toBeChecked();
-  const head = page.locator("#sheet svg g.vf-notehead").last();
+  const head = page.locator("#sheet svg .vf-notehead").last();
   await head.scrollIntoViewIfNeeded();
   const box = (await head.boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -169,7 +169,7 @@ test("tapping a note while it plays pauses there, and the floating button carrie
   await openScoreFile(page, SOLO_XML);
   await scoreReady(page);
   await expect(page.locator("#float-play")).toBeHidden(); // the real Play button is in sight
-  const heads = page.locator("#sheet svg g.vf-notehead");
+  const heads = page.locator("#sheet svg .vf-notehead");
   const tapHead = async (i: number) => {
     const head = heads.nth(i);
     await head.scrollIntoViewIfNeeded();

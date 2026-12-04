@@ -261,6 +261,9 @@ export async function findBlockedControls(page: Page): Promise<Blocked[]> {
     for (const el of controls) {
       el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
       await new Promise((r) => requestAnimationFrame(() => r(null)));
+      // scrolling to the controls checked before can hide one on purpose (the floating Play hides once the real
+      // Play button is back in sight): a control that's gone can't be covered
+      if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
       const r = el.getBoundingClientRect();
       const x = Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1);
       const y = Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1);
