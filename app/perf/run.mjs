@@ -20,7 +20,7 @@ const THROTTLE = Number(process.env.THROTTLE ?? 4);
 
 const tmp = mkdtempSync(join(tmpdir(), "lento-perf-"));
 const TAKE_MEASURES = 90; // 3 minutes at 120 bpm
-const BIG_MEASURES = 400;
+const BIG_MEASURES = 1200; // as long as a converted full score; it must lay out slowly enough (over 0.6 s) to get "Fit to screen"
 const REVIEW_MEASURES = 1500; // about the length of a converted sonata with its piano part
 const REVIEW_LIST = 800; // conversions in the Review tab's list
 const SCAN_FILES = 2800; // library PDFs the PC's split scan has read (about the size of Daniel's library)
@@ -103,7 +103,7 @@ try {
     return (performance.now() - t0) / 2;
   });
 
-  // 3. Opening a 3-minute score, then a 400-measure score
+  // 3. Opening a 3-minute score, then a 1200-measure score
   await page.click('.home-card[data-go="practice"]');
   await waitForMark("entered-practice");
   results["first-open-practice-ms"] = (await measure("load-practice"))[0]; // its code loads the first time
