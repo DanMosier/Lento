@@ -30,7 +30,7 @@ export const COLUMNS: Column[] = [
   { id: "bars", label: "Bars", width: 60, numeric: true },
   { id: "editions", label: "PDFs", width: 56, numeric: true },
   { id: "musicxml", label: "MusicXML", width: 96 },
-  { id: "discovered", label: "Found", width: 104, long: "Date found" },
+  { id: "discovered", label: "Found", width: 124, long: "Date found" },
 ];
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" });
