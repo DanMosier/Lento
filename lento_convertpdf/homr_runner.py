@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Callable
 
 from .instruments import instrument_in_title
+from .marks import flags_from_report, mark_measures
 from .pages import keep_pages, pages_with_staves
 from .rests import expand_multirests
 from .quality import REVIEW_BELOW, QualityReport, check_score
@@ -298,7 +299,12 @@ def write_report(target_musicxml: Path, report: QualityReport) -> None:
     if report.level == "good":
         path.unlink(missing_ok=True)
     else:
-        path.write_text(json.dumps(report.to_dict(), indent=2), encoding="utf-8")
+        data = report.to_dict()
+        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        try:  # a note above each flagged measure, for the Review window; never worth failing a conversion over
+            mark_measures(target_musicxml, flags_from_report(data))
+        except (OSError, ET.ParseError):
+            pass
 
 
 def run_homr(

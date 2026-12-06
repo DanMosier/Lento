@@ -3,7 +3,7 @@
  * control a person can see can really be tapped (nothing invisible on top of it, nothing left open behind it).
  * Runs at phone, phone landscape, tablet and desktop size.
  */
-import { DUET_XML, SOLO_XML, pdfBytes, expectNothingBlocking, goHome, openScoreFile, openScreen, scoreReady, test, expect } from "./fixtures";
+import { DUET_XML, SOLO_XML, pdfBytes, expectNothingBlocking, goHome, openScoreFile, openScreen, scoreReady, showReviewMore, test, expect } from "./fixtures";
 
 test("Home screen", async ({ page }) => {
   await expectNothingBlocking(page, "Home");
@@ -90,6 +90,7 @@ test("Convert PDF", async ({ page }) => {
   await page.click("#rv-fix summary");
   await expectNothingBlocking(page, "Convert PDF: review window with Fix opened");
   for (const show of ["pdf", "xml", "both"]) await page.click(`#rv [data-show="${show}"]`);
+  await showReviewMore(page);
   await page.click("#rv-split");
   await page.click("#rv-close");
 

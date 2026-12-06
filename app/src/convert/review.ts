@@ -7,7 +7,7 @@
  * by Google Drive's own viewer, so it isn't downloaded or drawn here.
  */
 import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
-import { $ } from "../core/app";
+import { $, store } from "../core/app";
 import { library, reviewedHere } from "../core/library/connection";
 import { openPieceFolder } from "../core/library/library";
 import type { LibraryFile, Piece } from "../core/library/model";
@@ -70,6 +70,15 @@ const ui = {
   playAt: $("rv-play-at"),
   tempo: $<HTMLInputElement>("rv-tempo"),
   tempoNote: $("rv-tempo-note"),
+  pdfTab: $<HTMLButtonElement>("rv-pdf-tab"),
+  full: $<HTMLButtonElement>("rv-full"),
+  fullExit: $<HTMLButtonElement>("rv-full-exit"),
+  fullPlay: $<HTMLButtonElement>("rv-full-play"),
+  fullPdf: $<HTMLButtonElement>("rv-full-pdf"),
+  zoomIn: $<HTMLButtonElement>("rv-zoom-in"),
+  zoomOut: $<HTMLButtonElement>("rv-zoom-out"),
+  more: $<HTMLButtonElement>("rv-more"),
+  bottom: document.querySelector<HTMLElement>("#rv .rv-bottom")!,
 };
 
 let items: ReviewItem[] = [];
@@ -85,6 +94,8 @@ let page = 0; // which group of bars is drawn
 let pageFirst = 0; // index of the first bar drawn
 let tapPlaces: BeatPlace[] | null = null; // where the drawn notes are, found on the first tap after a draw
 let drawing = 0; // bumped by each draw, so a slower earlier one can't replace a newer one
+let pdfUrl: string | null = null; // the PDF in Google Drive's viewer, for opening in a new tab
+let zoomBy = Math.max(0.5, Math.min(2.5, Number(store.get<number>("reviewZoom")) || 1)); // the + and − buttons in full screen
 
 /**
  * Shows a PDF in a new frame rather than changing the old frame's address: changing it would add entries to the
@@ -98,7 +109,8 @@ function pdfFrame(src: string | null): void {
   ui.pdf = frame;
 }
 
-const phone = () => window.matchMedia("(max-width: 760px)").matches;
+/** A phone, upright or on its side. */
+const phone = () => window.matchMedia("(max-width: 760px), (max-height: 500px)").matches;
 
 /**
  * Bars drawn at a time. Drawing is slow and blocks the page: a 1,700-bar sonata took 92 s to draw whole on a desktop,
@@ -111,9 +123,10 @@ function status(text: string, kind: "info" | "error" = "info"): void {
   ui.status.dataset.kind = kind;
 }
 
-function show(mode: string): void {
+function show(mode: string, remember = false): void {
   ui.panes.dataset.show = mode;
-  for (const b of ui.dialog.querySelectorAll<HTMLButtonElement>(".rv-switch button")) b.setAttribute("aria-pressed", String(b.dataset.show === mode));
+  if (remember) store.set("reviewShow", mode);
+  for (const b of ui.dialog.querySelectorAll<HTMLButtonElement>(".rv-show button")) b.setAttribute("aria-pressed", String(b.dataset.show === mode));
   if (mode !== "pdf") void draw();
 }
 
@@ -123,6 +136,42 @@ async function renderer(): Promise<OpenSheetMusicDisplay> {
   guardRenderer(m as unknown as Record<string, unknown>);
   osmd = new m.OpenSheetMusicDisplay(ui.xml, { autoResize: false, backend: "svg", drawTitle: true, drawPartNames: true, drawingParameters: "compacttight", disableCursor: true });
   return osmd;
+}
+
+const baseZoom = () => (phone() ? 0.55 : ui.panes.dataset.show === "both" ? 0.65 : 0.85);
+
+/** Lays the drawn bars out again, at a new size or for a new width, without loading them again. */
+function relayout(): void {
+  if (!osmd || !doc || drawing === 0 || ui.panes.dataset.show === "pdf") return;
+  try {
+    osmd.zoom = baseZoom() * zoomBy;
+    osmd.render();
+    tapPlaces = null;
+  } catch {
+    void draw();
+  }
+}
+
+function zoom(by: number): void {
+  zoomBy = Math.max(0.5, Math.min(2.5, Math.round(zoomBy * by * 100) / 100));
+  store.set("reviewZoom", zoomBy);
+  relayout();
+}
+
+/** Full screen: only the score, with a small bar to play, zoom, open the PDF in a new tab, or come back. */
+function setFull(on: boolean): void {
+  if (on) ui.dialog.dataset.full = "";
+  else delete ui.dialog.dataset.full;
+  ui.full.setAttribute("aria-pressed", String(on));
+  relayout();
+}
+
+/** Opens the PDF in Google Drive's viewer in a new browser tab, where it can be zoomed and scrolled freely. */
+function openPdfTab(): void {
+  if (!pdfUrl) return status(items[at]?.pdf ? "The PDF is still loading." : "There's no PDF beside this score.", "error");
+  const w = window.open(pdfUrl, "_blank");
+  if (w) w.opener = null; // the new tab can't reach back into the app
+  else status("Your browser blocked the new tab. Allow pop-ups for Lento, or use PDF above.", "error");
 }
 
 /** Draws the MusicXML (as fixed so far) into its pane: the whole score, or one page of bars of a long one. */
@@ -144,7 +193,7 @@ async function draw(): Promise<void> {
       await o.load(p.pages === 1 ? serialize(d) : pageXml(d, p.first, p.last));
       if (mine !== drawing || score !== shown) return false; // a newer page, fix or score is on its way
       o.setOptions({ drawTitle: page === 0 }); // the title only on the first page, to leave room for the bars
-      o.zoom = phone() ? 0.55 : ui.panes.dataset.show === "both" ? 0.65 : 0.85;
+      o.zoom = baseZoom() * zoomBy;
       takeSkipped();
       o.render();
       return true;
@@ -359,6 +408,7 @@ async function load(i: number): Promise<void> {
   ui.note.value = "";
   ui.found.textContent = it.xml.quality_note ? `The converter says: ${it.xml.quality_note}` : "";
   ui.found.hidden = !it.xml.quality_note;
+  ui.found.removeAttribute("data-open");
   ui.fix.hidden = !canFix(it);
   showSplit();
   status("Loading…");
@@ -368,6 +418,8 @@ async function load(i: number): Promise<void> {
   if (!lib) return status("Your library isn't connected.", "error");
 
   pdfFrame(null);
+  pdfUrl = null;
+  ui.pdfTab.disabled = ui.fullPdf.disabled = true;
   ui.pdfMsg.hidden = true;
   if (!it.pdf) {
     ui.pdfMsg.hidden = false;
@@ -378,6 +430,8 @@ async function load(i: number): Promise<void> {
       .then(({ link }) => {
         if (mine !== shown) return;
         if (!link) throw new Error("no link");
+        pdfUrl = link;
+        ui.pdfTab.disabled = ui.fullPdf.disabled = false;
         pdfFrame(link.replace(/\/view(\?.*)?$/, "/preview"));
       })
       .catch(() => {
@@ -412,6 +466,9 @@ let playTimer: number | null = null;
 function setPlaying(on: boolean): void {
   ui.play.textContent = on ? "■ Stop" : "▶ Play";
   ui.play.setAttribute("aria-pressed", String(on));
+  ui.fullPlay.textContent = on ? "■" : "▶";
+  ui.fullPlay.setAttribute("aria-pressed", String(on));
+  ui.fullPlay.setAttribute("aria-label", on ? "Stop" : "Play");
   if (playTimer !== null) window.clearInterval(playTimer);
   playTimer = null;
   ui.playAt.textContent = "";
@@ -509,10 +566,15 @@ ui.prev.addEventListener("click", () => mayLeave() && void load(at - 1));
 ui.next.addEventListener("click", () => mayLeave() && void load(at + 1));
 ui.close.addEventListener("click", () => mayLeave() && ui.dialog.close());
 ui.dialog.addEventListener("cancel", (e) => {
+  if (ui.dialog.dataset.full !== undefined) {
+    e.preventDefault(); // the phone's Back button leaves full screen first
+    return setFull(false);
+  }
   if (!mayLeave()) e.preventDefault();
 });
 ui.dialog.addEventListener("close", () => {
   stopPlay();
+  setFull(false);
   pdfFrame(null);
   osmd?.clear();
   doc = null;
@@ -526,7 +588,21 @@ ui.barsNext.addEventListener("click", () => {
   page++;
   void draw();
 });
-for (const b of ui.dialog.querySelectorAll<HTMLButtonElement>(".rv-switch button")) b.addEventListener("click", () => show(b.dataset.show ?? "both"));
+for (const b of ui.dialog.querySelectorAll<HTMLButtonElement>(".rv-show button")) b.addEventListener("click", () => show(b.dataset.show ?? "both", true));
+ui.pdfTab.addEventListener("click", openPdfTab);
+ui.fullPdf.addEventListener("click", openPdfTab);
+ui.full.addEventListener("click", () => setFull(ui.dialog.dataset.full === undefined));
+ui.fullExit.addEventListener("click", () => setFull(false));
+ui.fullPlay.addEventListener("click", () => void togglePlay());
+ui.zoomIn.addEventListener("click", () => zoom(1.2));
+ui.zoomOut.addEventListener("click", () => zoom(1 / 1.2));
+ui.found.addEventListener("click", () => ui.found.toggleAttribute("data-open"));
+ui.more.addEventListener("click", () => {
+  const open = !ui.bottom.hasAttribute("data-more");
+  ui.bottom.toggleAttribute("data-more", open);
+  ui.more.setAttribute("aria-expanded", String(open));
+  ui.more.textContent = open ? "Less ▾" : "More ▴";
+});
 ui.approve.addEventListener("click", () => void decide("approved"));
 ui.reject.addEventListener("click", () => void decide("rejected"));
 ui.edit.addEventListener("click", () => void edit());
@@ -560,6 +636,7 @@ export function openReview(list: ReviewItem[], start: number, done: (name: strin
   items = list;
   onDone = done;
   ui.dialog.showModal();
-  show("both");
+  const saved = store.get<string>("reviewShow");
+  show(saved === "pdf" || saved === "both" || saved === "xml" ? saved : phone() && window.innerWidth < window.innerHeight ? "xml" : "both");
   void load(start);
 }

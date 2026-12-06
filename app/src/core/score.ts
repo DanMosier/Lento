@@ -508,3 +508,14 @@ function partHoldMarks(partEl: Element, spans: [number, number][], pauses: Map<s
     if (furthest > cursor) cursor = furthest;
   }
 }
+
+const CHECK_MARK = /<direction\b[^>]*>\s*<direction-type>\s*<words\b[^>]*\bid="lento-check-[^"]*"[^>]*>[^<]*<\/words>\s*<\/direction-type>\s*<\/direction>/g;
+
+/**
+ * The score without the converter's check marks: the "check: …" notes it writes above measures it flagged, for the
+ * Review window (see lento_convertpdf/marks.py). Practice leaves them out. A quick look first, so a score without
+ * any costs nothing.
+ */
+export function withoutCheckMarks(xml: string): string {
+  return xml.includes('"lento-check-') ? xml.replace(CHECK_MARK, "") : xml;
+}

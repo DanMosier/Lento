@@ -1,6 +1,6 @@
 /** Convert PDF: choose PDFs and queue them, the Review window (play, fix, flag for splitting), the To split list. */
 import type { Page } from "@playwright/test";
-import { expectOpensDriveFolder, openScreen, pdfBytes, test, expect } from "./fixtures";
+import { expectOpensDriveFolder, openScreen, pdfBytes, showReviewMore, test, expect } from "./fixtures";
 import { sheetPdf } from "../perf/fixtures.mjs";
 
 test.beforeEach(async ({ page }) => {
@@ -40,6 +40,52 @@ test("PDF / Both / MusicXML switch what the Review window shows", async ({ page 
   await page.click("#rv-close");
 });
 
+test("the Review window opens the PDF in a new tab", async ({ page }) => {
+  await page.context().route("https://drive.example/**", (r) => r.fulfill({ contentType: "text/html", body: "<p>PDF</p>" }));
+  await page.click("#cv-tab-review");
+  await page.click(".cv-rv-open");
+  await expect(page.locator("#rv-pdf-tab")).toBeEnabled();
+  const [tab] = await Promise.all([page.context().waitForEvent("page", { timeout: 8000 }), page.click("#rv-pdf-tab")]);
+  await tab.waitForURL("https://drive.example/file/d/1/view", { timeout: 8000 });
+  await tab.close();
+  await expect(page.locator("#rv")).toBeVisible(); // the review stays open behind it
+  await page.click("#rv-close");
+});
+
+test("full screen shows only the score, zooms, and the phone's Back leaves it first", async ({ page }) => {
+  await page.click("#cv-tab-review");
+  await page.click(".cv-rv-open");
+  await page.click('#rv [data-show="xml"]');
+  await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
+  await page.click("#rv-full");
+  await expect(page.locator("#rv-approve")).toBeHidden();
+  await expect(page.locator("#rv-full-exit")).toBeVisible();
+  const tall = async () => (await page.locator("#rv-xml svg").first().boundingBox())!.height;
+  const before = await tall();
+  await page.click("#rv-zoom-in");
+  await expect.poll(tall).toBeGreaterThan(before);
+  await page.click("#rv-zoom-out");
+  await page.keyboard.press("Escape"); // like Back: leaves full screen, the window stays
+  await expect(page.locator("#rv-approve")).toBeVisible();
+  await expect(page.locator("#rv")).toBeVisible();
+  await page.click("#rv-full");
+  await page.click("#rv-full-exit");
+  await expect(page.locator("#rv-approve")).toBeVisible();
+  await page.click("#rv-close");
+});
+
+test("on a phone, More shows the note, Edit, Drive and Flag for splitting", async ({ page }, info) => {
+  test.skip(!info.project.name.startsWith("phone"), "phones only: a bigger screen shows them all the time");
+  await page.click("#cv-tab-review");
+  await page.click(".cv-rv-open");
+  await expect(page.locator("#rv-note")).toBeHidden();
+  await page.click("#rv-more");
+  for (const id of ["#rv-note", "#rv-edit", "#rv-drive", "#rv-split"]) await expect(page.locator(id)).toBeVisible();
+  await page.click("#rv-more");
+  await expect(page.locator("#rv-note")).toBeHidden();
+  await page.click("#rv-close");
+});
+
 test("a fix in the Review window can be undone", async ({ page }) => {
   await page.click("#cv-tab-review");
   await page.click(".cv-rv-open");
@@ -57,13 +103,13 @@ test("the Review window's tempo shows the default, and a new one is a fix that p
   await page.click(".cv-rv-open");
   await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator("#rv-tempo")).toHaveValue("90"); // the stand-in score gives no tempo
-  await expect(page.locator("#rv-tempo-note")).toBeVisible();
+  await expect(page.locator("#rv-tempo-note")).not.toHaveAttribute("hidden"); // (folded away on a phone)
   await page.click("#rv-play");
   await expect(page.locator("#rv-play")).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
   await page.fill("#rv-tempo", "66");
   await page.press("#rv-tempo", "Enter");
   await expect(page.locator("#rv-status")).toContainText("Tempo 66 BPM");
-  await expect(page.locator("#rv-tempo-note")).toBeHidden(); // now the score's own
+  await expect(page.locator("#rv-tempo-note")).toHaveAttribute("hidden", ""); // now the score's own
   await expect(page.locator("#rv-play")).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 }); // playing on at the new tempo
   await expect(page.locator("#rv-xml svg")).toContainText("66"); // the mark is drawn
   await page.click("#rv-play");
@@ -137,6 +183,7 @@ test("Flag for splitting moves a PDF to the bottom and onto the To split list (P
   await page.click(".cv-rv-open");
   await page.waitForTimeout(500); // let the PDF frame load and add its history entry
   const name = (await page.locator("#rv-name").textContent())!;
+  await showReviewMore(page);
   await page.click("#rv-split");
   await expect(page.locator("#rv-split")).toHaveAttribute("aria-pressed", "true");
   await page.click("#rv-close");
@@ -258,6 +305,7 @@ test("a conversion the converter flagged shows a Check badge and what it found",
 test("Open in Drive in the Review window opens that piece's folder", async ({ page }) => {
   await page.click("#cv-tab-review");
   await page.locator("#cv-rv-list li", { hasText: "Saint-Saens Swan" }).locator(".cv-rv-open").click();
+  await showReviewMore(page);
   await expectOpensDriveFolder(page, "#rv-drive", "saint_swan");
   await page.click("#rv-close");
 });
@@ -276,6 +324,7 @@ async function splitFlagged(page: Page): Promise<string> {
   await page.click("#cv-tab-review");
   await page.click(".cv-rv-open");
   const name = (await page.locator("#rv-name").textContent())!;
+  await showReviewMore(page);
   await page.click("#rv-split");
   await page.click("#rv-close");
   await page.click("#cv-split-open");
