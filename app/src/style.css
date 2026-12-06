@@ -470,9 +470,22 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .rv-title strong, .rv-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-title small { color: var(--muted); }
 .rv-switch { display: flex; gap: 4px; padding: 6px max(10px, env(safe-area-inset-left)); }
-.rv-switch button { flex: 1; min-height: 40px; }
-.rv-switch button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.rv-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); }
+.rv-show { flex: 1; display: flex; gap: 4px; min-width: 0; }
+.rv-show button { flex: 1; min-height: 40px; min-width: 0; padding-left: 6px; padding-right: 6px; }
+.rv-show button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.rv-tool { flex: none; min-height: 40px; min-width: 44px; white-space: nowrap; }
+.rv-side { display: contents; }
+.rv-more-btn { display: none; }
+.rv-fullbar { display: none; }
+/* Full screen: only the score, with a small floating bar */
+.rv[data-full] > :not(.rv-panes) { display: none !important; }
+.rv[data-full] .rv-panes { flex: 1; }
+.rv[open][data-full] { display: flex; }
+.rv[data-full] .rv-fullbar { display: flex; position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); z-index: 3; gap: 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; box-shadow: 0 2px 10px #0004; }
+.rv-fullbar button { min-width: 44px; min-height: 44px; border-radius: 999px; font-size: 1.05rem; }
+.rv-fullbar button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.rv-panes[data-show="pdf"] #rv-zoom-in, .rv-panes[data-show="pdf"] #rv-zoom-out, .rv-panes[data-show="pdf"] #rv-full-play { display: none; }
+.rv-panes { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); }
 .rv-panes[data-show="pdf"] { grid-template-columns: 1fr; }
 .rv-panes[data-show="pdf"] .rv-xml, .rv-panes[data-show="xml"] .rv-pdf { display: none; }
 .rv-panes[data-show="xml"] { grid-template-columns: 1fr; }
@@ -513,7 +526,8 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .rv-check { flex-basis: 100%; font-size: 0.9rem; color: var(--muted); }
 .rv-warn { margin: 0 0 8px; padding-left: 18px; color: var(--slightly_off); }
 .rv-warn:empty { display: none; }
-.rv-found { margin: 0 0 6px; font-size: 0.85rem; color: var(--slightly_off); overflow-wrap: anywhere; }
+.rv-found { flex: none; margin: 0; padding: 4px max(10px, env(safe-area-inset-left)); font-size: 0.85rem; color: var(--slightly_off); overflow-wrap: anywhere; }
+.rv-found[hidden] { display: none; }
 .rv-ask:empty { display: none; }
 .rv-ask { margin: 0 0 8px; }
 .rv-q { border: 1px solid var(--line, #8884); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
@@ -592,7 +606,40 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .sp-join { flex: none; min-height: 40px; min-width: 40px; padding: 0 10px; }
 .sp.busy .sp-grid, .sp.busy .sp-parts, .sp.busy .sp-view { pointer-events: none; opacity: 0.7; }
 .sp-bottom .status a { color: var(--accent); }
-@media (max-width: 760px) { .rv-bottom input { flex-basis: 100%; } .rv-bottom button { flex: 1; } }
+/* Phones: the score gets the room. The converter's note is one line (tap for all of it), the play row is one line,
+   and the note, Edit, Drive and Flag for splitting fold away behind More. */
+@media (max-width: 760px), (max-height: 500px) {
+  .rv-found { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .rv-found[data-open] { white-space: normal; max-height: 30dvh; overflow: auto; }
+  .rv-play { flex-wrap: nowrap; gap: 6px; }
+  .rv-play button { min-width: 0; padding-left: 10px; padding-right: 10px; white-space: nowrap; }
+  .rv-play input { width: 3.6em; }
+  .rv-play label { gap: 4px; white-space: nowrap; }
+  .rv-play .rv-wide, .rv-tempo-note { display: none !important; }
+  .rv-play-at { display: none; }
+  .rv-top { padding-top: 2px; padding-bottom: 2px; }
+  .rv-fix summary { min-height: 40px; }
+  .rv-more-btn { display: inline-block; white-space: nowrap; }
+  .rv-bottom .rv-extra { display: none; order: -1; }
+  .rv-bottom[data-more] .rv-extra { display: inline-block; }
+  .rv-bottom[data-more] input.rv-extra { display: block; flex-basis: 100%; }
+  .rv-bottom button { flex: 1; }
+}
+/* A phone on its side: the score on the left, everything else in a column on the right that scrolls */
+@media (max-height: 500px) and (orientation: landscape) {
+  .rv[open] { display: grid; grid-template-columns: 1fr minmax(250px, 36%); grid-template-rows: auto auto auto 1fr; }
+  .rv-top { grid-column: 1 / -1; }
+  .rv-panes { grid-column: 1; grid-row: 2 / -1; }
+  .rv-found, .rv-switch { grid-column: 2; }
+  .rv-side { grid-column: 2; grid-row: 4; display: flex; flex-direction: column; overflow: auto; min-height: 0; border-left: 1px solid var(--line); }
+  .rv-found, .rv-switch { border-left: 1px solid var(--line); }
+  .rv-switch { flex-wrap: wrap; }
+  .rv-show { flex-basis: 100%; }
+  .rv-tool { flex: 1; }
+  .rv-play { flex-wrap: wrap; }
+  .rv-fix { max-height: none; overflow: visible; }
+  .rv-panes[data-show="both"] { grid-template-columns: 1fr 1fr; grid-template-rows: none; }
+}
 
 /* Library: All / Favorites tabs, the star in each row, and the Setlists window */
 .lib-views { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 10px; padding: 0 max(16px, env(safe-area-inset-left)) 8px; }

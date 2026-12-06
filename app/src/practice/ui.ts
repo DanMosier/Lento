@@ -3,7 +3,7 @@ import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
 import { $, sharedAudio, store, takeOpenScore } from "../core/app";
 import { timed } from "../core/perf";
 import { LiveMic, type MicFrame } from "../core/live-pitch";
-import { defaultPart, listParts, midiName, parseScore, partXml, quickPartList, scoreText, type Score } from "../core/score";
+import { defaultPart, listParts, midiName, parseScore, partXml, quickPartList, scoreText, withoutCheckMarks, type Score } from "../core/score";
 import { customPitch, customTiming } from "../core/tolerance";
 import { barsLabel, countInBars } from "../core/count-in";
 import { holdSettings } from "../core/hold-settings";
@@ -316,6 +316,7 @@ function loadSounds(): void {
 
 /** Opens a file the user just picked: for a score with several parts, asks which parts first. */
 async function openFile(name: string, text: string, from: string | null = null): Promise<void> {
+  text = withoutCheckMarks(text); // the converter's notes for the Review window
   const parts = quickPartList(text);
   let picked: PartChoice | undefined;
   if (parts.length > 1) {

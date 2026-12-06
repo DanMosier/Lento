@@ -18,10 +18,11 @@ from pathlib import Path
 from typing import Any
 
 from .instruments import unusual_clef, written_range
+from .marks import flags_from_report, mark_measures
 from .repair import RepairReport, repair_spanners
 from .rests import even_out_parts
 
-CHECKS_VERSION = 1  # raise when a check is added that scores converted earlier should go through (see recheck)
+CHECKS_VERSION = 2  # 2: check marks above flagged measures (marks.py); raise when a check is added that scores converted earlier should go through (see recheck)
 REVIEW_BELOW = 0.95  # recommended baseline: below this, flag the export for review
 UNRELIABLE_BELOW = 0.80  # below this, or when the layout was lost, do not rely on the export
 
@@ -339,12 +340,15 @@ def recheck(xml_path: Path) -> list[str]:
     root = ET.parse(xml_path).getroot()
     names = [p.findtext("part-name") or "" for p in root.findall("part-list/score-part")]
     found: dict[str, list[int]] = {}
+    by_measure: dict[int, list[str]] = {}
     for k, part in enumerate(root.findall("part")):
         own: dict[int, list[str]] = {}
         _check_range(part, names[k] if k < len(names) else "", own)
         for at, reasons in own.items():
             for reason in reasons:
                 found.setdefault(reason, []).append(at)
+                if reason not in by_measure.setdefault(at, []):
+                    by_measure[at].append(reason)
     path = xml_path.with_suffix(".quality.json")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -366,6 +370,7 @@ def recheck(xml_path: Path) -> list[str]:
     if (repairs.worth_review or found or padded) and level == "good":
         level = "review"
     if not data and level == "good":
+        mark_measures(xml_path, {})  # takes away any old marks
         return notes  # nothing worth a report: a good score has none
     data.update(level=level, recheck_notes=notes, checks_version=CHECKS_VERSION)
     if repairs.fixed:
@@ -375,4 +380,5 @@ def recheck(xml_path: Path) -> list[str]:
     partial = path.with_name(path.name + ".part")
     partial.write_text(json.dumps(data, indent=2), encoding="utf-8")
     partial.replace(path)
+    mark_measures(xml_path, flags_from_report(data, by_measure))
     return notes

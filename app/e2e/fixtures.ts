@@ -322,3 +322,10 @@ export const test = base.extend<{ errors: string[] }>({
 });
 
 export { expect };
+
+/** On a phone the Review window folds the note, Edit, Drive and Flag for splitting away behind More: opens it. */
+export async function showReviewMore(page: Page): Promise<void> {
+  const more = page.locator("#rv-more");
+  await expect(page.locator("#rv-approve")).toBeVisible(); // the window's code loads on the first open
+  if ((await more.isVisible()) && (await more.getAttribute("aria-expanded")) !== "true") await more.click();
+}
