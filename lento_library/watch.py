@@ -390,7 +390,9 @@ def engines_installed(cmd: list[str]) -> dict[str, bool] | None:
     import subprocess
 
     try:
-        res = subprocess.run([*cmd, "--list-engines"], capture_output=True, text=True, timeout=120,
+        # no timeout: waiting with one polls with time.sleep, which tests of the watcher replace (it runs in a
+        # daemon thread, so a converter that never answers holds up nothing)
+        res = subprocess.run([*cmd, "--list-engines"], capture_output=True, text=True,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         line = next((ln for ln in reversed(res.stdout.splitlines()) if ln.startswith("{")), "")
         found = json.loads(line).get("engines") if line else None
