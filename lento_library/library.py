@@ -39,6 +39,7 @@ PIECE_FIELDS = ("catalog_no", "key", "clefs", "positions", "notes", "year", "gen
 KINDS = {".pdf": "pdf", ".musicxml": "musicxml", ".mxl": "musicxml", ".xml": "musicxml"}
 MUSESCORE = (".mscz", ".mscx")
 INDEX_NAME = "library.json"
+CONVERT_SETTINGS = "lento-convert.json"  # the app's PDF conversion engine order and fallback; see engine_args in cli.py
 LISTS_NAME = "lento-lists.json"  # the app's favorites and setlists (collections); see app/src/core/library/lists.ts
 REVIEW_SUFFIX = ".review.json"  # <score>.review.json: approved or rejected in the app's Review window
 REQUESTS = "requests"

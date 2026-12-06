@@ -384,6 +384,37 @@ def details_requests(lib: Library) -> bool:
     return rebuilt
 
 
+def engines_installed(cmd: list[str]) -> dict[str, bool] | None:
+    """Asks the converter which OMR engines this PC has (a quick look for their programs), for the app's Settings to
+    show beside the engine order. None if it can't say (an older converter without --list-engines)."""
+    import subprocess
+
+    try:
+        res = subprocess.run([*cmd, "--list-engines"], capture_output=True, text=True, timeout=120,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        line = next((ln for ln in reversed(res.stdout.splitlines()) if ln.startswith("{")), "")
+        found = json.loads(line).get("engines") if line else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not isinstance(found, dict):
+        return None
+    return {str(k): bool(v) for k, v in found.items()}
+
+
+def report_engines(status: "Status", cmd: list[str]) -> threading.Thread:
+    """Puts engines_installed into requests/_status.json from a background thread (starting the converter takes a
+    few seconds, which shouldn't hold up the first look for requests). It goes out with the next status write."""
+    def work() -> None:
+        found = engines_installed(cmd)
+        if found is not None:
+            with status.lock:
+                status.data["engines"] = found
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    return t
+
+
 def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool = False, musescore: str | None = None,
         stop: threading.Event | None = None, on_status: Callable[[dict], None] | None = None, log: Path | None = None,
         auto_update: bool = False) -> int:
@@ -401,6 +432,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     if log:
         open_log(log)
     status = Status(lib, interval, on_status)
+    if not once:
+        report_engines(status, cmd)
     next_update = time.monotonic() + min(UPDATE_EVERY, 60)
     tried: dict[Path, float] = {}  # MuseScore file -> its modified time when last exported or tried
     built: tuple | None = None  # the library's fingerprint when library.json was last written

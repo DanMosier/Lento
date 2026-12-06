@@ -632,6 +632,19 @@
           <ul id="set-where" class="where-rows"></ul>
         </details>
 
+        <h2 id="set-eng-head">PDF conversion engines</h2>
+        <p class="hint">The programs your PC uses to read sheet music PDFs into MusicXML. The first one in the list reads every PDF. Your PC checks each result for bars that don't add up and other signs of a bad reading, the same checks behind the flags in Review.</p>
+        <ol id="set-eng-list" class="eng-list" aria-labelledby="set-eng-head"></ol>
+        <label>If the first engine's result looks wrong
+          <select id="set-eng-fallback">
+            <option value="off">Keep it (no second engine)</option>
+            <option value="unreliable">Try the next if likely wrong (&lt;80%)</option>
+            <option value="review">Try the next if flagged at all (&lt;95%)</option>
+          </select>
+        </label>
+        <p id="set-eng-status" class="status" role="status" aria-live="polite"></p>
+        <p class="hint">When more than one engine reads a PDF, your PC keeps the reading that looks best: fewer flags first, then the higher share of bars that look right; on a tie, the engine higher in the list. Review says which engines were tried. Trying another engine adds its time to that PDF, so a slow engine second makes flagged PDFs take longer. Changes apply from your PC's next conversion.</p>
+
         <h2>Tuning</h2>
         <label class="inline">A = <input id="set-a4" type="number" min="415" max="466" step="0.5" value="440" /> Hz</label>
         <p class="hint">Used by the tuner, playback and the intonation feedback.</p>

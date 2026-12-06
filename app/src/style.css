@@ -87,6 +87,17 @@ body {
 .where-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .where-rows li strong { margin-right: 2px; }
 .where-rows li p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 0.92rem; }
+.eng-list { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 8px; }
+.eng-list li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
+.eng-list li.off { opacity: 0.6; }
+.eng-list .eng-rank { font-weight: 700; min-width: 1.6em; text-align: center; color: var(--accent); }
+.eng-list li.off .eng-rank { color: var(--muted); }
+.eng-list .eng-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.settings .eng-list label.inline { margin: 0; gap: 6px; font-weight: 600; }
+.eng-list .eng-moves { display: flex; gap: 4px; }
+.eng-list .eng-moves button { min-width: 44px; min-height: 44px; padding: 0; }
+.eng-list p { grid-column: 2 / -1; margin: 0; color: var(--muted); font-size: 0.9rem; }
+.eng-list .eng-missing { color: var(--rec); border-color: var(--rec); }
 .page { padding: 12px max(16px, env(safe-area-inset-left)) 32px; max-width: 760px; }
 .settings h2 { font-size: 1.05rem; margin: 22px 0 8px; }
 .settings h2:first-child { margin-top: 4px; }

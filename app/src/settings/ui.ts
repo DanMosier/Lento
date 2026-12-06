@@ -15,6 +15,7 @@ import { customPitch, customTiming, saveCustomPitch, saveCustomTiming } from "..
 import { publishedVersion, reloadToNewest, VERSION, versionLabel } from "../core/version";
 import { clearProblems, problems } from "../core/diag";
 import { showAiSettings } from "./ai";
+import { engineStatusChanged, showEngineSettings } from "./engines";
 import { FEATURES, LOG_LINES, WHERE_LABEL, ago, lastPc, logTail, pcSummary } from "../core/pc";
 import type { PcStatus } from "../core/library/model";
 
@@ -104,6 +105,7 @@ async function checkPc(fromClick: boolean): Promise<void> {
     const s = await lib.pcStatus();
     lastPc.save(s);
     showPcStatus(s);
+    engineStatusChanged();
   } catch {
     if (fromClick) {
       ui.pc.dataset.state = "none";
@@ -421,6 +423,7 @@ export function enterSettings(): void {
   showTolerance();
   showProblems();
   showAiSettings();
+  showEngineSettings();
   const seen = lastPc.get();
   if (seen) showPcStatus(seen.status);
   void checkPc(false);

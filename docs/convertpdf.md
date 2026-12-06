@@ -181,6 +181,36 @@ pipeline, Lento reads each page with the first Legato model instead, and the sta
 code is MIT, the Legato-2 weights are under the Llama 3.2 Community License plus AGPL-3.0 for its detector; fine
 for personal use.
 
+## Engine order and trying the next engine
+
+In the app, **Settings › PDF conversion engines** sets which engines your PC uses, in what order, and whether it
+tries the next one when a result looks wrong. The app saves this as `lento-convert.json` in the library folder;
+the watcher reads it before each batch and passes it to the converter, so a change applies from the next
+conversion. Without that file the converter uses homr only, as before.
+
+| Setting | What happens |
+|---|---|
+| Keep it (no second engine) | Only the first engine reads each PDF. |
+| Try the next if likely wrong (<80%) | When the first result is *unreliable* (under 80% of bars look right, or the layout was lost), or the engine fails or isn't installed, the next engine reads the PDF too. |
+| Try the next if flagged at all (<95%) | The same, for any result flagged for checking. |
+
+When more than one engine has read a PDF, the converter keeps the best reading: the better level first (good,
+then review, then unreliable), then the higher estimate; on a tie, the engine higher in the list. The quality report
+(`name.quality.json`, shown in Review) lists every engine tried under `engines_tried`, and the watcher log says
+"trying Legato-2 next" and "engine used: ...". Each engine writes into a scratch folder, so the score in the library
+is only replaced once, by the winner. If every engine fails, the earlier score is kept.
+
+The same from the command line:
+
+```powershell
+.\.venv\Scripts\Lento_ConvertPDF.exe "C:\path\to\pdfs" --engines homr,legato --fallback unreliable
+.\.venv\Scripts\Lento_ConvertPDF.exe --list-engines    # which engines this PC has (the app shows "Not installed")
+```
+
+Tests: `python -m pytest tests/convertpdf/test_engine_order.py tests/library/test_engine_settings.py -v`.
+Adding an engine later: its runner here, its name in `VALID_ENGINES` (`models.py`) and `run_engine`
+(`omr_engines.py`), and one line in `ENGINES` in `app/src/core/convert-engines.ts`.
+
 ## Comparing engines (and homr on GPU vs CPU)
 
 ```powershell

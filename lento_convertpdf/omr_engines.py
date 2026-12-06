@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from typing import Callable
 
-from .audiveris_runner import check_audiveris, run_audiveris
-from .homr_runner import EngineAvailability, OMRConfig, check_homr, run_homr
-from .legato_runner import check_legato, run_legato
+from .audiveris_runner import check_audiveris, discover_audiveris, run_audiveris
+from .homr_runner import (
+    EngineAvailability,
+    OMRConfig,
+    check_homr,
+    discover_homr_python,
+    run_homr,
+    write_report,
+)
+from .legato_runner import check_legato, discover_legato_python, run_legato
 from .models import VALID_ENGINES, PdfConversionItem
+from .quality import QualityReport
 
 try:
     import pypdf
@@ -125,25 +136,146 @@ def extract_mxl_to_musicxml(mxl_path: Path, dest_musicxml_path: Path) -> Path:
     return dest_musicxml_path
 
 
-def check_engine(config: OMRConfig) -> EngineAvailability:
-    """Check whichever engine the config names."""
-    if config.engine == "audiveris":
+def check_engine(config: OMRConfig, engine: str | None = None) -> EngineAvailability:
+    """Check whichever engine the config names (or `engine`, for the later ones in an engine order)."""
+    name = engine or config.engine
+    if name == "audiveris":
         return check_audiveris(config)
-    if config.engine == "legato":
+    if name == "legato":
         return check_legato(config)
     return check_homr(config)
 
 
+ENGINE_LABELS = {"homr": "homr", "legato": "Legato-2", "audiveris": "Audiveris"}
+FALLBACK_MODES = ("off", "unreliable", "review")
+_LEVEL_RANK = {"good": 2, "review": 1, "unreliable": 0}
+
+
+def engine_label(engine: str) -> str:
+    return ENGINE_LABELS.get(engine, engine)
+
+
+def engine_order(config: OMRConfig) -> list[str]:
+    """The engines to try, first choice first: config.engines (unknown names left out), else config.engine. With
+    fallback off only the first is used."""
+    order: list[str] = []
+    for name in config.engines or (config.engine,):
+        if name in VALID_ENGINES and name not in order:
+            order.append(name)
+    if not order:
+        if config.engines and config.engine in VALID_ENGINES:
+            order = [config.engine]
+        else:
+            raise ValueError(f"Unsupported OMR engine '{config.engine}'. Choose from {VALID_ENGINES}.")
+    return order if config.fallback in FALLBACK_MODES[1:] else order[:1]
+
+
+def wants_next(report: QualityReport, fallback: str) -> bool:
+    """Is this result flagged enough to try the next engine? "unreliable": only when it is likely wrong (under 80%,
+    or the layout was lost); "review": whenever it was flagged for checking at all."""
+    if fallback == "review":
+        return report.level != "good"
+    if fallback == "unreliable":
+        return report.level == "unreliable"
+    return False
+
+
+def better(a: QualityReport, b: QualityReport) -> bool:
+    """Is result a strictly better than b? A better level wins (good > review > unreliable), then the higher
+    estimate. On a tie the earlier engine (the one higher in the order) is kept."""
+    return (_LEVEL_RANK.get(a.level, 0), a.estimate) > (_LEVEL_RANK.get(b.level, 0), b.estimate)
+
+
+def available(config: OMRConfig, engine: str, known: dict[str, EngineAvailability]) -> EngineAvailability:
+    """Checks an engine once (homr opens a GPU session, Audiveris starts Java) and remembers the answer."""
+    if engine not in known:
+        known[engine] = check_engine(config, engine)
+    return known[engine]
+
+
+def run_engine(
+    engine: str, pdf_path: Path, target: Path, config: OMRConfig, status: EngineAvailability
+) -> tuple[list[str], QualityReport]:
+    """Transcribe with one engine into target (its quality report beside it). Raises when it can't."""
+    if not status.installed:
+        raise RuntimeError(status.details)
+    pages = get_pdf_page_count(pdf_path)
+    if engine != "audiveris" and config.gpu == "force" and not status.cuda:
+        raise RuntimeError(f"GPU required but not in use: {status.details}")
+    if engine == "audiveris":
+        return run_audiveris(pdf_path, target, config, page_count=pages)
+    if engine == "legato":
+        return run_legato(pdf_path, target, config, page_count=pages, cuda=status.cuda)
+    return run_homr(pdf_path, target, config, page_count=pages)
+
+
+def _pct(report: QualityReport) -> str:
+    return f"{report.estimate:.0%}"
+
+
+def convert_in_order(
+    item: PdfConversionItem, target: Path, config: OMRConfig, order: list[str], known: dict[str, EngineAvailability]
+) -> tuple[str, list[str], QualityReport]:
+    """Tries the engines in order until one's result isn't flagged (see wants_next), and keeps the best result.
+    Each engine writes into a scratch folder, so the target is only replaced once, by the winner. Returns
+    (engine kept, part names, its report). Raises when every engine failed."""
+    tried: list[dict] = []
+    errors: list[str] = []
+    best: tuple[str, list[str], QualityReport, Path] | None = None
+    with tempfile.TemporaryDirectory(prefix="lento_engines_", ignore_cleanup_errors=True) as tmp:
+        for i, engine in enumerate(order):
+            if i:
+                why = f"{engine_label(order[i - 1])} failed" if tried[-1].get("error") else (
+                    f"{engine_label(order[i - 1])}'s reading was flagged ({tried[-1]['estimate']:.0%})")
+                print(f"      {why}: trying {engine_label(engine)} next", flush=True)
+            out = Path(tmp) / engine / target.name
+            try:
+                parts, report = run_engine(engine, item.pdf_path, out, config, available(config, engine, known))
+            except Exception as exc:
+                tried.append({"engine": engine, "error": str(exc)[:300]})
+                errors.append(f"{engine_label(engine)}: {exc}")
+                continue
+            tried.append({"engine": engine, "level": report.level, "estimate": round(report.estimate, 4)})
+            if best is None or better(report, best[2]):
+                best = (engine, parts, report, out)
+            if not wants_next(report, config.fallback):
+                break
+        if best is None:
+            raise RuntimeError("; ".join(errors))
+        engine, parts, report, out = best
+        if len(tried) > 1:
+            report.engines_tried = tried
+            others = ", ".join(
+                f"{engine_label(t['engine'])} " + ("failed" if t.get("error") else f"{t['estimate']:.0%}")
+                for t in tried if t["engine"] != engine
+            )
+            report.problems.append(f"read by {engine_label(engine)} ({_pct(report)}), the best of the engines tried ({others})")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".part")
+        try:
+            shutil.copyfile(out, partial)
+            os.replace(partial, target)
+        finally:
+            partial.unlink(missing_ok=True)
+        write_report(target, report)
+    return engine, parts, report
+
+
 def convert_single_pdf(
-    item: PdfConversionItem, config: OMRConfig, availability: EngineAvailability | None = None
+    item: PdfConversionItem,
+    config: OMRConfig,
+    availability: EngineAvailability | dict[str, EngineAvailability] | None = None,
 ) -> PdfConversionItem:
-    """Convert one PDF with the configured engine. Failures are recorded on the item; nothing is written for them."""
-    if config.engine not in VALID_ENGINES:
-        raise ValueError(f"Unsupported OMR engine '{config.engine}'. Choose from {VALID_ENGINES}.")
+    """Convert one PDF with the configured engine, or with the engine order and fallback (config.engines,
+    config.fallback). Failures are recorded on the item; nothing is written for them. availability: the engines'
+    checks so far (one, or a dict that more are added to), so a batch checks each engine once."""
+    order = engine_order(config)
+    known: dict[str, EngineAvailability] = availability if isinstance(availability, dict) else (
+        {availability.engine: availability} if availability else {})
 
     start_t = time.perf_counter()
     item.status = "converting"
-    item.engine_used = config.engine
+    item.engine_used = order[0]
     item.error_message = ""
     item.detected_instruments = []
     item.quality = None
@@ -152,20 +284,12 @@ def convert_single_pdf(
     target = out_dir / f"{item.pdf_path.stem}.musicxml"
     try:
         if config.overwrite_existing or not target.is_file():
-            status = availability or check_engine(config)
-            if not status.installed:
-                raise RuntimeError(status.details)
-            pages = get_pdf_page_count(item.pdf_path)
-            if config.engine != "audiveris" and config.gpu == "force" and not status.cuda:
-                raise RuntimeError(f"GPU required but not in use: {status.details}")
-            if config.engine == "audiveris":
-                item.detected_instruments, item.quality = run_audiveris(item.pdf_path, target, config, page_count=pages)
-            elif config.engine == "legato":
-                item.detected_instruments, item.quality = run_legato(
-                    item.pdf_path, target, config, page_count=pages, cuda=status.cuda
-                )
+            if len(order) == 1:
+                item.detected_instruments, item.quality = run_engine(
+                    order[0], item.pdf_path, target, config, available(config, order[0], known))
             else:
-                item.detected_instruments, item.quality = run_homr(item.pdf_path, target, config, page_count=pages)
+                item.engine_used, item.detected_instruments, item.quality = convert_in_order(
+                    item, target, config, order, known)
         item.output_musicxml_path = target
         item.status = "converted"
     except Exception as exc:
@@ -184,16 +308,27 @@ def batch_convert_pdfs(
     progress_callback: Callable[[PdfConversionItem, int, int], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> list[PdfConversionItem]:
-    """Batch-convert all selected PdfConversionItems in order."""
+    """Batch-convert all selected PdfConversionItems in order. Each engine is checked once, when first needed."""
     selected_items = [it for it in items if it.selected]
     total = len(selected_items)
-    availability = check_engine(config) if selected_items else None
+    known: dict[str, EngineAvailability] = {}
 
     for idx, item in enumerate(selected_items, start=1):
         if cancel_check and cancel_check():
             break
-        convert_single_pdf(item, config, availability)
+        convert_single_pdf(item, config, known)
         if progress_callback:
             progress_callback(item, idx, total)
 
     return items
+
+
+def engines_found(config: OMRConfig | None = None) -> dict[str, bool]:
+    """Which engines are installed on this PC, by a quick look for their programs (no GPU session or Java start),
+    for the app's Settings to show (lento-library's watcher puts this in requests/_status.json)."""
+    cfg = config or OMRConfig()
+    return {
+        "homr": discover_homr_python(cfg.homr_python) is not None,
+        "legato": discover_legato_python(cfg.legato_python) is not None,
+        "audiveris": discover_audiveris(cfg.audiveris_path) is not None,
+    }
