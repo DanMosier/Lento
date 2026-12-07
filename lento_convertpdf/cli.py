@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -10,7 +11,15 @@ from .audio_player import synthesize_score_to_wav
 from .homr_runner import GPU_MODES, OMRConfig
 from .models import VALID_ENGINES, PdfConversionItem
 from .musicxml_parser import parse_musicxml
-from .omr_engines import batch_convert_pdfs, check_engine, scan_folder_for_pdfs
+from .omr_engines import (
+    FALLBACK_MODES,
+    batch_convert_pdfs,
+    check_engine,
+    engine_label,
+    engine_order,
+    engines_found,
+    scan_folder_for_pdfs,
+)
 from .pdf_splitter import analyze_multi_piece_pdf, execute_pdf_split
 from .quality import REVIEW_BELOW
 from .vst_catalog import (
@@ -51,6 +60,26 @@ def build_parser() -> argparse.ArgumentParser:
         choices=VALID_ENGINES,
         default="homr",
         help="OMR engine: homr (default, GPU), audiveris (CPU) or legato (GPU); the last two are installed separately.",
+    )
+    parser.add_argument(
+        "--engines",
+        default="",
+        metavar="homr,legato,...",
+        help="Engines to try, first choice first, comma-separated (overrides --engine). Unknown names are skipped. "
+        "Used with --fallback; set from the app's Settings > PDF conversion engines.",
+    )
+    parser.add_argument(
+        "--fallback",
+        choices=FALLBACK_MODES,
+        default="off",
+        help="When the first engine's result is flagged, try the next engine in --engines: off (default), "
+        "unreliable (only when it looks likely wrong) or review (whenever it is flagged for checking). The best "
+        "result is kept. An engine that fails or isn't installed also passes on to the next.",
+    )
+    parser.add_argument(
+        "--list-engines",
+        action="store_true",
+        help='Print which engines are installed, as JSON ({"engines": {"homr": true, ...}}), and stop.',
     )
     parser.add_argument(
         "--legato-python",
@@ -145,6 +174,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    if args.list_engines:
+        cfg = OMRConfig(homr_python=args.homr_python, legato_python=args.legato_python, audiveris_path=args.audiveris)
+        print(json.dumps({"engines": engines_found(cfg)}))
+        return 0
+
     if args.list_vsts:
         print("=== Recommended Open-Source VST / VST3 Plugins by Instrument ===")
         for spec in OPEN_SOURCE_VST_CATALOG:
@@ -226,8 +260,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: directory does not exist: {args.directory}", file=sys.stderr)
         return 2
 
+    wanted = [e.strip().lower() for e in args.engines.split(",") if e.strip()]
+    unknown = [e for e in wanted if e not in VALID_ENGINES]
+    if unknown:
+        print(f"Skipping unknown engine(s): {', '.join(unknown)} (this version knows {', '.join(VALID_ENGINES)})")
+    known = tuple(e for e in wanted if e in VALID_ENGINES)
     config = OMRConfig(
-        engine=args.engine,
+        engine=known[0] if known else args.engine,
+        engines=known,
+        fallback=args.fallback,
         audiveris_path=args.audiveris,
         legato_python=args.legato_python,
         legato_model=args.legato_model,
@@ -241,8 +282,13 @@ def main(argv: list[str] | None = None) -> int:
         on_page=lambda pdf, page, pages: print(f"      page {page}/{pages}: {pdf.name}", flush=True),
     )
 
-    avail = check_engine(config)
-    print(f"=== Lento_ConvertPDF: PDF to MusicXML ({args.engine}) ===")
+    order = engine_order(config)
+    avail = check_engine(config, order[0])
+    title = " then ".join(engine_label(e) for e in order)
+    print(f"=== Lento_ConvertPDF: PDF to MusicXML ({title}) ===")
+    if len(order) > 1:
+        when = "likely wrong" if config.fallback == "unreliable" else "flagged for checking"
+        print(f"Trying the next engine when a result looks {when}; the best result is kept.")
     print(f"Engine status: {avail.details}")
 
     items = scan_folder_for_pdfs(args.directory, recursive=config.recursive, output_dir=config.output_dir)
@@ -256,6 +302,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         if item.quality:
             print(f"      {item.quality.summary}")
+        if len(order) > 1 and item.status == "converted":
+            print(f"      engine used: {engine_label(item.engine_used)}")
 
     batch_convert_pdfs(items, config=config, progress_callback=_on_prog)
     converted = sum(1 for it in items if it.status == "converted")

@@ -13,7 +13,9 @@
       ("Make MusicXML"); --missing converts every PDF that has no MusicXML yet. Existing MusicXML is kept.
       It also exports every MuseScore file (.mscz/.mscx) in the library to MusicXML and PDF beside it, using
       MuseScore itself (found automatically, or give --musescore). Those exports are exact, and redone when the
-      MuseScore file changes.
+      MuseScore file changes. Which OMR engines are tried, in what order, and whether the next one is tried when
+      a result looks wrong, comes from lento-convert.json in the library (the app's Settings > PDF conversion
+      engines).
 
   lento-library watch [--root FOLDER] [--interval SECONDS] [--tray] [--install [--no-tray] | --uninstall]
       Keeps running and converts PDFs as soon as they are queued from the app, whenever this PC is on, and
@@ -76,6 +78,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
 import re
 import shlex
@@ -85,7 +88,7 @@ import threading
 import time
 from pathlib import Path
 
-from lento_library.library import Library
+from lento_library.library import CONVERT_SETTINGS, Library
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -455,6 +458,30 @@ def run_converter(args: list[str], on_line=None, on_tick=None, tick: float = 10,
     return code
 
 
+_ENGINE_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,30}$")
+FALLBACKS = ("off", "unreliable", "review")
+
+
+def engine_args(lib: Library) -> list[str]:
+    """The converter options for the engine order and fallback chosen in the app (Settings > PDF conversion
+    engines), which it saves as lento-convert.json in the library folder:
+    {"engines": ["homr", "legato"], "fallback": "unreliable"}. Read before each batch, so a change applies from the
+    next conversion. Nothing (the converter's own default, homr) when the file is missing or unreadable. Engine
+    names are passed on as they are: a converter that doesn't know one yet skips it."""
+    try:
+        data = json.loads((lib.root / CONVERT_SETTINGS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    engines = [e.strip().lower() for e in data.get("engines") or [] if isinstance(e, str)]
+    engines = [e for i, e in enumerate(engines) if _ENGINE_NAME.match(e) and e not in engines[:i]]
+    fallback = data.get("fallback") if data.get("fallback") in FALLBACKS else "off"
+    if not engines:
+        return []
+    return ["--engines", ",".join(engines), "--fallback", fallback]
+
+
 def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_folder=None, on_line=None, on_tick=None,
                  requested_only: bool = False, on_removed=None, stop: threading.Event | None = None, on_page=None) -> list[str]:
     """Converts the PDFs' folders one at a time (the converter skips PDFs that already have MusicXML), clears the
@@ -488,7 +515,8 @@ def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_fo
         # asked to convert again: the converter skips a PDF that has MusicXML, so the old score is set aside first
         aside = {pdf: lib.set_aside(pdf) for pdf in here if lib.reconvert_requested(pdf.stem)}
         print(f"[{i}/{len(folders)}] {folder.name}: converting…", flush=True)
-        run_converter([*cmd, str(folder), "--no-recursive", "--gpu", gpu], line, on_tick, stop=stop, on_page=on_page)
+        engines = engine_args(lib)
+        run_converter([*cmd, str(folder), "--no-recursive", "--gpu", gpu, *engines], line, on_tick, stop=stop, on_page=on_page)
         stopped = stop is not None and stop.is_set()
         for pdf in here:
             if any((folder / f"{pdf.stem}{ext}").is_file() for ext in (".musicxml", ".mxl", ".xml")):

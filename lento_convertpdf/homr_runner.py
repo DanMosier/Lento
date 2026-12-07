@@ -71,6 +71,10 @@ class OMRConfig:
     """Configuration for batch PDF -> MusicXML conversion."""
 
     engine: str = "homr"  # "homr" | "audiveris" | "legato"
+    # engines to try, first choice first (blank = just `engine`); with `fallback` on, the next one is tried when a
+    # result is flagged or an engine fails (see omr_engines.convert_single_pdf)
+    engines: tuple[str, ...] = ()
+    fallback: str = "off"  # "off" | "unreliable" (try the next when likely wrong) | "review" (when flagged at all)
     output_dir: Path | None = None  # None = same folder as PDF
     recursive: bool = True
     overwrite_existing: bool = True

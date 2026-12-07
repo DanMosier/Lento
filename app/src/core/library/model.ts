@@ -54,6 +54,8 @@ export interface PcStatus {
   page?: { pdf: string; page: number; pages: number };
   /** Recent seconds per converted PDF (median), for time estimates. */
   avg_s?: number | null;
+  /** Which OMR engines the PC has installed (watchers from the engine-order update on), e.g. { homr: true, legato: false }. */
+  engines?: Record<string, boolean>;
 }
 
 /** Is the watcher running? It writes a heartbeat on every look, so a stale one means the PC is off or it stopped. */

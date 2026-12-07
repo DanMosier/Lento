@@ -44,6 +44,8 @@ class QualityReport:
     by_system: bool = False  # a full score, read system by system
     instruments: dict[str, float] = field(default_factory=dict)  # the same estimate per instrument, full scores only
     repairs: dict[str, Any] = field(default_factory=dict)  # broken marks left out before saving (repair.py)
+    # every engine tried for this PDF when one's result was flagged: [{"engine", "level", "estimate"} or {"engine", "error"}]
+    engines_tried: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def summary(self) -> str:
@@ -72,6 +74,7 @@ class QualityReport:
             "instruments": {name: round(share, 4) for name, share in self.instruments.items()},
             "suspicious_measures": {str(k): v for k, v in sorted(self.suspicious.items())},
             "repairs": self.repairs,
+            **({"engines_tried": self.engines_tried} if self.engines_tried else {}),
             "summary": self.summary,
         }
 

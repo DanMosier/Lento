@@ -110,3 +110,47 @@ test("Your PC says when there's no watcher log yet", async ({ page }) => {
   await expect(page.locator("#set-log-open")).toBeHidden();
 });
 
+
+test("PDF conversion engines: reorder, turn on trying the next engine, and it's saved for the PC", async ({ page }) => {
+  await useFakeLibrary(page);
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    const P = DriveLibrary.prototype as unknown as Record<string, unknown>;
+    const w = window as unknown as { __engFile?: unknown };
+    P.writeRootJson = async (name: string, content: unknown) => {
+      if (name === "lento-convert.json") w.__engFile = content;
+    };
+    P.pcStatus = async () => ({
+      pc: "CELLO-PC", state: "idle", heartbeat: new Date().toISOString(), interval_s: 30, queue: [], current: null, results: [],
+      engines: { homr: true, legato: true, audiveris: false },
+    });
+  });
+  await openScreen(page, "settings");
+  const rows = page.locator("#set-eng-list li");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText("homr");
+  await expect(page.locator("#set-eng-status")).toContainText("converts every PDF with homr");
+  // the PC says Audiveris isn't installed
+  await page.locator("#set-pc-check").click();
+  await expect(page.locator('#set-eng-list li[data-engine="audiveris"]')).toContainText("Not installed on your PC");
+  // Legato-2 first, then homr; Audiveris off
+  await page.getByRole("button", { name: "Move Legato-2 up" }).click();
+  await expect(rows.first()).toContainText("Legato-2");
+  await expect(page.getByRole("button", { name: "Move Legato-2 down" })).toBeFocused(); // keyboard stays on the row
+  await page.locator('#set-eng-list li[data-engine="audiveris"] input').uncheck();
+  await page.locator("#set-eng-fallback").selectOption("unreliable");
+  await expect(page.locator("#set-eng-status")).toContainText("tries Legato-2 first");
+  await expect(page.locator("#set-eng-status")).toContainText("Saved");
+  expect(await page.evaluate(() => (window as unknown as { __engFile: { engines: string[]; fallback: string } }).__engFile)).toMatchObject({
+    engines: ["legato", "homr"],
+    fallback: "unreliable",
+  });
+  // the last engine in use can't be turned off
+  await page.locator('#set-eng-list li[data-engine="homr"] input').uncheck();
+  await expect(page.locator('#set-eng-list li[data-engine="legato"] input')).toBeDisabled();
+  // kept after reloading
+  await page.reload();
+  await openScreen(page, "settings");
+  await expect(rows.first()).toContainText("Legato-2");
+  await expect(page.locator("#set-eng-fallback")).toHaveValue("unreliable");
+});
