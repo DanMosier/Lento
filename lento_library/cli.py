@@ -77,7 +77,7 @@
       goes through the checks again. A zip of what it changes goes to requests/backups/ first; --restore ZIP puts
       it back. Asks before it clears anything unless --yes. The app's Settings > Start fresh asks the watcher to do it.
 
-  lento-library originals [list | move PIECE/PDF | move-split [--yes] | put-back PIECE/PDF] [--root FOLDER]
+  lento-library originals [list | move PIECE/PDF | move-split [--yes] | put-back PIECE/PDF | delete PIECE/PDF | undelete PIECE/PDF] [--root FOLDER]
       Books already split go to "Originals (pre-split)" in the library folder, with the files made from them and
       their catalog rows, so Lento stops reading them. Nothing is deleted. The app's splitter asks the watcher to
       do this after each split it saves. list shows what was moved and the split PDFs still in the library;
@@ -163,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--musicxml", action="store_true", help="also delete the MusicXML Lento's own engines made (backed up first)")
             p.add_argument("--restore", type=Path, help="put back what a start-fresh backup zip holds")
         if name == "originals":
-            p.add_argument("step", nargs="?", default="list", choices=["list", "move", "move-split", "put-back"])
+            p.add_argument("step", nargs="?", default="list", choices=["list", "move", "move-split", "put-back", "delete", "undelete"])
             p.add_argument("pdf", nargs="?", help="move and put-back: the PDF as PIECE_ID/FILE.pdf")
             p.add_argument("--yes", action="store_true", help="move-split: don't ask first")
         if name == "recheck":
@@ -579,7 +579,8 @@ def originals_cmd(lib: Library, args) -> int:
             print("give the PDF as PIECE_ID/FILE.pdf")
             return 2
         pid, pdf = args.pdf.replace("\\", "/").split("/", 1)
-        res = og.move(lib, pid, pdf) if args.step == "move" else og.put_back(lib, pid, pdf)
+        where = og.DELETED if args.step in ("delete", "undelete") else og.FOLDER
+        res = og.move(lib, pid, pdf, where) if args.step in ("move", "delete") else og.put_back(lib, pid, pdf, where)
     print(res["message"])
     for m in res.get("problems") or []:
         print(f"  {m}")

@@ -18,7 +18,7 @@ import { lastPc } from "../core/pc";
 import type { Cut } from "../split/plan";
 import { initScan, openScan, renderScan } from "./split-scan-ui";
 import { scanBadge } from "./scan-grade";
-import { approvedHere } from "../import/approved";
+import { approvedHere, deletedHere } from "../import/approved";
 import { isApproved, sourceLabel, tidyApproved } from "../import/stage";
 import { renderLive } from "./live";
 
@@ -162,6 +162,7 @@ function render(): void {
   if (!index) return;
   const mine = requestedHere.all();
   const approved = approvedHere.all();
+  const gone = deletedHere.all();
   let inReview = 0;
   const todo: Item[] = [];
   const failed: Item[] = [];
@@ -169,7 +170,7 @@ function render(): void {
   let done = 0;
   for (const piece of index.pieces)
     for (const file of piece.files) {
-      if (file.kind !== "pdf") continue;
+      if (file.kind !== "pdf" || file.name in gone) continue; // deleted in PDF review, the index not caught up yet
       const xml = musicxmlOf(file);
       if (xml) done++;
       else if ((file.requested || mine.has(requestName(file))) && !removedHere.has(file.name)) waiting.push({ piece, file });
@@ -693,7 +694,10 @@ async function load(fromDrive: boolean): Promise<void> {
     if (fromDrive) status("Loading the library from Google Drive…");
     index = fromDrive ? await lib.loadIndex() : await lib.cachedIndex();
     names = namesOf(index);
-    if (index) approvedHere.save(tidyApproved(approvedHere.all(), index.pieces));
+    if (index) {
+      approvedHere.save(tidyApproved(approvedHere.all(), index.pieces));
+      deletedHere.tidy(index.pieces);
+    }
     for (const fn of indexListeners) fn();
     if (!index) status("Press Refresh to load your library from Google Drive.");
     else {

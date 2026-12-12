@@ -10,9 +10,10 @@
  */
 import { $, store } from "../core/app";
 import { library } from "../core/library/connection";
+import { openPieceFolder } from "../core/library/library";
 import { pcOnline, type LibraryFile, type PcStatus, type Piece } from "../core/library/model";
 import { scanBadge } from "../convert/scan-grade";
-import { approvedHere, approvePdf, unapprovePdf, type Use } from "./approved";
+import { approvedHere, approvePdf, deletedHere, unapprovePdf, type Use } from "./approved";
 import { cancelPreview, preview } from "./preview";
 import {
   ANSWERS_FILE,
@@ -70,6 +71,7 @@ const ui = {
   actions: $("lib-det-actions"),
   tickSure: $<HTMLButtonElement>("lib-det-tick-sure"),
   lock: $<HTMLButtonElement>("lib-det-lock"),
+  undo: $<HTMLButtonElement>("lib-det-undo"),
 };
 
 const PAGE = 60; // rows drawn at a time; "Show more" adds the next
@@ -95,6 +97,7 @@ let poll = 0;
 let loading = false;
 let busy = false;
 let active = false;
+let lastDeleted: { piece: string; pdf: string; title: string } | null = null; // for Undo, until the next delete
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -539,8 +542,78 @@ function details(p: Piece, c: Check | undefined): HTMLElement {
     else btn("Look it up again", () => void send("recheck", { [p.id]: {} }).then(afterSend));
     btn(p.locked ? "Save" : "Save and lock", () => void send(p.locked ? "save" : "lock", { [p.id]: toWrite(p, values_()) }).then(afterSend), "primary");
   }
+  btn("Open in Drive", () => void openFolder(p), "det-drive", "Open the folder holding this PDF in Google Drive");
+  const pdfNow = () => scoreFiles(p)[edition]?.pdf ?? p.files.find((f) => f.kind === "pdf")?.name;
+  if (pdfNow()) {
+    const del = btn("Delete…", () => {
+      const pdf = pdfNow();
+      if (!pdf) return;
+      const many = p.files.filter((f) => f.kind === "pdf").length > 1;
+      ask(
+        `Are you sure you want to delete ${many ? pdf : `"${p.title}"`}? Your PC moves the PDF, with its MusicXML and review files, ` +
+          `to "Deleted (recoverable)" in your library folder, so you can still get it back from there.`,
+        "Yes, delete",
+        () => void remove(p, pdf),
+      );
+    }, "danger det-delete", "Take this PDF out of the library (it can be got back)");
+    del.setAttribute("aria-label", `Delete ${p.title}`);
+  }
   box.append(tools);
   return box;
+}
+
+async function openFolder(p: Piece): Promise<void> {
+  const lib = library();
+  if (!lib) return;
+  if (await openPieceFolder(lib, p.id)) status(`Opened the folder for ${p.title} in Google Drive.`);
+  else status(`Couldn't find the folder for ${p.title} in Drive (offline?).`, "error");
+}
+
+/** PDF review's Delete: hidden here at once; the PC moves the PDF and its files to "Deleted (recoverable)". */
+async function remove(p: Piece, pdf: string): Promise<void> {
+  const lib = library();
+  if (!lib || busy) return;
+  busy = true;
+  try {
+    await lib.originalRequest("delete", p.id, pdf);
+    deletedHere.add(pdf);
+    const here = approvedHere.all();
+    if (pdf in here) {
+      delete here[pdf];
+      approvedHere.save(here);
+    }
+    ticked.delete(p.id);
+    if (open === p.id) open = null;
+    lastDeleted = { piece: p.id, pdf, title: p.title };
+    status(`Deleted ${p.title}. Your PC moves it to "Deleted (recoverable)" in your library folder within a minute or so.`);
+  } catch (e) {
+    status(`Couldn't delete ${p.title}: ${(e as Error).message}. Nothing changed.`, "error");
+  } finally {
+    busy = false;
+    host?.changed();
+    sortAll();
+    draw();
+  }
+}
+
+async function undoDelete(): Promise<void> {
+  const lib = library();
+  const d = lastDeleted;
+  if (!lib || !d || busy) return;
+  busy = true;
+  try {
+    await lib.originalRequest("undelete", d.piece, d.pdf);
+    deletedHere.remove(d.pdf);
+    lastDeleted = null;
+    status(`${d.title} is back. If your PC had already moved it, it puts it back in the library within a minute or so.`);
+  } catch (e) {
+    status(`Couldn't undo: ${(e as Error).message}`, "error");
+  } finally {
+    busy = false;
+    host?.changed();
+    sortAll();
+    draw();
+  }
 }
 
 function afterSend(): void {
@@ -558,6 +631,7 @@ function drawFoot(): void {
   ui.tickSure.disabled = !lists.review.length || busy;
   ui.lock.textContent = ticked.size ? `Approve ${ticked.size.toLocaleString()} ticked` : "Approve ticked";
   ui.lock.disabled = !ticked.size || busy;
+  ui.undo.hidden = !lastDeleted || !ui.confirm.hidden;
 }
 
 function ask(text: string, yes: string, then: () => void): void {
@@ -617,6 +691,7 @@ ui.lock.addEventListener("click", () => {
   );
 });
 ui.no.addEventListener("click", endAsk);
+ui.undo.addEventListener("click", () => void undoDelete());
 ui.yes.addEventListener("click", () => {
   const then = onYes;
   endAsk();

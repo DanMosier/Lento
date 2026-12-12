@@ -312,9 +312,10 @@ export class DriveLibrary {
   /**
    * Asks the PC to move a book PDF already split (with its MusicXML and catalog row) to "Originals (pre-split)" in
    * the library folder, which Lento doesn't read; or, with "move-split", every PDF marked split that is still in the
-   * library; or to put one back. Done by lento_library/originals.py; nothing is ever deleted.
+   * library; or to put one back. "delete" (PDF review's Delete) is the same move into "Deleted (recoverable)", and
+   * "undelete" its undo. Done by lento_library/originals.py; nothing is ever really deleted.
    */
-  async originalRequest(step: "move" | "move-split" | "put-back", piece?: string, pdf?: string): Promise<void> {
+  async originalRequest(step: "move" | "move-split" | "put-back" | "delete" | "undelete", piece?: string, pdf?: string): Promise<void> {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     await this.sendRequest(`original__${id}.json`, { id, step, ...(piece ? { piece, pdf } : {}), at: new Date().toISOString() });
   }
