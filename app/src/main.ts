@@ -47,7 +47,7 @@ interface Feature {
 const LOAD: Record<string, () => Promise<Feature>> = {
   practice: () => import("./practice/ui").then((m) => ({ enter: m.enterPractice, hasScore: m.hasScore, closeScore: m.closeScore })),
   library: () => import("./library/ui").then((m) => ({ enter: () => void m.enterLibrary() })),
-  convert: () => import("./convert/ui").then((m) => ({ enter: m.enterConvert })),
+  convert: () => import("./import/ui").then((m) => ({ enter: m.enterImport, leave: m.leaveImport })),
   exercises: () => import("./exercises/ui").then((m) => ({ enter: m.enterExercises })),
   tuner: () => import("./tuner/ui").then((m) => ({ enter: m.enterTuner, leave: m.leaveTuner })),
   settings: () => import("./settings/ui").then((m) => ({ enter: m.enterSettings })),
@@ -70,7 +70,7 @@ const feature = (name: string): Promise<Feature> | null => {
 };
 const loadedFeatures = new Map<string, Feature>(); // the ones that have finished loading
 
-const NAMES: Record<string, string> = { home: "", practice: "Practice", library: "Library", convert: "Convert PDF", exercises: "Exercises", tuner: "Tuner", settings: "Settings" };
+const NAMES: Record<string, string> = { home: "", practice: "Practice", library: "Library", convert: "Import", exercises: "Exercises", tuner: "Tuner", settings: "Settings" };
 const SCREENS = Object.keys(NAMES);
 
 let current = "";

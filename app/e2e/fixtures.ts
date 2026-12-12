@@ -56,9 +56,22 @@ export const LIBRARY = {
   generated: "2026-11-26T00:00:00Z",
   pieces: [
     { id: "bach_suite", title: "Bach Suite", composer: "Bach", genre: "Baroque", level: "Intermediate", tags: ["chords"], musicxml: true, discovered: "2025-03-14T18:05:00Z", files: [{ name: "bach_suite__x.pdf", kind: "pdf", variant: "x", musicxml: "bach_suite__x.musicxml", instruments: 1, bars: 42, discovered: "2025-03-14T18:05:00Z", musicxml_discovered: "2026-11-25T09:00:00Z" }] },
-    { id: "elgar_salut", title: "Elgar Salut", composer: "Elgar", genre: "Romantic", level: "Beginner", discovered: "2026-11-28T15:30:00Z", files: [{ name: "elgar_salut__x.pdf", kind: "pdf", variant: "x", discovered: "2026-11-28T15:30:00Z", scan: "poor", likely: 34, scan_note: "34% likely to convert well: very small print, crooked" }] },
+    { id: "elgar_salut", title: "Elgar Salut", composer: "Elgar", genre: "Romantic", level: "Beginner", discovered: "2026-11-28T15:30:00Z", files: [{ name: "elgar_salut__x.pdf", kind: "pdf", variant: "x", discovered: "2026-11-28T15:30:00Z", scan: "poor", likely: 34, scan_note: "34% likely to convert well: very small print, crooked", split_checked: true, pdf_review: "approved" }] },
     { id: "faure_elegie", title: "Faure Elegie", composer: "Faure", files: [{ name: "faure_elegie__x.pdf", kind: "pdf", variant: "x", convert_failed: true, convert_error: "too faint" }] },
-    { id: "saint_swan", title: "Saint-Saens Swan", composer: "Saint-Saens", locked: true, musicxml: true, files: [{ name: "saint_swan__x.pdf", kind: "pdf", variant: "x", musicxml: "saint_swan__x.musicxml", scan: "check", likely: 62, quality: "REVIEW", quality_note: "left out 116 slurs and 2 octave lines (8va) that did not start or end properly" }] },
+    { id: "saint_swan", title: "Saint-Saens Swan", composer: "Saint-Saens", locked: true, musicxml: true, files: [{ name: "saint_swan__x.pdf", kind: "pdf", variant: "x", musicxml: "saint_swan__x.musicxml", scan: "check", likely: 62, quality: "REVIEW", quality_note: "left out 116 slurs and 2 octave lines (8va) that did not start or end properly", made_by: "lento", engine: "homr" }] },
+  ],
+};
+
+/**
+ * LIBRARY as Import sees it partway through: Elgar checked and waiting in PDF review, a book of Popper pieces
+ * (poor scan, cleaned copy made, looks like 3 pieces) waiting too, and a Dvořák the PC is still checking.
+ */
+export const IMPORT_LIBRARY = {
+  ...LIBRARY,
+  pieces: [
+    ...LIBRARY.pieces.map((p) => (p.id === "elgar_salut" ? { ...p, files: p.files.map((f) => ({ ...f, pdf_review: undefined })) } : p)),
+    { id: "popper_rhapsody", title: "Popper Rhapsody", composer: "Popper", discovered: "2026-12-10T10:00:00Z", files: [{ name: "popper_rhapsody__score.pdf", kind: "pdf", variant: "score", pages: 12, scan: "poor", likely: 30, scan_note: "30% likely to convert well: crooked scan on pages 1, 2; grey paper", split_checked: true, split_pieces: 3, cleaned: "straightened 2 pages (up to 1.8 degrees), made black on white" }] },
+    { id: "dvorak_silent", title: "Dvorak Silent Woods", composer: "Dvorak", discovered: "2026-12-11T10:00:00Z", files: [{ name: "dvorak_silent__x.pdf", kind: "pdf", variant: "x", scan: "check", likely: 55 }] },
   ],
 };
 
@@ -109,7 +122,7 @@ export const DETAILS_CHECK = JSON.stringify({
 });
 
 /** Replaces the Google Drive library with LIBRARY, keeping anything the app saves in memory for this test. */
-export async function useFakeLibrary(page: Page): Promise<void> {
+export async function useFakeLibrary(page: Page, library: object = LIBRARY): Promise<void> {
   // a piece's folder in Drive (Open in Drive), in this page or a new tab
   await page.context().route("https://drive.google.com/drive/folders/**", (r) => r.fulfill({ contentType: "text/html", body: "<p>Drive folder</p>" }));
   await page.route("https://drive.example/**", (r) =>
@@ -126,7 +139,7 @@ export async function useFakeLibrary(page: Page): Promise<void> {
       const P = DriveLibrary.prototype as unknown as Record<string, unknown>;
       P.cachedIndex = P.loadIndex = async () => index;
       P.newerIndex = async () => null;
-      P.pcStatus = async () => null;
+      P.pcStatus = async () => (window as unknown as { __pcStatus?: unknown }).__pcStatus ?? null;
       P.watchLog = async () => (window as unknown as { __watchLog?: unknown }).__watchLog ?? null;
       P.pieceFolderLink = async (id: string) => `https://drive.google.com/drive/folders/folder-${id}`;
       P.readRootJson = async (name: string) => saved.get(`root/${name}`) ?? null;
@@ -145,6 +158,7 @@ export async function useFakeLibrary(page: Page): Promise<void> {
         saved.get(`requests/${name}`) ??
         (name === "_organize.json" ? (window as unknown as { __orgResult?: unknown }).__orgResult : null) ??
         (name === "_split_scan.json" ? (window as unknown as { __splitScan?: unknown }).__splitScan : null) ??
+        (name === "_live.json" ? (window as unknown as { __live?: unknown }).__live : null) ??
         null;
       P.cachedRequestsJson = async () => null;
       P.fileAt = async (path: string) => ({ id: `id:${path}`, name: path.split("/").pop(), mimeType: "" });
@@ -158,10 +172,14 @@ export async function useFakeLibrary(page: Page): Promise<void> {
         return items.length;
       };
       P.cancelConversion = async (names: string[]) => ({ removed: names, failed: [] });
+      P.prioritizeConversion = async (_piece: unknown, file: { name: string }) => {
+        (window as unknown as { __prioritized?: string[] }).__prioritized = [...((window as unknown as { __prioritized?: string[] }).__prioritized ?? []), file.name];
+        return true;
+      };
       P.open = async (_piece: unknown, file: { kind: string }) =>
         file.kind === "pdf" ? { link: "https://drive.example/file/d/1/view", offline: false } : { data: new TextEncoder().encode(xml).buffer, offline: false };
     },
-    [LIBRARY, SOLO_XML] as const,
+    [library, SOLO_XML] as const,
   );
 }
 
@@ -182,6 +200,13 @@ export async function openScreen(page: Page, screen: (typeof SCREENS)[number]): 
   await expect(page.locator(`#view-${screen}`)).toBeVisible();
   // each feature's code loads the first time its screen opens; wait until it has, so its buttons are wired up
   await page.waitForFunction((s) => performance.getEntriesByName(`lento:entered-${s}`).length > 0, screen, { timeout: 20_000 });
+}
+
+/** Opens the Import screen on one of its three tabs. */
+export async function openImport(page: Page, stage: "new" | "review" | "convert"): Promise<void> {
+  await openScreen(page, "convert");
+  await page.click(`#imp-tab-${stage}`);
+  await expect(page.locator(`#imp-${stage}`)).toBeVisible();
 }
 
 /** Presses Home (and "Close score and go home" if Practice asks) and checks the home screen shows. */

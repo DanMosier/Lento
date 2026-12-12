@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batches, destName, newRequest, parseCsv, parsePlan, problems, pruneEdits, requestFile, setEdit, slug, tickedFirst, toFile, visible, withEdit } from "../src/library/organize";
+import { batches, destName, newRequest, parseCsv, parsePlan, problems, pruneEdits, requestFile, setEdit, slug, tickedFirst, toFile, visible, withEdit } from "../src/import/organize";
 
 const CSV =
   "﻿batch,source,piece_id,variant,action,composer,title,note\r\n" +
@@ -90,7 +90,7 @@ describe("ticked files", () => {
 
 describe("answerTo", () => {
   it("finds an answer as the latest or among the recent ones", async () => {
-    const { answerTo } = await import("../src/library/organize");
+    const { answerTo } = await import("../src/import/organize");
     const res = { last: { id: "b", step: "apply", ok: true }, recent: [{ id: "a", step: "plan", ok: true }, { id: "b", step: "apply", ok: true }] };
     expect(answerTo(res, "b")?.step).toBe("apply");
     expect(answerTo(res, "a")?.step).toBe("plan");

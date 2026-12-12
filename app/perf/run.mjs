@@ -23,6 +23,7 @@ const TAKE_MEASURES = 90; // 3 minutes at 120 bpm
 const BIG_MEASURES = 1200; // as long as a converted full score; it must lay out slowly enough (over 0.6 s) to get "Fit to screen"
 const REVIEW_MEASURES = 1500; // about the length of a converted sonata with its piano part
 const REVIEW_LIST = 800; // conversions in the Review tab's list
+const IMPORT_LIST = 2000; // PDFs waiting in Import › PDF review, half approved (about a whole library re-imported after Start fresh)
 const SCAN_FILES = 2800; // library PDFs the PC's split scan has read (about the size of Daniel's library)
 writeFileSync(join(tmp, "take-score.musicxml"), scoreXml(TAKE_MEASURES, 120, "Three minute piece"));
 writeFileSync(join(tmp, "ensemble.musicxml"), ensembleXml(TAKE_MEASURES, 4, 120, "Ensemble piece"));
@@ -332,6 +333,13 @@ try {
           composer: "Test",
           files: [{ name: `rv_${i}__x.pdf`, kind: "pdf", variant: "x", musicxml: `rv_${i}__x.musicxml`, ...(i % 2 ? { review: "rejected" } : {}) }],
         })),
+        // PDFs your PC has checked, waiting in PDF review (or approved, waiting in Convert)
+        ...Array.from({ length: IMPORT_LIST }, (_, i) => ({
+          id: `im_${i}`,
+          title: `Import ${String(i).padStart(4, "0")}`,
+          composer: "Test",
+          files: [{ name: `im_${i}__x.pdf`, kind: "pdf", variant: "x", scan: i % 3 ? "good" : "poor", likely: 40, split_checked: true, ...(i % 3 ? {} : { cleaned: "straightened 1 page" }), ...(i % 2 ? { pdf_review: "approved" } : {}) }],
+        })),
       ],
     },
     scoreXml(REVIEW_MEASURES, 120, "Long sonata"),
@@ -340,6 +348,13 @@ try {
   await page.goto("http://localhost:4179/");
   await waitFor("ready");
   await page.click('.home-card[data-go="convert"]');
+  // Import › PDF review with a whole library waiting
+  t = await now();
+  await page.click("#imp-tab-review");
+  await page.waitForSelector("#lib-det-list .det-item");
+  results["pdf-review-open-ms"] = (await now()) - t;
+  results["pdf-review-longest-block-ms"] = await longestTask(t);
+  await page.click("#imp-tab-convert");
   await page.click("#cv-tab-review");
   // the Review tab's batch buttons: show and tick every rejected one (the filter changes, so the list is drawn again)
   await page.waitForSelector("#cv-rv-list .cv-rv-box");
@@ -383,6 +398,7 @@ try {
   // a piece, and make the PDFs. The page must stay responsive while pages draw.
   await page.click("#rv-close");
   // the To split screen with the PC's scan of the whole library (this device's copy: Drive isn't reachable here)
+  await page.click("#imp-tab-review");
   t = await now();
   await page.click("#cv-split-open");
   await page.waitForSelector("#cv-scan-list li");

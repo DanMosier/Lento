@@ -1,12 +1,11 @@
-/** Library > To file: the PC's plan for filing new downloads, checked, renamed and filed from the phone. */
+/** Import › Import new PDFs (formerly Library > To file): the PC's plan for filing new downloads, checked, renamed and imported from the phone. */
 import { expect, test } from "./fixtures";
-import { openScreen, ORGANIZE_PLAN, useFakeLibrary } from "./fixtures";
+import { openImport, ORGANIZE_PLAN, useFakeLibrary } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript((plan) => ((window as unknown as { __orgPlan: string }).__orgPlan = plan), ORGANIZE_PLAN);
   await useFakeLibrary(page);
-  await openScreen(page, "library");
-  await page.click("#lib-org-open");
+  await openImport(page, "new");
   await expect(page.locator("#lib-org")).toBeVisible();
 });
 
@@ -15,7 +14,7 @@ const sent = (page: import("@playwright/test").Page) => page.evaluate(() => (win
 test("shows the plan by what will happen to each file", async ({ page }) => {
   await expect(page.locator("#lib-org-list .org-item")).toHaveCount(5);
   await expect(page.locator('#lib-org [data-show="move"]')).toContainText("5");
-  await expect(page.locator("#lib-org-apply")).toHaveText("File 5 files");
+  await expect(page.locator("#lib-org-apply")).toHaveText("Import 5 files");
   await page.click('#lib-org [data-show="check"]');
   await expect(page.locator("#lib-org-list .org-item")).toHaveCount(3);
   await expect(page.locator("#lib-org-list")).toContainText("second download");
@@ -43,8 +42,8 @@ test("a name can be changed and saved to the PC; a bad one blocks filing", async
     edits: { "New downloads (to file)/Gabriel's Oboe.mxl": { piece_id: "morricone_gabriels-oboe", composer: "Morricone" } },
   });
   // the edit stays shown until the PC has written it into the plan
-  await page.click("#lib-org-close");
-  await page.click("#lib-org-open");
+  await page.click("#imp-tab-review");
+  await page.click("#imp-tab-new");
   await expect(page.locator("#lib-org-list .org-item.edited")).toContainText("morricone_gabriels-oboe");
 });
 
@@ -61,7 +60,7 @@ test("filing a folder asks first, then sends the request with any changes", asyn
   await page.locator("#lib-org-list .org-row", { hasText: "Major scales" }).click();
   await page.locator("#lib-org .org-edit select").selectOption("skip");
   await page.click('#lib-org .org-edit button:has-text("Done")');
-  await expect(page.locator("#lib-org-apply")).toHaveText("File 4 files");
+  await expect(page.locator("#lib-org-apply")).toHaveText("Import 4 files");
   await page.click("#lib-org-apply");
   await expect(page.locator("#lib-org-confirm")).toContainText("Move 4 files");
   await page.click("#lib-org-no");
@@ -76,16 +75,15 @@ test("filing a folder asks first, then sends the request with any changes", asyn
 
 test("the list has room on a short screen (phone on its side)", async ({ page }) => {
   await page.setViewportSize({ width: 915, height: 380 });
-  await page.locator("#lib-org").evaluate((d) => d.scrollBy(0, 250));
+  await page.locator("#lib-org-list .org-item").first().scrollIntoViewIfNeeded();
   const seen = await page.evaluate(() => {
-    const top = document.querySelector("#lib-org .lib-sets-top")!.getBoundingClientRect().bottom;
     const bottom = document.querySelector("#lib-org .org-foot")!.getBoundingClientRect().top;
     return [...document.querySelectorAll("#lib-org-list .org-item")].filter((e) => {
       const r = e.getBoundingClientRect();
-      return r.top >= top - 1 && r.bottom <= bottom + 1;
+      return r.top >= 0 && r.bottom <= bottom + 1;
     }).length;
   });
-  expect(seen, "at least one file should show whole between the title and the buttons").toBeGreaterThan(0);
+  expect(seen, "at least one file should show whole above the buttons").toBeGreaterThan(0);
 });
 
 test("a file's PDF and MusicXML can be previewed from its row", async ({ page }) => {
@@ -114,16 +112,16 @@ test("ticked files go to the top and only they are filed", async ({ page }) => {
   await box("Popper - Hungarian Rhapsody Op.68.pdf").check();
   await expect(page.locator("#lib-org-list .org-item").first()).toContainText("Popper"); // ticked first, in list order
   await expect(page.locator("#lib-org-list .org-item").nth(1)).toContainText("Gabriel's Oboe");
-  await expect(page.locator("#lib-org-apply")).toHaveText("File 2 ticked");
+  await expect(page.locator("#lib-org-apply")).toHaveText("Import 2 ticked");
   await page.click("#lib-org-apply");
   await expect(page.locator("#lib-org-confirm")).toContainText("the 2 ticked files");
-  await expect(page.locator("#lib-org-confirm")).toContainText("The other 3 files to file wait for later");
+  await expect(page.locator("#lib-org-confirm")).toContainText("The other 3 files to import wait for later");
   await page.click("#lib-org-yes");
   const [req] = await sent(page);
   expect(req).toMatchObject({ step: "apply", sources: ["New downloads (to file)/Popper - Hungarian Rhapsody Op.68.pdf", "New downloads (to file)/Gabriel's Oboe.mxl"] });
   // ticks are kept on this device until the files are filed
   expect(await page.evaluate(() => localStorage.getItem("lento.library.organizeTicked"))).toContain("Gabriel's Oboe.mxl");
-  await page.click("#lib-org-close");
-  await page.click("#lib-org-open");
+  await page.click("#imp-tab-review");
+  await page.click("#imp-tab-new");
   await expect(box("Gabriel's Oboe")).toBeChecked();
 });

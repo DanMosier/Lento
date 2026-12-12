@@ -10,8 +10,6 @@ import { scoreSize } from "../core/score-size";
 import { addToSetlist, createSetlist, favoriteIds, isFavorite, markPlayed, setFavorite, setlists } from "../core/library/lists";
 import { changeLists, currentLists, onListsChanged, syncLists } from "../core/library/lists-store";
 import { closeSetlists, initSetlists, openSetlists } from "./sets-ui";
-import { initOrganize, openOrganize } from "./organize-ui";
-import { initDetails, openDetails } from "./details-ui";
 
 const ROW = 48; // px, matches --row in style.css
 const OVERSCAN = 8;
@@ -38,8 +36,6 @@ const ui = {
   tabFav: $<HTMLButtonElement>("lib-tab-fav"),
   favCount: $("lib-fav-count"),
   setsOpen: $<HTMLButtonElement>("lib-sets-open"),
-  orgOpen: $<HTMLButtonElement>("lib-org-open"),
-  detOpen: $<HTMLButtonElement>("lib-det-open"),
 };
 
 let index: LibraryIndex | null = null;
@@ -425,7 +421,7 @@ function item(p: Piece): HTMLLIElement {
         row.append(q);
       } else if (xml.review === "approved" || xml.review === "rejected") {
         const q = el("span", xml.review === "approved" ? "approved" : "rejected", `rv-badge ${xml.review}`);
-        q.title = xml.review === "approved" ? "You checked this against the PDF and approved it" : "You rejected this conversion in Convert PDF's Review tab";
+        q.title = xml.review === "approved" ? "You checked this against the PDF and approved it" : "You rejected this conversion in Import › Convert › Review";
         row.append(q);
       } else if (xml.quality && QUALITY[xml.quality]) {
         const q = el("span", xml.quality === "REVIEW" ? "check" : "unreliable", `quality ${xml.quality.toLowerCase()}`);
@@ -571,16 +567,6 @@ ui.detail.addEventListener("close", () => {
 ui.tabAll.addEventListener("click", () => showView("all"));
 ui.tabFav.addEventListener("click", () => showView("fav"));
 ui.setsOpen.addEventListener("click", () => openSetlists());
-ui.orgOpen.addEventListener("click", () => openOrganize());
-initOrganize({
-  taken: () => new Set((index?.pieces ?? []).flatMap((p) => p.files.flatMap((f) => [f.name, f.musicxml ?? ""]).filter(Boolean))),
-  refresh: () => void refresh(),
-});
-ui.detOpen.addEventListener("click", () => openDetails());
-initDetails({
-  pieces: () => index?.pieces ?? [],
-  refresh: () => refresh(),
-});
 initSetlists({
   pieces: () => index?.pieces ?? [],
   byId: (id) => byId.get(id),

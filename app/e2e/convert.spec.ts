@@ -1,10 +1,16 @@
-/** Convert PDF: choose PDFs and queue them, the Review window (play, fix, flag for splitting), the To split list. */
+/** Import › Convert: choose approved PDFs and queue them, the Review window (play, fix, flag for splitting), the To split list. */
 import type { Page } from "@playwright/test";
-import { expectOpensDriveFolder, openScreen, pdfBytes, showReviewMore, test, expect } from "./fixtures";
+import { expectOpensDriveFolder, openImport, pdfBytes, showReviewMore, test, expect } from "./fixtures";
 import { sheetPdf } from "../perf/fixtures.mjs";
 
+/** The To split list now opens from PDF review. */
+async function openToSplit(page: Page): Promise<void> {
+  await page.click("#imp-tab-review");
+  await page.click("#cv-split-open");
+}
+
 test.beforeEach(async ({ page }) => {
-  await openScreen(page, "convert");
+  await openImport(page, "convert");
   await expect(page.locator("#cv-todo li").first()).toBeVisible();
 });
 
@@ -188,7 +194,7 @@ test("Flag for splitting moves a PDF to the bottom and onto the To split list (P
   await expect(page.locator("#rv-split")).toHaveAttribute("aria-pressed", "true");
   await page.click("#rv-close");
   await expect(page.locator("#cv-rv-list li").last()).toContainText(name);
-  await page.click("#cv-split-open");
+  await openToSplit(page);
   await expect(page.locator("#cv-split-list")).toContainText(name);
   await page.click('#cv-split-list button:has-text("Done")');
   await expect(page.locator("#cv-split-list li.done")).toHaveCount(1);
@@ -212,7 +218,7 @@ test("tapping a note in the Review window plays from there", async ({ page }) =>
 
 test("the PDF splitter splits a PDF from this device into pieces", async ({ page }) => {
   await page.click("#cv-tab-review");
-  await page.click("#cv-split-open").catch(() => {}); // the To split button only shows once something is flagged
+  await openToSplit(page).catch(() => {}); // the To split button only shows once something is flagged
   if (!(await page.locator("#cv-split").isVisible())) await page.evaluate(() => (document.getElementById("cv-split") as HTMLDialogElement).showModal());
   await page.setInputFiles("#cv-split-file", { name: "two-pieces.pdf", mimeType: "application/pdf", buffer: pdfBytes(3) });
   await expect(page.locator("#sp .sp-page")).toHaveCount(3, { timeout: 20_000 });
@@ -225,7 +231,7 @@ test("the PDF splitter splits a PDF from this device into pieces", async ({ page
 
 async function openSplitterWith(page: Page, name: string, buffer: Buffer) {
   await page.click("#cv-tab-review");
-  await page.click("#cv-split-open").catch(() => {});
+  await openToSplit(page).catch(() => {});
   if (!(await page.locator("#cv-split").isVisible())) await page.evaluate(() => (document.getElementById("cv-split") as HTMLDialogElement).showModal());
   await page.setInputFiles("#cv-split-file", { name, mimeType: "application/pdf", buffer });
 }
@@ -327,7 +333,7 @@ async function splitFlagged(page: Page): Promise<string> {
   await showReviewMore(page);
   await page.click("#rv-split");
   await page.click("#rv-close");
-  await page.click("#cv-split-open");
+  await openToSplit(page);
   await page.locator("#cv-split-list li", { hasText: name }).locator('button:has-text("Split")').click();
   await expect(page.locator("#sp .sp-page")).toHaveCount(3, { timeout: 20_000 });
   return (await page.locator("#sp-name").textContent())!;
@@ -388,7 +394,7 @@ async function openScan(page: Page, scan: unknown = SCAN): Promise<void> {
     (DriveLibrary.prototype as unknown as Record<string, unknown>).downloadPdf = async () => Uint8Array.from(pdf as number[]).buffer;
   }, [scan, [...pdfBytes(3)]] as const);
   await page.click("#cv-tab-review");
-  await page.click("#cv-split-open");
+  await openToSplit(page);
   await expect(page.locator("#cv-scan-list li")).toHaveCount(3);
 }
 
@@ -435,7 +441,7 @@ test("Split on a suggestion opens the splitter with the PC's cuts in place", asy
 
 test("no scan yet: one button to start it", async ({ page }) => {
   await page.click("#cv-tab-review");
-  await page.click("#cv-split-open");
+  await openToSplit(page);
   await expect(page.locator("#cv-scan-status")).toHaveText("Your PC hasn't scanned the library yet.");
   await expect(page.locator("#cv-scan-go")).toHaveText("Find PDFs to split");
   await expect(page.locator("#cv-scan-tabs")).toBeHidden();

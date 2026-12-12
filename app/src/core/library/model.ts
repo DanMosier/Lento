@@ -38,6 +38,22 @@ export interface LibraryFile {
   scan_note?: string;
   /** Instruments the PDF's own words name. */
   scan_instruments?: string[];
+  /** For a PDF: approved in Import › PDF review (<pdf stem>.import.json beside it). */
+  pdf_review?: "approved" | string;
+  /** Which copy to convert, chosen in PDF review: "original" turns the converter's cleanup off. */
+  pdf_use?: "original" | "cleaned" | string;
+  /** For a PDF: the PC has read it for signs of several pieces (the split scan). */
+  split_checked?: boolean;
+  /** How many pieces it seems to hold, when two or more. */
+  split_pieces?: number;
+  /** A cleaned copy of a poor scan was made for PDF review (in _cleaned/<piece>/<pdf>): what was done, or "" when it
+   * needed nothing. Missing: not looked at yet. */
+  cleaned?: string;
+  /** Who made the MusicXML (for a PDF: the one beside it): "lento" (with `engine`), "flat", "musescore",
+   * "soundslice" or "added" (put in the library by hand). */
+  made_by?: "lento" | "flat" | "musescore" | "soundslice" | "added" | string;
+  /** The engine that read it, when Lento did: homr, legato, audiveris. */
+  engine?: string;
 }
 
 /** requests/_status.json, written by `lento-library watch` on the PC. */

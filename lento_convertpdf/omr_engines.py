@@ -312,6 +312,7 @@ def convert_single_pdf(
                     cross_check(item, source, target, config, known)
                 elif cleaned:
                     write_report(target, item.quality)
+                write_source(target, item.engine_used)
         item.output_musicxml_path = target
         item.status = "converted"
     except Exception as exc:
@@ -322,6 +323,20 @@ def convert_single_pdf(
         item.duration_sec = time.perf_counter() - start_t
 
     return item
+
+
+def write_source(target: Path, engine: str) -> None:
+    """<score stem>.source.json beside a new reading: which engine made it, so the library can tell Lento's
+    conversions from MusicXML added by hand (lento_library.library.source_of)."""
+    import datetime
+    import json
+
+    by = "flat" if engine == "flat" else "lento"
+    data = {"by": by, "engine": engine, "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+    try:
+        target.with_name(f"{target.stem}.source.json").write_text(json.dumps(data) + "\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 def second_engine(used: str, config: OMRConfig, known: dict[str, EngineAvailability]) -> str | None:

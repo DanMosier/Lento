@@ -715,11 +715,60 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 
-/* Library > To file: filing new downloads */
-#lib-org-open, #lib-det-open { flex: none; }
-/* one scroll for the whole window, so the list never gets squeezed to nothing (landscape, large text, a long status) */
-.lib-org { width: min(640px, calc(100vw - 16px)); max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; }
-.lib-org .lib-sets-top { z-index: 2; }
+/* Import: three steps in tabs (Import new PDFs, PDF review, Convert) */
+.imp-bar { align-items: stretch; flex-wrap: nowrap; gap: 6px; }
+.imp-bar #cv-refresh { flex: none; padding: 0 10px; }
+.imp-stages { flex: 1 1 auto; margin: 0; overflow-x: auto; scrollbar-width: none; border-bottom: none; min-width: 0; }
+.imp-stages button { white-space: nowrap; padding: 0 8px; flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.imp-short { display: none; }
+.imp-count:not(:empty) { font-size: 0.75rem; min-width: 1.6em; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--ink); }
+@media (max-width: 560px) {
+  .imp-long { display: none; }
+  .imp-short { display: inline; }
+  .imp-stages button { padding: 0 4px; }
+  .imp-bar #cv-refresh { min-width: 44px; padding: 0; font-size: 1.2rem; }
+}
+.imp-step { display: inline-grid; place-items: center; width: 1.4em; height: 1.4em; border-radius: 50%; font-size: 0.75rem; background: var(--line); color: var(--ink); flex: none; }
+.imp-stages button[aria-selected="true"] .imp-step { background: var(--accent); color: var(--bg); }
+.imp-stage[hidden] { display: none; }
+.imp-setup { margin: 8px 16px; }
+.imp-panel { width: min(760px, 100%); margin: 0 auto; }
+.imp-h { margin: 12px 16px 0; font-size: 1.05rem; }
+.imp-about { margin: 4px 16px 0; font-size: 0.85rem; }
+.imp-review-tools { display: flex; gap: 8px; }
+.imp-review-tools input { flex: 1 1 auto !important; }
+.imp-review-tools button { flex: none; min-height: 44px; }
+.imp-checking { width: min(760px, 100%); margin: 8px auto 24px; padding: 0 16px; }
+.imp-checking-list li { display: grid; gap: 2px; }
+.imp-steps { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.imp-done { color: var(--in_tune); }
+.imp-wait { color: var(--muted); }
+.imp-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.imp-badges .rv-badge { margin: 0; }
+.det-tag { font-size: 0.75rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.det-tag.det-locked, .det-tag.det-same, .det-tag.det-none { color: var(--muted); }
+.imp-use { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 8px; display: grid; gap: 4px; }
+.imp-use legend { font-size: 0.85rem; color: var(--muted); padding: 0 4px; }
+.imp-use label { display: flex; align-items: center; gap: 6px; min-height: 36px; }
+.imp-prev-note { margin: 0 0 6px; font-size: 0.85rem; }
+.imp-prev-note[hidden] { display: none; }
+.imp-convert-bar { display: flex; gap: 8px; margin-top: 8px; }
+.cv-list li.cv-pick { flex-direction: row; align-items: center; gap: 8px; }
+.cv-list li.cv-pick > .cv-row { flex: 1 1 auto; min-width: 0; justify-content: flex-start; text-align: start; }
+.cv-prio { flex: none; min-height: 40px; padding: 0 12px; font-size: 0.85rem; align-self: center; }
+.cv-q-tools ~ ol li, #cv-q-pickup li { display: flex; align-items: center; gap: 8px; }
+.cv-q-tools ~ ol li > label, #cv-q-pickup li > label { flex: 1 1 auto; min-width: 0; }
+.cv-live { margin: 6px 0 10px; }
+.cv-live-body { margin-top: 8px; display: grid; gap: 8px; }
+.cv-live-page { width: 100%; max-width: 520px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.cv-live-bars { background: #fff; border-radius: 8px; overflow-x: auto; min-height: 80px; }
+.cv-live-page[hidden], .cv-live-bars[hidden], .cv-live-body[hidden] { display: none; }
+label.check { display: flex; align-items: flex-start; gap: 8px; min-height: 44px; padding-top: 10px; }
+label.check input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
+
+/* Import > Import new PDFs and PDF review (formerly Library > To file and Details) */
+/* the panel scrolls with the page, and its footer sticks to the bottom so the buttons stay in reach */
+.lib-org { overscroll-behavior: contain; }
 .org-head { padding: 8px 16px 0; display: flex; flex-direction: column; gap: 8px; }
 .org-pc { margin: 0; font-size: 0.85rem; color: var(--muted); flex: 1 1 12em; min-width: 0; }
 .org-pc[data-on="true"]::before { content: "●"; color: var(--in_tune); margin-right: 6px; }

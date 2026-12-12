@@ -44,6 +44,7 @@ def test_index_combines_folders_and_catalog(tmp_path: Path) -> None:
     assert bach["files"] == [{
         "name": "bach_cello-suite-1-prelude_bwv1007__barenreiter.pdf", "kind": "pdf", "variant": "barenreiter",
         "edition": "Bärenreiter", "pages": 2, "musicxml": "bach_cello-suite-1-prelude_bwv1007__barenreiter.musicxml",
+        "made_by": "added",  # no record beside it and no engine's stamp inside: put there by hand
     }]
     assert bach["musicxml"] is True and swan["musicxml"] is True
     assert swan["files"][0]["kind"] == "musicxml"  # MusicXML with no PDF is listed on its own
