@@ -16,6 +16,8 @@ The app asks with requests/original__<id>.json:
     {"step": "move-split"}                                          every PDF marked split in lento-split.json that
                                                                     is still in the library (a one-time tidy)
     {"step": "put-back", "piece": "<piece_id>", "pdf": "<file name>"}
+    {"step": "delete" | "undelete", ...}                           Import › PDF review's Delete: the same move into
+                                                                    "Deleted (recoverable)" instead, and its undo
 and the answers go to requests/_originals.json: {"recent": [{"id", "ok", "at", "step", "message", "moved": [...]}]}.
 From a terminal: `lento-library originals [list | move PIECE/PDF | move-split [--yes] | put-back PIECE/PDF]`.
 """
@@ -38,15 +40,16 @@ SPLIT_FILE = "lento-split.json"  # the app's To split list (app/src/convert/spli
 REQ_PREFIX = "original__"
 ANSWERS = "_originals.json"
 KEEP_ANSWERS = 20
-STEPS = {"move", "move-split", "put-back"}
+DELETED = "Deleted (recoverable)"  # Import › PDF review's Delete: same move, another folder, so a delete can be undone
+STEPS = {"move", "move-split", "put-back", "delete", "undelete"}
 
 
 def _now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
-def folder(lib: Library) -> Path:
-    return lib.root / FOLDER
+def folder(lib: Library, where: str = FOLDER) -> Path:
+    return lib.root / where
 
 
 def companions(pdf: Path) -> list[Path]:
@@ -66,9 +69,9 @@ def companions(pdf: Path) -> list[Path]:
     return out
 
 
-def _dest_dir(lib: Library, pid: str, names: list[str]) -> Path:
+def _dest_dir(lib: Library, pid: str, names: list[str], where: str = FOLDER) -> Path:
     """Originals (pre-split)/<piece_id>, or <piece_id> (2)... when one of these names is already there."""
-    base = folder(lib) / pid
+    base = folder(lib, where) / pid
     d, k = base, 2
     while d.is_dir() and any((d / n).exists() for n in names):
         d = base.with_name(f"{pid} ({k})")
@@ -93,18 +96,18 @@ def _write_csv(path: Path, columns: list[str], rows: list[dict[str, str]]) -> No
     tmp.replace(path)
 
 
-def move(lib: Library, pid: str, pdf_name: str) -> dict:
+def move(lib: Library, pid: str, pdf_name: str, where: str = FOLDER) -> dict:
     """Moves pieces/<pid>/<pdf_name> and its files into Originals (pre-split)/<pid>/, with its catalog rows.
     Returns {"ok", "message", "moved": [paths in the library, before]}."""
     if not pid or "/" in pid or "\\" in pid or pid in (".", "..") or not pdf_name or "/" in pdf_name or "\\" in pdf_name:
         return {"ok": False, "message": f"not a library PDF: {pid}/{pdf_name}", "moved": []}
     pdf = lib.pieces / pid / pdf_name
     if not pdf.is_file():
-        done = any(r["piece_id"] == pid and r["pdf"] == pdf_name for r in _read_csv(folder(lib) / MOVED))
-        return {"ok": done, "message": f"{pid}/{pdf_name} is already in {FOLDER}" if done
+        done = any(r["piece_id"] == pid and r["pdf"] == pdf_name for r in _read_csv(folder(lib, where) / MOVED))
+        return {"ok": done, "message": f"{pid}/{pdf_name} is already in {where}" if done
                 else f"{pid}/{pdf_name} isn't in the library", "moved": []}
     files = companions(pdf)
-    dest = _dest_dir(lib, pid, [p.name for p in files])
+    dest = _dest_dir(lib, pid, [p.name for p in files], where)
     dest.mkdir(parents=True, exist_ok=True)
     moved: list[Path] = []
     try:
@@ -124,26 +127,26 @@ def move(lib: Library, pid: str, pdf_name: str) -> dict:
     mine = [r for r in rows if r["piece_id"] == pid and r["file"] in names]
     if mine:
         lib.write_catalog([r for r in rows if r not in mine])
-        _write_csv(folder(lib) / CATALOG, COLUMNS, [*_read_csv(folder(lib) / CATALOG), *mine])
-    log = _read_csv(folder(lib) / MOVED)
-    log.append({"at": _now(), "piece_id": pid, "pdf": pdf_name, "folder": dest.relative_to(folder(lib)).as_posix(),
+        _write_csv(folder(lib, where) / CATALOG, COLUMNS, [*_read_csv(folder(lib, where) / CATALOG), *mine])
+    log = _read_csv(folder(lib, where) / MOVED)
+    log.append({"at": _now(), "piece_id": pid, "pdf": pdf_name, "folder": dest.relative_to(folder(lib, where)).as_posix(),
                 "files": ";".join(sorted(names))})
-    _write_csv(folder(lib) / MOVED, MOVED_COLUMNS, log)
+    _write_csv(folder(lib, where) / MOVED, MOVED_COLUMNS, log)
     piece_dir = lib.pieces / pid
     if piece_dir.is_dir() and not any(piece_dir.iterdir()):
         piece_dir.rmdir()  # empty now: an empty folder would show as a piece with no files
-    return {"ok": True, "message": f"moved {pid}/{pdf_name} ({len(files)} file{'s' if len(files) != 1 else ''}) to {FOLDER}",
+    return {"ok": True, "message": f"moved {pid}/{pdf_name} ({len(files)} file{'s' if len(files) != 1 else ''}) to {where}",
             "moved": [p.relative_to(lib.root).as_posix() for p in files]}
 
 
-def put_back(lib: Library, pid: str, pdf_name: str) -> dict:
+def put_back(lib: Library, pid: str, pdf_name: str, where: str = FOLDER) -> dict:
     """Undoes the latest move of pieces/<pid>/<pdf_name>: its files and catalog rows go back where they were."""
-    log = _read_csv(folder(lib) / MOVED)
+    log = _read_csv(folder(lib, where) / MOVED)
     i = next((i for i in range(len(log) - 1, -1, -1) if log[i]["piece_id"] == pid and log[i]["pdf"] == pdf_name), None)
     if i is None:
-        return {"ok": False, "message": f"{pid}/{pdf_name} was never moved to {FOLDER}", "moved": []}
+        return {"ok": False, "message": f"{pid}/{pdf_name} was never moved to {where}", "moved": []}
     row = log[i]
-    src = folder(lib) / row["folder"]
+    src = folder(lib, where) / row["folder"]
     home = lib.pieces / pid
     names = [n for n in row["files"].split(";") if n]
     clash = [n for n in names if (home / n).exists()]
@@ -155,13 +158,13 @@ def put_back(lib: Library, pid: str, pdf_name: str) -> dict:
         if (src / n).is_file():
             shutil.move(str(src / n), str(home / n))
             back.append(f"pieces/{pid}/{n}")
-    saved = _read_csv(folder(lib) / CATALOG)
+    saved = _read_csv(folder(lib, where) / CATALOG)
     mine = [r for r in saved if r.get("piece_id") == pid and r.get("file") in names]
     if mine:
         lib.append_catalog(mine)
-        _write_csv(folder(lib) / CATALOG, COLUMNS, [r for r in saved if r not in mine])
+        _write_csv(folder(lib, where) / CATALOG, COLUMNS, [r for r in saved if r not in mine])
     del log[i]
-    _write_csv(folder(lib) / MOVED, MOVED_COLUMNS, log)
+    _write_csv(folder(lib, where) / MOVED, MOVED_COLUMNS, log)
     if src.is_dir() and not any(src.iterdir()):
         src.rmdir()
     return {"ok": True, "message": f"put {pid}/{pdf_name} back in the library", "moved": back}
@@ -215,7 +218,8 @@ def handle_request(lib: Library, req: dict) -> dict:
         res = move_split(lib)
     else:
         pid, pdf = str(req.get("piece") or ""), str(req.get("pdf") or "")
-        res = move(lib, pid, pdf) if step == "move" else put_back(lib, pid, pdf)
+        where = DELETED if step in ("delete", "undelete") else FOLDER
+        res = move(lib, pid, pdf, where) if step in ("move", "delete") else put_back(lib, pid, pdf, where)
         res.update(piece=pid, pdf=pdf)
     return {"id": rid, "at": _now(), "step": step, **res}
 

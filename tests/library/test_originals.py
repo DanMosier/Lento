@@ -130,3 +130,21 @@ def test_the_watcher_moves_the_original_and_rebuilds_library_json(tmp_path: Path
     assert (tmp_path / originals.FOLDER / PID / PDF).is_file()
     index = json.loads((tmp_path / "library.json").read_text(encoding="utf-8"))
     assert all(f["name"] != PDF for p in index["pieces"] for f in p["files"])
+
+
+def test_delete_from_pdf_review_moves_to_a_recoverable_folder_and_undelete_puts_it_back(tmp_path: Path) -> None:
+    lib = setup(tmp_path)
+    (tmp_path / REQUESTS).mkdir(exist_ok=True)
+    (tmp_path / REQUESTS / "original__d1.json").write_text(json.dumps({"id": "d1", "step": "delete", "piece": PID, "pdf": PDF}))
+    [res] = originals.handle_requests(lib)
+    assert res["ok"] and res["step"] == "delete" and res["moved"]
+    bin_ = tmp_path / originals.DELETED / PID
+    assert (bin_ / PDF).is_file() and (bin_ / f"{PID}__barenreiter.musicxml").is_file()  # nothing actually deleted
+    assert not (tmp_path / "pieces" / PID / PDF).exists()
+    assert not (tmp_path / originals.FOLDER).exists()  # not mixed up with split originals
+    assert all(f["name"] != PDF for p in lib.index()["pieces"] for f in p["files"])
+    assert all(originals.DELETED not in p.parts for p in organize.scan(lib))  # never offered as a new download
+    (tmp_path / REQUESTS / "original__d2.json").write_text(json.dumps({"id": "d2", "step": "undelete", "piece": PID, "pdf": PDF}))
+    [res] = originals.handle_requests(lib)
+    assert res["ok"] and (tmp_path / "pieces" / PID / PDF).is_file()
+    assert any(r["file"] == PDF for r in lib.catalog())

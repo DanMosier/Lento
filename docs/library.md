@@ -240,6 +240,10 @@ The Import screen (it was Convert PDF) has a tab for each step a PDF takes:
    convert, **Split** it (the pieces come back to Import new PDFs), then **Approve** it. Approving locks the details and
    writes `<pdf name>.import.json` beside the PDF. Take one back from the **Approved** tab. **All pieces** is the old
    Details window: edit, save, unlock.
+   Every piece's editor also has **Open in Drive** (the folder holding the PDF) and **Delete…**, which asks first. A
+   deleted PDF goes, with its MusicXML and review files, to **`Deleted (recoverable)/<piece_id>/`** in the library
+   folder: nothing is really deleted, and **Undo delete** (or `lento-library originals undelete PIECE/PDF`) puts it
+   back. Delete the folder in Drive yourself once you're sure.
 3. **Convert**: only approved PDFs are offered. The Queue has **Prioritize** on each waiting PDF (your PC converts it
    right after the one it is on) and **Watch live**, which shows the page being read and, with Legato, the bars as they
    come out. Watch live downloads only while it is open. Review is the MusicXML review, as before.

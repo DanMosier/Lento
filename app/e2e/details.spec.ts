@@ -1,6 +1,6 @@
 /** Import › PDF review (formerly Library > Details): check a PDF's details, its original and cleaned copy, split it, approve it for Convert. */
 import { expect, test } from "./fixtures";
-import { DETAILS_CHECK, IMPORT_LIBRARY, openImport, useFakeLibrary } from "./fixtures";
+import { DETAILS_CHECK, expectOpensDriveFolder, IMPORT_LIBRARY, openImport, useFakeLibrary } from "./fixtures";
 
 const SHOTS = process.env.LENTO_SHOTS; // folder to save screenshots in, for the pull request
 const DARK = !!process.env.LENTO_DARK; // with SHOTS: dark-mode screenshots
@@ -106,4 +106,30 @@ test("All pieces: a locked piece can be edited or unlocked", async ({ page }) =>
   await page.click('#lib-det .det-edit button:has-text("Unlock")');
   const [req] = await sent(page);
   expect(req).toMatchObject({ step: "unlock", pieces: { saint_swan: {} } });
+});
+
+test("Delete asks first, hides the PDF, asks the PC to move it somewhere recoverable, and can be undone", async ({ page }, info) => {
+  await page.locator("#lib-det-list .org-row", { hasText: "Popper" }).click();
+  await page.click('#lib-det .det-edit button:has-text("Delete")');
+  await expect(page.locator("#lib-det-confirm")).toContainText('Are you sure you want to delete "Popper Rhapsody"?');
+  await expect(page.locator("#lib-det-confirm")).toContainText("Deleted (recoverable)");
+  if (SHOTS) await page.screenshot({ path: shot("7-delete", info.project.name) });
+  await page.click("#lib-det-no");
+  expect(await sent(page)).toHaveLength(0);
+  await expect(page.locator("#lib-det-list .det-item")).toHaveCount(2);
+  await page.click('#lib-det .det-edit button:has-text("Delete")');
+  await page.click("#lib-det-yes");
+  await expect(page.locator("#lib-det-status")).toContainText("Deleted Popper Rhapsody");
+  await expect(page.locator("#lib-det-list .det-item")).toHaveCount(1);
+  await expect(page.locator("#imp-tab-review .imp-count")).toHaveText("1");
+  const [req] = await sent(page);
+  expect(req).toMatchObject({ step: "delete", piece: "popper_rhapsody", pdf: "popper_rhapsody__score.pdf" });
+  await page.click("#lib-det-undo");
+  await expect(page.locator("#lib-det-list .det-item")).toHaveCount(2);
+  expect((await sent(page))[1]).toMatchObject({ step: "undelete", piece: "popper_rhapsody" });
+});
+
+test("Open in Drive opens the folder holding the PDF", async ({ page }) => {
+  await page.locator("#lib-det-list .org-row", { hasText: "Popper" }).click();
+  await expectOpensDriveFolder(page, '#lib-det .det-edit button:has-text("Open in Drive")', "popper_rhapsody");
 });

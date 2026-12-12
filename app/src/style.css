@@ -475,7 +475,7 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .rv-badge.scan-check { color: var(--slightly_off); }
 .rv-badge.scan-poor { color: var(--out_of_tune); }
 .cv-scan-note { display: block; color: var(--muted, inherit); opacity: 0.85; }
-#set-fresh.danger, #cv-originals-go.danger { border-color: var(--rec); color: var(--rec); }
+#set-fresh.danger, #cv-originals-go.danger, .det-delete.danger { border-color: var(--rec); color: var(--rec); }
 .rv-send-note { flex-basis: 100%; margin: 4px 0 0; }
 .rv { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: none; box-sizing: border-box; overflow: hidden; background: var(--bg); color: var(--ink); }
 .rv * { box-sizing: border-box; }
@@ -805,8 +805,9 @@ label.check input { width: 20px; height: 20px; margin: 0; flex: none; accent-col
 .org-field > span { font-size: 0.85rem; color: var(--muted); }
 .org-field input, .org-field select { width: 100%; min-height: 44px; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .org-field small { color: var(--muted); font-size: 0.8rem; }
-.org-edit-tools { display: flex; gap: 8px; justify-content: flex-end; }
-.org-edit-tools button { min-height: 44px; }
+.org-edit-tools { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.org-edit-tools button { min-height: 44px; white-space: nowrap; }
+.det-edit .org-edit-tools .det-delete { margin-inline-start: auto; order: -1; } /* apart from Approve, so it is not tapped by mistake */
 .org-more { width: 100%; min-height: 44px; }
 .org-empty { color: var(--muted); padding: 12px 0; text-align: center; }
 .org-filed { margin: 0 16px 8px; font-size: 0.9rem; }

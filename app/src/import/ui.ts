@@ -11,7 +11,7 @@
 import { $, store } from "../core/app";
 import type { Piece } from "../core/library/model";
 import { approvalsChanged, convertShown, currentIndex, enterConvert, onIndex, openSplit, reloadIndex } from "../convert/ui";
-import { approvedHere } from "./approved";
+import { approvedHere, withoutDeleted } from "./approved";
 import { closeDetails, detailsChanged, initDetails, openDetails } from "./details-ui";
 import { closeOrganize, initOrganize, openOrganize } from "./organize-ui";
 import { checkSteps, checksDone, sortStages } from "./stage";
@@ -34,7 +34,7 @@ if (!(stage in ui.tabs)) stage = "new";
 let skipChecks = false; // "Review them now anyway" (this visit only)
 let limit = PAGE;
 
-const pieces = (): Piece[] => currentIndex()?.pieces ?? [];
+const pieces = (): Piece[] => withoutDeleted(currentIndex()?.pieces ?? []); // minus PDFs just deleted in PDF review
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
