@@ -189,6 +189,45 @@ What was found is kept in `details-check.json` in the library folder (written by
 and excerpts (`exercises_…`, `excerpts_…`) are skipped: there's nothing on IMSLP to name them. Piece ids (folder
 names) are never renamed by the check, only the details shown in the app.
 
+## Grading each PDF before it is converted
+
+The watcher looks at every PDF in the library while it is idle, 20 seconds at a time, newest first, and grades the
+scan: **Good**, **Check** or **Poor**, with how likely it is to convert well (0 to 100%) and why ("very small print",
+"crooked", "faint", "blurry", "low resolution scan", "full score"). Convert PDF shows the grade beside each PDF waiting
+to convert and in Review. It also reads part names from the first page (Violoncello, Piano...) and fills in the
+piece's instrumentation when the catalog has none. A big library takes a few hours the first time; after that only
+new or changed PDFs are read. The automatic "Find PDFs to split" scan runs the same way, unless you stopped it.
+
+```powershell
+lento-library scan-check --root "G:\My Drive\Sheet Music\Cello"            # grade the PDFs not graded yet
+lento-library scan-check --limit 20 --root "..."                              # just 20, to try it
+lento-library scan-check --again --root "..."                                 # grade every PDF again
+lento-library scan-check --calibrate --root "..."                             # tune the % to your past conversions
+```
+
+`--calibrate` compares the grades with how earlier conversions actually came out (their `.quality.json`) and tunes the
+percentage to your library; it needs at least 10 good and 5 flagged conversions. Results are in
+`requests/_scan_check.json`.
+
+## Start fresh: clearing every approval and lock
+
+Settings › Start fresh (two taps) asks the PC to clear every Approve/Reject in Convert PDF › Review and every lock in
+Library › Details, so every score goes through the new checks again. The PC first saves a zip of everything it changes
+in `requests/backups/approvals-<date>.zip`. From a terminal:
+
+```powershell
+lento-library start-fresh --root "..."                       # asks before clearing; --yes skips the question
+lento-library start-fresh --verdicts-only --root "..."       # only Review verdicts (or --locks-only)
+lento-library start-fresh --restore "...\requests\backups\approvals-2026-12-12_120000.zip" --root "..."   # undo
+```
+
+## Soundslice readings
+
+Review › More › Soundslice opens Soundslice's scanner and saves the PDF to your phone. Upload and scan it there,
+export MusicXML, and save the export in the piece's Drive folder named like the PDF with `-soundslice` added
+(`bach_suite__x.pdf` becomes `bach_suite__x-soundslice.musicxml`; `.mxl` works too). The watcher puts it in place of the
+current MusicXML (keeping the old one as `.orig`), runs the converter's checks on it, and it comes back to To review.
+
 ## Filing an existing folder
 
 An existing score folder (say one folder per composer, files named any old way) is filed into `pieces/` in batches,

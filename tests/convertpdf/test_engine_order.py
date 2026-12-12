@@ -211,5 +211,9 @@ def test_cli_lists_installed_engines(monkeypatch, capsys):
     from lento_convertpdf import cli
 
     monkeypatch.setattr(cli, "engines_found", omr_engines.engines_found)
+    monkeypatch.delenv("FLAT_API_TOKEN", raising=False)
     assert cli_main(["--list-engines"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"engines": {"homr": True, "legato": False, "audiveris": False}}
+    assert json.loads(capsys.readouterr().out) == {"engines": {"homr": True, "legato": False, "audiveris": False, "flat": False}}
+    monkeypatch.setenv("FLAT_API_TOKEN", "tok")  # Flat counts as installed once its token is set
+    assert cli_main(["--list-engines"]) == 0
+    assert json.loads(capsys.readouterr().out)["engines"]["flat"] is True

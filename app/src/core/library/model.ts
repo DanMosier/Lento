@@ -30,6 +30,14 @@ export interface LibraryFile {
   discovered?: string;
   /** For a PDF: when the library first found its MusicXML (usually when it was converted). */
   musicxml_discovered?: string;
+  /** For a PDF: the PC's check before conversion (lento_library/scan_check.py): how good the scan is. */
+  scan?: "good" | "check" | "poor" | string;
+  /** How likely it is to convert well, 0-100. */
+  likely?: number;
+  /** Why, in a line ("62% likely to convert well: small print on pages 1, 2; crooked scan on page 3"). */
+  scan_note?: string;
+  /** Instruments the PDF's own words name. */
+  scan_instruments?: string[];
 }
 
 /** requests/_status.json, written by `lento-library watch` on the PC. */
@@ -78,6 +86,8 @@ export interface Piece {
   notes?: string;
   /** From catalog.csv's newer columns (filled by `lento-library details` from a spreadsheet). */
   year?: string;
+  /** Set when `instrumentation` was read from the PDFs themselves rather than the catalog (a guess to confirm). */
+  instrumentation_from_scan?: boolean;
   genre?: string;
   instrumentation?: string;
   level?: string;

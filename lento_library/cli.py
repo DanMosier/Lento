@@ -64,6 +64,19 @@
       shows the results in Convert PDF > To split. The watcher does the same, a little at a time, after "Find PDFs
       to split" is pressed in the app. --again forgets every check and reads them all again.
 
+  lento-library scan-check [--again] [--limit N] [--calibrate] [--root FOLDER]
+      Grades every library PDF before conversion: born-digital or scanned (and at what resolution), how small the
+      print is, how crooked, faint or blurry the pages are, how many staves a line has, and the instruments its own
+      words name. Each PDF gets good / check / poor, a reason, and how likely it is to convert well (in percent),
+      which Convert PDF shows beside it. Results are in requests/_scan_check.json; the watcher does this by itself
+      for new and changed PDFs, newest first. --calibrate fits the likelihood to this library's history (each
+      converted PDF's grade against what the converter later said about its MusicXML) and saves it for later checks.
+
+  lento-library start-fresh [--yes] [--verdicts-only | --locks-only] [--restore ZIP] [--root FOLDER]
+      Clears every Approve / Reject from Convert PDF's Review and every lock from Library > Details, so everything
+      goes through the checks again. A zip of what it changes goes to requests/backups/ first; --restore ZIP puts
+      it back. Asks before it clears anything unless --yes. The app's Settings > Start fresh asks the watcher to do it.
+
   lento-library exercise [--key KEY ...] [--overwrite] [--musescore EXE] [--root FOLDER]
       Writes a Galamian-style practice day (scales, bowings, rhythms, accelerations, arpeggios, minor, chromatic,
       double stops, with Feuillard scale fingerings) into the library as pieces/exercises_galamian-day-<key>-major/,
@@ -95,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lento-library", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
-                 "check-details", "split-scan"):
+                 "check-details", "split-scan", "scan-check", "start-fresh"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -133,6 +146,15 @@ def main(argv: list[str] | None = None) -> int:
         if name == "split-scan":
             p.add_argument("--again", action="store_true", help="read every PDF again, even those already checked")
             p.add_argument("--limit", type=int, help="read at most this many PDFs, then stop")
+        if name == "scan-check":
+            p.add_argument("--again", action="store_true", help="grade every PDF again, even those already graded")
+            p.add_argument("--limit", type=int, help="grade at most this many PDFs, then stop")
+            p.add_argument("--calibrate", action="store_true", help="fit the likelihood to the converted PDFs and save it")
+        if name == "start-fresh":
+            p.add_argument("--yes", action="store_true", help="don't ask first")
+            p.add_argument("--verdicts-only", action="store_true", help="clear the Review verdicts, keep the Details locks")
+            p.add_argument("--locks-only", action="store_true", help="clear the Details locks, keep the Review verdicts")
+            p.add_argument("--restore", type=Path, help="put back what a start-fresh backup zip holds")
         if name == "recheck":
             p.add_argument("--force", action="store_true", help="check again even if this version of the checks already ran")
         if name == "join":
@@ -163,6 +185,10 @@ def main(argv: list[str] | None = None) -> int:
             return check_details(lib, args.limit, args.again)
         if args.cmd == "split-scan":
             return split_scan(lib, args.again, args.limit)
+        if args.cmd == "scan-check":
+            return scan_check_cmd(lib, args.again, args.limit, args.calibrate)
+        if args.cmd == "start-fresh":
+            return start_fresh_cmd(lib, args)
         if args.cmd == "recheck":
             found = lib.recheck_scores(force=args.force, on_file=lambda i, n, p: print(f"\r{i}/{n}", end="", flush=True))
             print()
@@ -420,11 +446,11 @@ def end_tree(proc: subprocess.Popen) -> None:
 
 
 def run_converter(args: list[str], on_line=None, on_tick=None, tick: float = 10, stop: threading.Event | None = None,
-                  on_page=None) -> int:
+                  on_page=None, env: dict[str, str] | None = None) -> int:
     """Runs the converter, echoing its output, calling on_line(pdf_name, status, seconds, detail) for each PDF it
     reports (detail: the MusicXML written, or why it failed), on_page(pdf_name, page, pages) as homr starts each
     page, and on_tick() every `tick` seconds while it works (the watcher's heartbeat). Setting `stop` ends it early."""
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", **(env or {})}
     proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, encoding="utf-8", errors="replace")
 
     def read() -> None:
@@ -462,12 +488,61 @@ _ENGINE_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,30}$")
 FALLBACKS = ("off", "unreliable", "review")
 
 
+def scan_check_cmd(lib: Library, again: bool, limit: int | None, calibrate: bool) -> int:
+    from lento_library import scan_check as sc
+
+    if calibrate:
+        res = sc.calibrate(lib)
+        print(f"{res['samples']} converted PDFs to learn from ({res['came_out_ok']} came out OK, {res['flagged']} flagged)")
+        print(f"grade matched the result {res['matched_before']:.0%} of the time before")
+        if res.get("saved"):
+            print(f"and {res['matched_after']:.0%} with the new weights, saved in requests/{sc.WEIGHTS}")
+        else:
+            print(f"not saved: {res['why']}")
+        return 0
+    if again:
+        data = sc.read_results(lib)
+        data["files"] = {}
+        sc.write_results(lib, data)
+    done = 0
+    while limit is None or done < limit:
+        n = sc.scan(lib, budget_s=0, on_file=lambda p, e: print(f"{e['grade']:>5} {e['likely']:>3}%  {p.parent.name}/{p.name}"
+                                                                  + (f": {'; '.join(e['reasons'][:2])}" if e.get("reasons") else ""), flush=True))
+        done += n["checked"]
+        if not n["checked"] or not n["left"]:
+            break
+    data = sc.read_results(lib)
+    print(f"graded {len(data['files'])} of {data.get('total', 0)} PDFs: " + ", ".join(f"{v} {k}" for k, v in (data.get("grades") or {}).items()))
+    lib.write_index()
+    return 0
+
+
+def start_fresh_cmd(lib: Library, args) -> int:
+    from lento_library import reset
+
+    if args.restore:
+        print(reset.restore(lib, args.restore))
+        return 0
+    verdicts, locks = not args.locks_only, not args.verdicts_only
+    reviews = len(reset.review_files(lib)) if verdicts else 0
+    locked = len({r["piece_id"] for r in lib.catalog() if r.get("locked", "").strip().lower() in ("yes", "true", "1")}) if locks else 0
+    print(f"This clears {reviews} review verdict(s) and {locked} Details lock(s), after backing them up.")
+    if not args.yes and input("Go ahead? [y/N] ").strip().lower() not in ("y", "yes"):
+        print("nothing changed")
+        return 1
+    print(reset.start_fresh(lib, verdicts, locks)["message"])
+    return 0
+
+
+SECRETS = "lento-secrets.json"  # in the library folder, written by the app's Settings: {"flat_token": "..."}
+
+
 def engine_args(lib: Library) -> list[str]:
-    """The converter options for the engine order and fallback chosen in the app (Settings > PDF conversion
-    engines), which it saves as lento-convert.json in the library folder:
-    {"engines": ["homr", "legato"], "fallback": "unreliable"}. Read before each batch, so a change applies from the
-    next conversion. Nothing (the converter's own default, homr) when the file is missing or unreadable. Engine
-    names are passed on as they are: a converter that doesn't know one yet skips it."""
+    """The converter options chosen in the app (Settings > PDF conversion engines), which it saves as
+    lento-convert.json in the library folder: {"engines": ["homr", "flat"], "fallback": "unreliable",
+    "crosscheck": true, "cleanup": "auto"}. Read before each batch, so a change applies from the next conversion.
+    Nothing (the converter's own defaults: homr, cleanup on, no cross-check) when the file is missing or unreadable.
+    Engine names are passed on as they are: a converter that doesn't know one yet skips it."""
     try:
         data = json.loads((lib.root / CONVERT_SETTINGS).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -477,9 +552,36 @@ def engine_args(lib: Library) -> list[str]:
     engines = [e.strip().lower() for e in data.get("engines") or [] if isinstance(e, str)]
     engines = [e for i, e in enumerate(engines) if _ENGINE_NAME.match(e) and e not in engines[:i]]
     fallback = data.get("fallback") if data.get("fallback") in FALLBACKS else "off"
-    if not engines:
-        return []
-    return ["--engines", ",".join(engines), "--fallback", fallback]
+    out = ["--engines", ",".join(engines), "--fallback", fallback] if engines else []
+    if data.get("crosscheck") is True:
+        out.append("--cross-check")
+    if data.get("cleanup") == "off":
+        out += ["--cleanup", "off"]
+    return out
+
+
+def secret_env(lib: Library) -> dict[str, str]:
+    """Environment for the converter from lento-secrets.json: the Flat token, so it never shows on a command line."""
+    try:
+        data = json.loads((lib.root / SECRETS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    tok = data.get("flat_token") if isinstance(data, dict) else None
+    return {"FLAT_API_TOKEN": tok.strip()} if isinstance(tok, str) and tok.strip() else {}
+
+
+def engine_override(args: list[str], engine: str) -> list[str]:
+    """The options with the engine order replaced by one engine and no fallback (a "Send to Flat" request)."""
+    out, skip = [], 0
+    for a in args:
+        if skip:
+            skip -= 1
+            continue
+        if a in ("--engines", "--fallback"):
+            skip = 1
+            continue
+        out.append(a)
+    return ["--engines", engine, "--fallback", "off", *out]
 
 
 def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_folder=None, on_line=None, on_tick=None,
@@ -516,7 +618,23 @@ def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_fo
         aside = {pdf: lib.set_aside(pdf) for pdf in here if lib.reconvert_requested(pdf.stem)}
         print(f"[{i}/{len(folders)}] {folder.name}: converting…", flush=True)
         engines = engine_args(lib)
-        run_converter([*cmd, str(folder), "--no-recursive", "--gpu", gpu, *engines], line, on_tick, stop=stop, on_page=on_page)
+        env = secret_env(lib)
+        # PDFs sent to one engine from the app (Send to Flat) go on their own, the rest as the settings say
+        special: dict[str, list[str]] = {}
+        for pdf in here:
+            e = lib.requested_engine(pdf.stem)
+            if e:
+                special.setdefault(e, []).append(pdf.name)
+        for e, names in sorted(special.items()):
+            if stop is not None and stop.is_set():
+                break
+            print(f"      sending {', '.join(names)} to {e}", flush=True)
+            run_converter([*cmd, str(folder), "--no-recursive", "--gpu", gpu, *engine_override(engines, e), "--only", ",".join(names)],
+                          line, on_tick, stop=stop, on_page=on_page, env=env)
+        if not (stop is not None and stop.is_set()):
+            skip = [n for names in special.values() for n in names]
+            run_converter([*cmd, str(folder), "--no-recursive", "--gpu", gpu, *engines, *(["--skip", ",".join(skip)] if skip else [])],
+                          line, on_tick, stop=stop, on_page=on_page, env=env)
         stopped = stop is not None and stop.is_set()
         for pdf in here:
             if any((folder / f"{pdf.stem}{ext}").is_file() for ext in (".musicxml", ".mxl", ".xml")):

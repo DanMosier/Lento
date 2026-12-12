@@ -372,6 +372,53 @@ def scan_for_splits(lib: Library, stop: threading.Event | None = None) -> bool:
     return n["left"] > 0
 
 
+SCAN_CHECK_BUDGET = 20.0  # seconds of checking PDFs before conversion per look (see scan_check)
+BACKGROUND_RELOOK = 600.0  # once everything is read, seconds before looking for new or changed PDFs again
+INDEX_EVERY = 300.0  # while PDFs are being checked, rebuild library.json at most this often (it is large to sync)
+
+
+def check_scans(lib: Library, stop: threading.Event | None = None) -> dict:
+    """Grades a few library PDFs before conversion (scan_check: scan quality, instruments, likely to convert well),
+    newest first, giving way at once to anything asked for in the app. Returns scan_check.scan's counts."""
+    from lento_library import check_details, scan_check, split_scan
+
+    last = [0.0, False]
+
+    def asked() -> bool:
+        if stop and stop.is_set():
+            return True
+        if time.monotonic() - last[0] >= 2:
+            last[:] = [time.monotonic(), bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
+                                               or split_scan.requests(lib) or reset_requests(lib))]
+        return bool(last[1])
+
+    try:
+        n = scan_check.scan(lib, budget_s=SCAN_CHECK_BUDGET, stop=asked)
+    except Exception as e:  # never let it stop the watcher
+        print(f"scan check: {e}", flush=True)
+        return {"checked": 0, "poor": 0, "left": 0, "failed": True}
+    if n["checked"]:
+        print(f"scan check: graded {n['checked']} PDF(s) before conversion, {n['poor']} poor"
+              + (f", {n['left']} to go" if n["left"] else ", all graded"), flush=True)
+    return n
+
+
+def auto_split_scan(lib: Library, stop: threading.Event | None = None) -> bool:
+    """Reads new PDFs for "Find PDFs to split" without being asked, so suggestions are waiting in the app. Leaves it
+    alone when it was stopped in the app. Returns whether PDFs are left to read."""
+    from lento_library import split_scan
+
+    if split_scan.read_results(lib).get("state") == "stopped":
+        return False
+    return scan_for_splits(lib, stop)
+
+
+def reset_requests(lib: Library) -> list[Path]:
+    from lento_library import reset
+
+    return reset.requests(lib)
+
+
 def details_requests(lib: Library) -> bool:
     """Locks, unlocks and checks-again asked for in the app's Library > Details. Returns whether library.json was
     rebuilt."""
@@ -384,7 +431,7 @@ def details_requests(lib: Library) -> bool:
     return rebuilt
 
 
-def engines_installed(cmd: list[str]) -> dict[str, bool] | None:
+def engines_installed(cmd: list[str], env: dict[str, str] | None = None) -> dict[str, bool] | None:
     """Asks the converter which OMR engines this PC has (a quick look for their programs), for the app's Settings to
     show beside the engine order. None if it can't say (an older converter without --list-engines)."""
     import subprocess
@@ -393,6 +440,7 @@ def engines_installed(cmd: list[str]) -> dict[str, bool] | None:
         # no timeout: waiting with one polls with time.sleep, which tests of the watcher replace (it runs in a
         # daemon thread, so a converter that never answers holds up nothing)
         res = subprocess.run([*cmd, "--list-engines"], capture_output=True, text=True,
+                             env={**os.environ, **env} if env else None,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         line = next((ln for ln in reversed(res.stdout.splitlines()) if ln.startswith("{")), "")
         found = json.loads(line).get("engines") if line else None
@@ -403,11 +451,13 @@ def engines_installed(cmd: list[str]) -> dict[str, bool] | None:
     return {str(k): bool(v) for k, v in found.items()}
 
 
-def report_engines(status: "Status", cmd: list[str]) -> threading.Thread:
+def report_engines(status: "Status", cmd: list[str], lib: Library | None = None) -> threading.Thread:
     """Puts engines_installed into requests/_status.json from a background thread (starting the converter takes a
     few seconds, which shouldn't hold up the first look for requests). It goes out with the next status write."""
     def work() -> None:
-        found = engines_installed(cmd)
+        from lento_library.cli import secret_env
+
+        found = engines_installed(cmd, secret_env(lib) if lib else None)
         if found is not None:
             with status.lock:
                 status.data["engines"] = found
@@ -435,7 +485,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
         open_log(log)
     status = Status(lib, interval, on_status)
     if not once:
-        report_engines(status, cmd)
+        report_engines(status, cmd, lib)
     next_update = time.monotonic() + min(UPDATE_EVERY, 60)
     tried: dict[Path, float] = {}  # MuseScore file -> its modified time when last exported or tried
     built: tuple | None = None  # the library's fingerprint when library.json was last written
@@ -444,6 +494,11 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     next_details = 0.0  # when to check library pieces' details online again
     next_inbox = 0.0  # when to look in inbox/ for files not in the To file plan yet
     rechecked = False  # scores converted earlier have been put through the converter's latest checks
+    next_scan_check = 0.0  # when to grade PDFs before conversion again
+    next_split_auto = 0.0  # when to read new PDFs for splitting again
+    turn = 0  # which background job's turn it is, when several are due
+    scans_since_index = 0  # PDFs graded since library.json was last written
+    last_index = time.monotonic()
     print(f"watching {lib.root / REQUESTS} every {interval:g} s (Ctrl+C to stop)", flush=True)
     try:
         while True:
@@ -532,17 +587,56 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             except Exception as e:  # e.g. numpy not installed yet: never let it stop the watcher
                 print(f"split scan: {e}", flush=True)
                 scanning = False
-            if scanning:  # asked for in the app, so before the background lookups
+            try:
+                from lento_library import reset
+
+                for res in reset.handle_requests(lib):  # Settings > Start fresh: back up, then clear approvals and locks
+                    print(f"start fresh: {res.get('message')}", flush=True)
+                    wrote = wrote or bool(res.get("rebuilt"))
+            except Exception as e:  # never let it stop the watcher
+                print(f"start fresh: {e}", flush=True)
+            if scanning:  # asked for in the app, so before the background jobs
                 scan_left = scan_for_splits(lib, stop)
-            elif not pdfs and time.monotonic() >= next_lookup and (lib.root / organize.PLAN).is_file():
-                next_lookup = lookup_newfiles(lib)  # at most LOOKUP_BUDGET seconds: no keepalive needed
-            elif not pdfs and time.monotonic() >= next_details:  # new downloads first, then the library's pieces
-                next_details = check_library_details(lib)
+            elif not pdfs:
+                # the background jobs take turns, so a long first run of one (checking every piece's details takes
+                # hours) never holds up the others
+                t = time.monotonic()
+                due = [name for name, when, ok in (
+                    ("lookup", next_lookup, (lib.root / organize.PLAN).is_file()),  # new downloads first
+                    ("details", next_details, True),
+                    ("scan_check", next_scan_check, True),
+                    ("split_auto", next_split_auto, True),
+                ) if ok and t >= when]
+                if due:
+                    job = due[turn % len(due)]
+                    turn += 1
+                    if job == "lookup":
+                        next_lookup = lookup_newfiles(lib)  # at most LOOKUP_BUDGET seconds: no keepalive needed
+                    elif job == "details":
+                        next_details = check_library_details(lib)
+                    elif job == "scan_check":
+                        n = check_scans(lib, stop)
+                        scans_since_index += n["checked"]
+                        scan_left = n["left"] > 0
+                        next_scan_check = time.monotonic() + (LOOKUP_RETRY if n.get("failed") else 0 if scan_left else BACKGROUND_RELOOK)
+                        if scans_since_index and (not scan_left or time.monotonic() - last_index >= INDEX_EVERY):
+                            lib.write_index()  # the new grades show in the app
+                            wrote = True
+                            scans_since_index = 0
+                            last_index = time.monotonic()
+                    elif job == "split_auto":
+                        scan_left = auto_split_scan(lib, stop)
+                        next_split_auto = 0.0 if scan_left else time.monotonic() + BACKGROUND_RELOOK
             fixes = lib.apply_fixes()  # scores corrected in the app's Review window
             if fixes:
                 print(f"applied fixes from the app: {', '.join(fixes)}", flush=True)
+            outside = lib.apply_outside_readings()  # MusicXML exported from Soundslice and saved beside its PDF
+            if outside:
+                print(f"put outside readings in place: {', '.join(outside)}", flush=True)
             # rebuilt above after a conversion or export, so this only fires for changes made by hand
             fp = lib.fingerprint()
+            if fp != built and built is not None:  # files added, moved or renamed: grade and read the new ones soon
+                next_scan_check = next_split_auto = 0.0
             if fp != built and not wrote:
                 _, n = lib.write_index()
                 print(f"library changed: library.json rebuilt ({n} pieces)", flush=True)

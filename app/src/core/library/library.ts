@@ -81,9 +81,10 @@ export class DriveLibrary {
   /**
    * Asks the PC to make MusicXML for these PDFs: one small file each in requests/, which
    * `lento-library convert` picks up. Returns how many were newly requested. With `reconvert`, the PC sets aside
-   * MusicXML the PDF already has (as <name>.prev) and converts it again.
+   * MusicXML the PDF already has (as <name>.prev) and converts it again. With `engine`, the PC reads these PDFs with
+   * that engine only (lento_library/cli.py convert_pdfs).
    */
-  async requestConversion(items: { piece: Piece; file: LibraryFile }[], when = new Date(), reconvert = false): Promise<number> {
+  async requestConversion(items: { piece: Piece; file: LibraryFile }[], when = new Date(), reconvert = false, engine?: string): Promise<number> {
     let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
     if (!requests) requests = (await this.drive.create(this.rootId, "requests")).id;
     this.ids.set("requests", requests);
@@ -91,7 +92,13 @@ export class DriveLibrary {
     for (const { piece, file } of items) {
       const name = requestName(file);
       const had = await this.drive.child(requests, name);
-      const body = { piece_id: piece.id, pdf: file.name, requested: when.toISOString(), ...(reconvert ? { reconvert: true } : {}) };
+      const body = {
+        piece_id: piece.id,
+        pdf: file.name,
+        requested: when.toISOString(),
+        ...(reconvert ? { reconvert: true } : {}),
+        ...(engine ? { engine } : {}), // one engine for this PDF alone (Send to Flat), instead of the settings' order
+      };
       if (had && !reconvert) continue;
       if (had) await this.drive.update(had.id, body);
       else await this.drive.create(requests, name, body);

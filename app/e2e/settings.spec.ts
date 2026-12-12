@@ -127,8 +127,10 @@ test("PDF conversion engines: reorder, turn on trying the next engine, and it's 
   });
   await openScreen(page, "settings");
   const rows = page.locator("#set-eng-list li");
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(4);
   await expect(rows.first()).toContainText("homr");
+  // Flat costs money, so it arrives turned off
+  await expect(page.locator('#set-eng-list li[data-engine="flat"] input')).not.toBeChecked();
   await expect(page.locator("#set-eng-status")).toContainText("converts every PDF with homr");
   // the PC says Audiveris isn't installed
   await page.locator("#set-pc-check").click();
@@ -153,4 +155,53 @@ test("PDF conversion engines: reorder, turn on trying the next engine, and it's 
   await openScreen(page, "settings");
   await expect(rows.first()).toContainText("Legato-2");
   await expect(page.locator("#set-eng-fallback")).toHaveValue("unreliable");
+});
+
+test("Flat token goes to the library folder for the PC, never kept on the device", async ({ page }) => {
+  await useFakeLibrary(page);
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    const P = DriveLibrary.prototype as unknown as Record<string, unknown>;
+    const w = window as unknown as { __secrets?: unknown };
+    P.writeRootJson = async (name: string, content: unknown) => {
+      if (name === "lento-secrets.json") w.__secrets = content;
+    };
+  });
+  await openScreen(page, "settings");
+  await page.locator("#set-flat summary").click();
+  await page.locator("#set-flat-save").click();
+  await expect(page.locator("#set-flat-status")).toContainText("Paste the token first");
+  await page.locator("#set-flat-token").fill("tok-123");
+  await page.locator("#set-flat-save").click();
+  await expect(page.locator("#set-flat-status")).toContainText("Saved");
+  await expect(page.locator("#set-flat-token")).toHaveValue("");
+  expect(await page.evaluate(() => (window as unknown as { __secrets: { flat_token: string } }).__secrets.flat_token)).toBe("tok-123");
+  const stored = await page.evaluate(() => JSON.stringify(localStorage));
+  expect(stored).not.toContain("tok-123");
+});
+
+test("Start fresh asks twice, then sends the PC one request to clear verdicts and locks", async ({ page }) => {
+  await useFakeLibrary(page);
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    const P = DriveLibrary.prototype as unknown as Record<string, unknown>;
+    const w = window as unknown as { __reqs: { name: string; body: Record<string, unknown> }[] };
+    w.__reqs = [];
+    P.sendRequest = async (name: string, body: Record<string, unknown>) => {
+      w.__reqs.push({ name, body });
+    };
+  });
+  await openScreen(page, "settings");
+  await page.locator("#set-fresh").click();
+  await expect(page.locator("#set-fresh")).toContainText("Yes, clear");
+  await page.locator("#set-fresh-cancel").click();
+  await expect(page.locator("#set-fresh")).toContainText("Start fresh");
+  expect(await page.evaluate(() => (window as unknown as { __reqs: unknown[] }).__reqs.length)).toBe(0);
+  await page.locator("#set-fresh").click();
+  await page.locator("#set-fresh").click();
+  await expect(page.locator("#set-fresh-status")).not.toBeEmpty();
+  const reqs = await page.evaluate(() => (window as unknown as { __reqs: { name: string; body: Record<string, unknown> }[] }).__reqs);
+  expect(reqs).toHaveLength(1);
+  expect(reqs[0].name).toMatch(/^reset__.+\.json$/);
+  expect(reqs[0].body).toMatchObject({ step: "start-fresh", verdicts: true, locks: true });
 });

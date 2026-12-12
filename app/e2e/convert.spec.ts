@@ -440,3 +440,22 @@ test("no scan yet: one button to start it", async ({ page }) => {
   await expect(page.locator("#cv-scan-go")).toHaveText("Find PDFs to split");
   await expect(page.locator("#cv-scan-tabs")).toBeHidden();
 });
+
+test("Send to Flat asks once, then queues that PDF on the PC for Flat", async ({ page }) => {
+  await page.click("#cv-tab-review");
+  await page.click(".cv-rv-open");
+  await showReviewMore(page);
+  await page.click("#rv-flat");
+  await expect(page.locator("#rv-flat")).toContainText("Sure?");
+  expect(await page.evaluate(() => (window as unknown as { lastRequest?: unknown }).lastRequest)).toBeUndefined();
+  await page.click("#rv-flat");
+  await expect(page.locator("#rv-flat")).toHaveText("Send to Flat");
+  expect(await page.evaluate(() => (window as unknown as { lastRequest: unknown }).lastRequest)).toEqual({ count: 1, reconvert: true, engine: "flat" });
+});
+
+test("the PC's scan grade shows beside a PDF waiting to convert, and in Review", async ({ page }) => {
+  await expect(page.locator("#cv-todo li", { hasText: "elgar" }).first()).toContainText("Poor scan");
+  await expect(page.locator("#cv-todo li", { hasText: "elgar" }).first()).toContainText("very small print");
+  await page.click("#cv-tab-review");
+  await expect(page.locator("#cv-rv-list li", { hasText: "saint" }).first()).toContainText("Check scan");
+});

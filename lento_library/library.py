@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -251,6 +252,7 @@ class Library:
         failed = set(self.failed_requests())
         sizes = SizeCache(self.root / REQUESTS / SIZES_FILE)
         found = Discovered(self.root / REQUESTS / DISCOVERED_FILE)
+        scans = scan_results(self.root)
         pieces = []
         for folder in self.folders():
             pid = folder.name
@@ -269,6 +271,7 @@ class Library:
                     continue
                 entry = file_entry(p, by_file.get(p.name))
                 found.note(p, entry, "discovered")
+                add_scan(entry, scans.get(f"{pid}/{p.name}"))
                 xml = xml_by_stem.get(p.stem)
                 if xml:
                     paired.add(xml.name)
@@ -327,6 +330,11 @@ class Library:
                     piece[k] = v
             if tags:
                 piece["tags"] = tags
+            if not piece.get("instrumentation"):  # not in the catalog yet: what the PDFs' own words name, marked a guess
+                named = [n for f in files for n in f.get("scan_instruments", [])]
+                if named:
+                    piece["instrumentation"] = ", ".join(dict.fromkeys(named))
+                    piece["instrumentation_from_scan"] = True
             if any(r.get("locked", "").strip().lower() in ("yes", "true", "1") for r in meta):
                 piece["locked"] = True
             pieces.append(piece)
@@ -367,6 +375,15 @@ class Library:
         except (OSError, ValueError):
             return False
         return isinstance(data, dict) and data.get("reconvert") is True
+
+    def requested_engine(self, stem: str) -> str:
+        """The one engine the request asks for (the app's Send to Flat), or '' for the engine order in the settings."""
+        try:
+            data = json.loads((self.root / REQUESTS / f"convert__{stem}.json").read_text(encoding="utf-8") or "{}")
+        except (OSError, ValueError):
+            return ""
+        e = data.get("engine") if isinstance(data, dict) else None
+        return e if isinstance(e, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,30}", e) else ""
 
     def set_aside(self, pdf: Path) -> list[Path]:
         """Before converting a PDF again: renames its MusicXML and the files that describe it (quality report,
@@ -489,6 +506,53 @@ class Library:
                     applied.append(f"{folder.name}/{target.name}")
                 except OSError:
                     continue  # in use or still syncing: tried again next look
+        return applied
+
+    def apply_outside_readings(self) -> list[str]:
+        """Put MusicXML read by an outside service in place (Review > Soundslice: Daniel exports it from Soundslice
+        and saves it beside the PDF as <pdf stem>-soundslice.musicxml, or .mxl). It replaces <pdf stem>.musicxml,
+        the earlier reading is kept once as .orig, it goes through the converter's checks, and the old Review
+        verdict is cleared so it comes back to To review."""
+        from lento_convertpdf.homr_runner import write_report
+        from lento_convertpdf.quality import check_score
+
+        applied = []
+        for folder in self.folders():
+            for found in sorted(folder.iterdir()):
+                low = found.name.lower()
+                tag = next((t for t in OUTSIDE_READERS if low.endswith((f"-{t}.musicxml", f"-{t}.mxl", f"-{t}.xml"))), "")
+                if not tag or not found.is_file():
+                    continue
+                stem = found.name[: found.name.lower().rindex(f"-{tag}.")]
+                if not (folder / f"{stem}.pdf").is_file():
+                    continue
+                target = folder / f"{stem}.musicxml"
+                try:
+                    if found.stat().st_size == 0:
+                        continue  # Drive still downloading it
+                    with tempfile.TemporaryDirectory(prefix="lento_outside_") as tmp:
+                        work = Path(tmp) / "score.musicxml"
+                        if found.read_bytes()[:2] == b"PK":
+                            from lento_convertpdf.audiveris_runner import _unpack
+
+                            _unpack(found, work)
+                        else:
+                            shutil.copyfile(found, work)
+                        report = check_score(work)
+                        report.problems.append(f"read by {OUTSIDE_READERS[tag]}")
+                        if target.is_file():
+                            original = target.with_name(target.name + ORIGINAL_SUFFIX)
+                            if not original.exists():
+                                shutil.copy2(target, original)
+                        shutil.copyfile(work, target.with_name(target.name + ".part"))
+                        os.replace(target.with_name(target.name + ".part"), target)
+                    write_report(target, report)
+                    (folder / f"{stem}{REVIEW_SUFFIX}").unlink(missing_ok=True)
+                    found.unlink()
+                    applied.append(f"{folder.name}/{target.name} ({OUTSIDE_READERS[tag]})")
+                except Exception as e:  # in use, still syncing, or not MusicXML: tried again next look
+                    print(f"couldn't use {folder.name}/{found.name}: {e}", flush=True)
+                    continue
         return applied
 
     def converted_scores(self) -> list[Path]:
@@ -721,6 +785,7 @@ def file_entry(p: Path, row: dict[str, str] | None) -> dict:
     return entry
 
 
+OUTSIDE_READERS = {"soundslice": "Soundslice"}  # <pdf stem>-soundslice.musicxml: see Library.apply_outside_readings
 FIXED_SUFFIX = ".fixed"  # <score>.musicxml.fixed: the score corrected in the app's Review window, for the PC to put in place
 ORIGINAL_SUFFIX = ".orig"  # <score>.musicxml.orig: the converter's version, kept the first time a fix replaces it
 
@@ -757,6 +822,29 @@ def quality_info(path: Path) -> tuple[str, str]:
     if len(note) > QUALITY_NOTE_MAX:
         note = note[: QUALITY_NOTE_MAX - 1].rsplit(" ", 1)[0] + "…"
     return level, note
+
+
+def scan_results(root: Path) -> dict[str, dict]:
+    """Each PDF's check before conversion (lento_library/scan_check.py), by <piece_id>/<pdf name>; {} before any."""
+    try:
+        data = json.loads((root / REQUESTS / "_scan_check.json").read_text(encoding="utf-8"))
+        files = data.get("files") if isinstance(data, dict) else None
+        return files if isinstance(files, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def add_scan(entry: dict, scan: dict | None) -> None:
+    """Puts a PDF's scan grade into its library.json entry, for Convert PDF's lists."""
+    if not isinstance(scan, dict) or scan.get("grade") not in ("good", "check", "poor"):
+        return
+    from lento_library.scan_check import note_for
+
+    entry["scan"] = scan["grade"]
+    entry["likely"] = int(scan.get("likely") or 0)
+    entry["scan_note"] = note_for(scan)[:QUALITY_NOTE_MAX]
+    if scan.get("instruments"):
+        entry["scan_instruments"] = [str(n) for n in scan["instruments"]][:12]
 
 
 def split_tags(text: str) -> list[str]:

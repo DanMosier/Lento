@@ -211,6 +211,26 @@ Tests: `python -m pytest tests/convertpdf/test_engine_order.py tests/library/tes
 Adding an engine later: its runner here, its name in `VALID_ENGINES` (`models.py`) and `run_engine`
 (`omr_engines.py`), and one line in `ENGINES` in `app/src/core/convert-engines.ts`.
 
+## Cleanup, cross-check and the missing-line check
+
+- **Cleanup** (on by default; Settings › Clean poor scans first, or `--cleanup off`): before a poor scan is read, a
+  cleaned copy is made in a temporary folder: enlarged when the print is small, straightened when it is crooked,
+  darkened when it is faint, sharpened when it is blurry. The original PDF is never changed. Review says what was done.
+- **Missing lines**: after homr reads a PDF, the staves it read on each page are compared with the staves counted on
+  the page. When a line of music was left out, the score is flagged for review and the note names the page.
+- **Cross-check** (off by default; Settings, or `--cross-check`): a second engine reads every PDF too and the two
+  readings are compared bar by bar. Bars they read differently get check marks, and a run of bars only one engine read
+  means a line is probably missing. It takes about twice as long.
+
+## Flat, the paid online engine
+
+Flat (flat.io) reads PDFs online; each page costs a Flat credit (about 10 to 33 cents). Put your Flat API token in
+Settings › Flat API token: it is saved in `lento-secrets.json` in the library folder for the PC only, never on the phone
+and never on the command line (the watcher passes it as the `FLAT_API_TOKEN` environment variable). Then either turn Flat
+on in the engine list (best last, with "try the next engine" on, so it only rescues PDFs the free engines got wrong) or
+press Review › More › Send to Flat for one PDF. The PC uploads the PDF, waits for Flat, deletes the job on Flat, and runs
+the same checks as for the other engines.
+
 ## Comparing engines (and homr on GPU vs CPU)
 
 ```powershell
