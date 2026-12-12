@@ -17,6 +17,7 @@ Lento Library/                      the folder you connect in the app
   tags.md                           the allowed technique tags
   inbox/                            new downloads waiting to be filed
   requests/                         "Make MusicXML" requests left by the app
+  Originals (pre-split)/            whole book PDFs after they were split; Lento doesn't read this folder
   pieces/
     bach_cello-suite-1-prelude_bwv1007/
       bach_cello-suite-1-prelude_bwv1007__barenreiter.pdf
@@ -220,6 +221,32 @@ lento-library start-fresh --root "..."                       # asks before clear
 lento-library start-fresh --verdicts-only --root "..."       # only Review verdicts (or --locks-only)
 lento-library start-fresh --restore "...\requests\backups\approvals-2026-12-12_120000.zip" --root "..."   # undo
 ```
+
+## Originals of split PDFs
+
+Once the splitter (Convert PDF › To split) saves the pieces of a book PDF, the whole book would still be in the
+library: in the Library list, in Find PDFs to split, in the conversion queue. So the PC moves it to
+**`Originals (pre-split)/<piece_id>/`** in the library folder, with the files made from it (its MusicXML, review
+verdicts, fixes) and its `catalog.csv` row. Nothing in Lento reads that folder, and **nothing is ever deleted**: the
+only thing removed is the piece's folder under `pieces/`, and only when the move left it empty.
+
+- In the splitter, **Then move the original PDF out of the library** is ticked. Untick it to keep the book (this device
+  remembers your choice). The PC does the move within a minute or so, then rebuilds `library.json`.
+- PDFs you split before this existed: To split shows **Move N split originals out of the library** while any PDF marked
+  split is still in the library. Tap it twice (the first tap says what it will do).
+- **Undo** on a split row puts the PDF back on the To split list, and if its original was moved, puts that back too.
+- `Originals (pre-split)/moved.csv` lists every move; `Originals (pre-split)/catalog.csv` keeps the moved catalog rows.
+
+From a terminal:
+
+```powershell
+lento-library originals --root "..."                         # what was moved, and split PDFs still in the library
+lento-library originals move-split --root "..."              # move all of those (asks first; --yes skips the question)
+lento-library originals move <piece_id>/<file>.pdf --root "..."
+lento-library originals put-back <piece_id>/<file>.pdf --root "..."   # undo a move
+```
+
+If something looks wrong, the watcher log (Settings › Your PC) has a line starting `originals` for every move.
 
 ## Soundslice readings
 

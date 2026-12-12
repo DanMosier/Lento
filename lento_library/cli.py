@@ -77,6 +77,12 @@
       goes through the checks again. A zip of what it changes goes to requests/backups/ first; --restore ZIP puts
       it back. Asks before it clears anything unless --yes. The app's Settings > Start fresh asks the watcher to do it.
 
+  lento-library originals [list | move PIECE/PDF | move-split [--yes] | put-back PIECE/PDF] [--root FOLDER]
+      Books already split go to "Originals (pre-split)" in the library folder, with the files made from them and
+      their catalog rows, so Lento stops reading them. Nothing is deleted. The app's splitter asks the watcher to
+      do this after each split it saves. list shows what was moved and the split PDFs still in the library;
+      move-split moves all of those (asks first unless --yes); put-back undoes a move.
+
   lento-library exercise [--key KEY ...] [--overwrite] [--musescore EXE] [--root FOLDER]
       Writes a Galamian-style practice day (scales, bowings, rhythms, accelerations, arpeggios, minor, chromatic,
       double stops, with Feuillard scale fingerings) into the library as pieces/exercises_galamian-day-<key>-major/,
@@ -108,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lento-library", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
-                 "check-details", "split-scan", "scan-check", "start-fresh"):
+                 "check-details", "split-scan", "scan-check", "start-fresh", "originals"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -155,6 +161,10 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--verdicts-only", action="store_true", help="clear the Review verdicts, keep the Details locks")
             p.add_argument("--locks-only", action="store_true", help="clear the Details locks, keep the Review verdicts")
             p.add_argument("--restore", type=Path, help="put back what a start-fresh backup zip holds")
+        if name == "originals":
+            p.add_argument("step", nargs="?", default="list", choices=["list", "move", "move-split", "put-back"])
+            p.add_argument("pdf", nargs="?", help="move and put-back: the PDF as PIECE_ID/FILE.pdf")
+            p.add_argument("--yes", action="store_true", help="move-split: don't ask first")
         if name == "recheck":
             p.add_argument("--force", action="store_true", help="check again even if this version of the checks already ran")
         if name == "join":
@@ -189,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
             return scan_check_cmd(lib, args.again, args.limit, args.calibrate)
         if args.cmd == "start-fresh":
             return start_fresh_cmd(lib, args)
+        if args.cmd == "originals":
+            return originals_cmd(lib, args)
         if args.cmd == "recheck":
             found = lib.recheck_scores(force=args.force, on_file=lambda i, n, p: print(f"\r{i}/{n}", end="", flush=True))
             print()
@@ -532,6 +544,45 @@ def start_fresh_cmd(lib: Library, args) -> int:
         return 1
     print(reset.start_fresh(lib, verdicts, locks)["message"])
     return 0
+
+
+def originals_cmd(lib: Library, args) -> int:
+    from lento_library import originals as og
+
+    if args.step == "list":
+        moved = og._read_csv(og.folder(lib) / og.MOVED)
+        print(f"{len(moved)} PDF(s) in {og.FOLDER}" + (":" if moved else ""))
+        for r in moved:
+            print(f"  {r['piece_id']}/{r['pdf']}  (moved {r['at'][:10]})")
+        left = og.split_done(lib)
+        print(f"{len(left)} PDF(s) marked split but still in the library" + (":" if left else ""))
+        for pid, pdf in left:
+            print(f"  {pid}/{pdf}")
+        if left:
+            print('  "lento-library originals move-split" moves them.')
+        return 0
+    if args.step == "move-split":
+        left = og.split_done(lib)
+        if not left:
+            print("no split originals left in the library")
+            return 0
+        print(f"This moves {len(left)} PDF(s) marked split, with their MusicXML, to {og.FOLDER}. Nothing is deleted.")
+        if not args.yes and input("Go ahead? [y/N] ").strip().lower() not in ("y", "yes"):
+            print("nothing changed")
+            return 1
+        res = og.move_split(lib)
+    else:
+        if not args.pdf or "/" not in args.pdf.replace("\\", "/"):
+            print("give the PDF as PIECE_ID/FILE.pdf")
+            return 2
+        pid, pdf = args.pdf.replace("\\", "/").split("/", 1)
+        res = og.move(lib, pid, pdf) if args.step == "move" else og.put_back(lib, pid, pdf)
+    print(res["message"])
+    for m in res.get("problems") or []:
+        print(f"  {m}")
+    if res.get("moved"):
+        lib.write_index()
+    return 0 if res["ok"] else 1
 
 
 SECRETS = "lento-secrets.json"  # in the library folder, written by the app's Settings: {"flat_token": "..."}

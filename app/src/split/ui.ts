@@ -8,6 +8,7 @@
  * Its own module, loaded only when a splitter opens; pdf.js loads only then too (see pdf.ts), and the page reading
  * for suggestions only when asked for (scan.ts, in a worker).
  */
+import { store } from "../core/app";
 import { timed } from "../core/perf";
 import { snapCut, type PageLayout } from "./detect";
 import {
@@ -45,7 +46,14 @@ export interface SplitSource {
    * Left out where there is no library; the splitter only asks, the host keeps the collections.
    */
   collect?: (name: string, paths: string[]) => string;
+  /**
+   * Asks the PC to move the whole PDF (with its MusicXML) to "Originals (pre-split)" in the library folder, which
+   * Lento doesn't read, once its pieces are saved. Left out for a PDF from this device. Nothing is deleted.
+   */
+  moveOriginal?: () => Promise<void>;
 }
+
+const MOVE_KEY = "split.moveOriginal"; // the "Move the original" tick, kept on this device (on unless unticked)
 
 const THUMB = 240; // CSS pixels the pages are drawn at; the grid shows them smaller or at this size
 
@@ -120,6 +128,14 @@ function build() {
   const partsBox = el("details", { className: "sp-parts-box", open: true }, summary, list);
   const download = el("button", { type: "button", id: "sp-download", textContent: "Download" });
   const save = el("button", { type: "button", id: "sp-save", className: "primary", textContent: "Save to library" });
+  const moveBox = el("input", { type: "checkbox", id: "sp-move" });
+  const move = el(
+    "label",
+    { className: "sp-move", htmlFor: "sp-move", title: "The PC moves it to the Originals (pre-split) folder in your library, which Lento doesn't read. Nothing is deleted." },
+    moveBox,
+    "Then move the original PDF out of the library",
+  );
+  moveBox.addEventListener("change", () => store.set(MOVE_KEY, moveBox.checked));
   const statusLine = el("p", { id: "sp-status", className: "status", role: "status" });
   statusLine.setAttribute("aria-live", "polite");
   // after a save: offer to keep the new pieces together as a collection
@@ -142,7 +158,7 @@ function build() {
     grid,
     view,
     partsBox,
-    el("footer", { className: "rv-bottom sp-bottom" }, collect, download, save, statusLine),
+    el("footer", { className: "rv-bottom sp-bottom" }, collect, move, download, save, statusLine),
   );
   document.body.append(d);
   close.addEventListener("click", () => leave());
@@ -220,7 +236,7 @@ function build() {
     collect.hidden = true;
     offered = null;
   });
-  return { collect, collectName, collectAsk, dialog: d, name, sub, grid, list, summary, download, save, status: statusLine, size, suggest, tools, view, where, prev, next, sheet, sheetCanvas, lines, top };
+  return { move, moveBox, collect, collectName, collectAsk, dialog: d, name, sub, grid, list, summary, download, save, status: statusLine, size, suggest, tools, view, where, prev, next, sheet, sheetCanvas, lines, top };
 }
 
 const countText = () => {
@@ -281,6 +297,8 @@ export async function openSplitter(source: SplitSource): Promise<void> {
   ui.name.textContent = source.title;
   ui.sub.textContent = source.pdfName;
   ui.save.hidden = !source.save;
+  ui.move.hidden = !source.save || !source.moveOriginal;
+  ui.moveBox.checked = store.get<boolean>(MOVE_KEY) !== false;
   ui.download.classList.toggle("primary", !source.save);
   ui.save.disabled = ui.download.disabled = ui.suggest.disabled = true;
   ui.suggest.textContent = "Suggest splits";
@@ -710,6 +728,14 @@ function saveParts(): Promise<void> {
       ...(link ? [el("a", { href: link, target: "_blank", rel: "noopener", textContent: "Open the folder" })] : []),
     );
     ui.status.dataset.kind = "ok";
+    if (s.moveOriginal && !ui.move.hidden && ui.moveBox.checked) {
+      try {
+        await s.moveOriginal();
+        ui.status.append(" Your PC moves the original PDF to Originals (pre-split), out of the library.");
+      } catch (e) {
+        ui.status.append(` The original stays in the library: couldn't ask your PC to move it (${(e as Error).message}).`);
+      }
+    }
     if (s.collect && names.length > 1) offerCollection(names.map((n) => `inbox/${folder}/${n}`));
   });
 }

@@ -11,7 +11,7 @@ import { fold, musicxmlOf, pcOnline, requestName, requestNameOf, type PcStatus }
 import { buildQueue, duration, item, namesOf, type Names, type QueueItem } from "./queue";
 import type { ReviewItem } from "./review";
 import { saveVerdict, type Verdict } from "./verdict";
-import { flagged, isFlagged, recentlyDone, setSplit, type SplitEntry } from "./split-list";
+import { flagged, isFlagged, recentlyDone, setSplit, type SplitEntry, type SplitList } from "./split-list";
 import { changeSplit, currentSplit, onSplitChanged, splitSyncNote, syncSplit } from "./split-store";
 import { lastPc } from "../core/pc";
 import type { Cut } from "../split/plan";
@@ -50,6 +50,9 @@ const ui = {
   splitTitle: $("cv-split-title"),
   splitList: $<HTMLUListElement>("cv-split-list"),
   splitNote: $("cv-split-note"),
+  originals: $("cv-originals"),
+  originalsGo: $<HTMLButtonElement>("cv-originals-go"),
+  originalsNote: $("cv-originals-note"),
   splitFile: $<HTMLInputElement>("cv-split-file"),
   pick: $("cv-pick"),
   queue: $("cv-queue"),
@@ -448,7 +451,14 @@ function splitRow(e: SplitEntry): HTMLLIElement {
     btn("Split", "Split", () => void openSplit(piece, file, e));
     btn("PDF", "Open the PDF of", () => void openPdf(piece, file));
   }
-  if (done) btn("Undo", "Put back on the list:", () => changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "flagged")));
+  if (done) btn("Undo", "Put back on the list:", () => {
+    changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "flagged"));
+    // not in the library any more: it was moved to Originals (pre-split) after the split, so ask for it back
+    if (index && !file) void library()?.originalRequest("put-back", e.piece, e.pdf).then(
+      () => status(`Your PC puts ${e.pdf} back in the library from Originals (pre-split). It shows here after the next Refresh.`),
+      (err) => status(`Couldn't ask your PC to put it back: ${(err as Error).message}`, "error"),
+    );
+  });
   else {
     btn("Done", "Mark as split:", () => changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "done")));
     btn("Unflag", "Take off the list:", () => changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "off")));
@@ -478,6 +488,7 @@ async function openSplit(piece: Piece, file: LibraryFile, e: Pick<SplitEntry, "p
       load: () => lib.downloadPdf(piece, file),
       save: (folder, files, progress) => lib.saveSplit(folder, files, progress),
       saved: () => changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "done")),
+      moveOriginal: () => lib.originalRequest("move", e.piece, e.pdf),
       // a collection is a Library setlist; the pieces wait in it as inbox files until the PC files them
       collect: (name, paths) => {
         changeLists((l) => createSetlist(l, name, paths.map(waitingEntry)).lists);
@@ -522,7 +533,52 @@ function renderSplit(): void {
   ui.splitList.replaceChildren(...todo.map(splitRow), ...done.map(splitRow));
   if (!todo.length) ui.splitList.prepend(li(done.length ? "Nothing left to split." : "Nothing flagged. Flag a PDF from its review window."));
   ui.splitNote.textContent = splitSyncNote();
+  renderOriginals(l);
 }
+
+// ---- originals of PDFs already split, still in the library (a one-time tidy; new splits move theirs) ----
+
+let originalsArmed = false;
+
+/** PDFs marked split whose original is still in the library index. */
+function splitOriginals(l: SplitList): SplitEntry[] {
+  if (!index) return [];
+  const have = new Set(index.pieces.flatMap((p) => p.files.map((f) => `${p.id}/${f.name}`)));
+  return Object.values(l.entries).filter((e) => e.state === "done" && have.has(`${e.piece}/${e.pdf}`));
+}
+
+function renderOriginals(l: SplitList): void {
+  const n = splitOriginals(l).length;
+  ui.originals.hidden = n === 0;
+  if (!n) originalsArmed = false;
+  ui.originalsGo.textContent = originalsArmed
+    ? `Tap again to move ${n} PDF${n === 1 ? "" : "s"}`
+    : `Move ${n} split original${n === 1 ? "" : "s"} out of the library`;
+  ui.originalsGo.classList.toggle("danger", originalsArmed);
+}
+
+ui.originalsGo.addEventListener("click", async () => {
+  const lib = library();
+  if (!lib) return;
+  const n = splitOriginals(currentSplit()).length;
+  if (!originalsArmed) {
+    originalsArmed = true; // a second tap goes ahead: moving many files at once deserves a look first
+    renderOriginals(currentSplit());
+    ui.originalsNote.textContent = `This moves the ${n} whole PDF${n === 1 ? "" : "s"} you already split, with their MusicXML, to Originals (pre-split) in your library folder. Nothing is deleted, and Undo on a row puts one back.`;
+    return;
+  }
+  originalsArmed = false;
+  ui.originalsGo.disabled = true;
+  try {
+    await lib.originalRequest("move-split");
+    ui.originalsNote.textContent = `Asked your PC to move ${n} PDF${n === 1 ? "" : "s"}. They leave the library within a minute or so; press Refresh after that.`;
+  } catch (e) {
+    ui.originalsNote.textContent = `Couldn't ask your PC: ${(e as Error).message}`;
+  } finally {
+    ui.originalsGo.disabled = false;
+    renderOriginals(currentSplit());
+  }
+});
 onSplitChanged(() => {
   renderSplit();
   renderScan();

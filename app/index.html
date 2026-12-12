@@ -587,6 +587,11 @@
         <p class="hint">PDFs holding more than one piece. Press Split, tap the page where each piece starts, and save: the pieces go to your library's inbox in Drive, ready to file. (On your PC, Send to &gt; Split sheet music PDF does the same.)</p>
         <ul id="cv-split-list" class="cv-list cv-split-list"></ul>
         <p id="cv-split-note" class="hint"></p>
+        <div id="cv-originals" class="cv-originals" hidden>
+          <p class="hint">Some PDFs you already split are still in the library as whole books. New splits move theirs out by themselves.</p>
+          <div class="tools"><button id="cv-originals-go" type="button">Move split originals out of the library</button></div>
+          <p id="cv-originals-note" class="hint" role="status" aria-live="polite"></p>
+        </div>
         <div class="tools">
           <label class="button" for="cv-split-file">Split a PDF from this device</label>
           <input id="cv-split-file" type="file" accept="application/pdf,.pdf" hidden />
