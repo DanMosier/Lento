@@ -279,6 +279,16 @@ export class DriveLibrary {
     }
   }
 
+  /**
+   * Asks the PC to move a book PDF already split (with its MusicXML and catalog row) to "Originals (pre-split)" in
+   * the library folder, which Lento doesn't read; or, with "move-split", every PDF marked split that is still in the
+   * library; or to put one back. Done by lento_library/originals.py; nothing is ever deleted.
+   */
+  async originalRequest(step: "move" | "move-split" | "put-back", piece?: string, pdf?: string): Promise<void> {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    await this.sendRequest(`original__${id}.json`, { id, step, ...(piece ? { piece, pdf } : {}), at: new Date().toISOString() });
+  }
+
   /** Leaves a request for the PC's watcher in requests/ (made if needed), e.g. organize__<id>.json. */
   async sendRequest(name: string, content: object): Promise<void> {
     let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;

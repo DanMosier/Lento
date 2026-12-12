@@ -38,7 +38,7 @@ LOG = "organize-log.csv"
 PLAN_COLUMNS = ["batch", "source", "piece_id", "variant", "action", "composer", "title", "note"]
 LOG_COLUMNS = ["batch", "source", "dest", "moved"]
 SCORE_EXT = set(KINDS) | set(MUSESCORE)
-SKIP_TOP = {"pieces", REQUESTS}
+SKIP_TOP = {"pieces", REQUESTS, "Originals (pre-split)"}  # the last: books already split (lento_library.originals)
 INBOX = "inbox"  # the app's splitter saves pieces in inbox/<PDF name> (split)/: each such folder is its own batch
 
 

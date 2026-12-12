@@ -366,6 +366,51 @@ test("No thanks leaves the split without a collection", async ({ page }) => {
   expect(Object.keys(sets)).toHaveLength(0);
 });
 
+type Sent = { step: string; piece?: string; pdf?: string }[];
+const sentSteps = (page: Page) => page.evaluate(() => ((window as unknown as { __orgSent?: Sent }).__orgSent ?? []));
+
+test("after saving a split, the PC is asked to move the original out of the library", async ({ page }) => {
+  await splitFlagged(page);
+  await expect(page.locator("#sp-move")).toBeChecked();
+  await page.locator("#sp .sp-page").nth(2).click();
+  await page.click("#sp-save");
+  await expect(page.locator("#sp-status")).toContainText("Originals (pre-split)");
+  const sent = (await sentSteps(page)).filter((r) => r.step === "move");
+  expect(sent).toHaveLength(1);
+  expect(sent[0].piece).toBeTruthy();
+  expect(sent[0].pdf).toMatch(/\.pdf$/);
+});
+
+test("unticking Move the original keeps it in the library, and is remembered", async ({ page }) => {
+  await splitFlagged(page);
+  await page.uncheck("#sp-move");
+  await page.locator("#sp .sp-page").nth(2).click();
+  await page.click("#sp-save");
+  await expect(page.locator("#sp-status")).toContainText("Saved 2 PDFs");
+  await expect(page.locator("#sp-status")).not.toContainText("Originals");
+  expect((await sentSteps(page)).filter((r) => r.step === "move")).toHaveLength(0);
+  expect(await page.evaluate(() => localStorage.getItem("lento.split.moveOriginal"))).toBe("false");
+});
+
+test("PDFs already split can be moved out of the library in one go, after a second tap", async ({ page }) => {
+  await page.click("#cv-tab-review");
+  await page.click(".cv-rv-open");
+  await showReviewMore(page);
+  await page.click("#rv-split");
+  await page.click("#rv-close");
+  await page.click("#cv-split-open");
+  await expect(page.locator("#cv-originals")).toBeHidden();
+  await page.click('#cv-split-list button:has-text("Done")');
+  await expect(page.locator("#cv-originals")).toBeVisible();
+  await expect(page.locator("#cv-originals-go")).toHaveText("Move 1 split original out of the library");
+  await page.click("#cv-originals-go");
+  await expect(page.locator("#cv-originals-go")).toHaveText("Tap again to move 1 PDF");
+  expect(await sentSteps(page)).toHaveLength(0); // the first tap only asks
+  await page.click("#cv-originals-go");
+  await expect(page.locator("#cv-originals-note")).toContainText("Asked your PC to move 1 PDF");
+  expect((await sentSteps(page)).map((r) => r.step)).toEqual(["move-split"]);
+});
+
 /** What the PC's library scan found (requests/_split_scan.json), for "Find PDFs to split". */
 const SCAN = {
   format: "lento-split-scan",

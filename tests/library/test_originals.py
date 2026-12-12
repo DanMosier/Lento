@@ -1,0 +1,132 @@
+"""Originals (pre-split) (lento_library/originals.py): a book PDF and its files leave the library after it is split,
+with its catalog rows, nothing deleted, and put back on request."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from lento_library import cli, organize, originals, split_scan
+from lento_library.library import REQUESTS, Library
+from test_library import make_library
+
+PID = "bach_cello-suite-1-prelude_bwv1007"
+PDF = f"{PID}__barenreiter.pdf"
+
+
+def setup(tmp_path: Path) -> Library:
+    make_library(tmp_path)
+    folder = tmp_path / "pieces" / PID
+    (folder / f"{PID}__barenreiter.musicxml.review.json").write_text("{}", encoding="utf-8")
+    # another PDF whose name starts the same: it and its MusicXML stay
+    (folder / f"{PID}__barenreiter.cello.pdf").write_bytes(b"%PDF")
+    (folder / f"{PID}__barenreiter.cello.musicxml").write_text("<score-partwise/>")
+    return Library(tmp_path)
+
+
+def split_list(lib: Library, *entries: tuple[str, str, str]) -> None:
+    data = {"format": "lento-split", "version": 1,
+            "entries": {f"{p}/{f}": {"piece": p, "pdf": f, "title": p, "state": s, "flagged": 1, "at": 2} for p, f, s in entries}}
+    (lib.root / originals.SPLIT_FILE).write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_move_takes_the_pdf_its_files_and_catalog_row_out_of_the_library(tmp_path: Path) -> None:
+    lib = setup(tmp_path)
+    res = originals.move(lib, PID, PDF)
+    assert res["ok"]
+    dest = tmp_path / originals.FOLDER / PID
+    assert sorted(p.name for p in dest.iterdir()) == sorted(
+        [PDF, f"{PID}__barenreiter.musicxml", f"{PID}__barenreiter.musicxml.review.json"])
+    left = sorted(p.name for p in (tmp_path / "pieces" / PID).iterdir())
+    assert left == [f"{PID}__barenreiter.cello.musicxml", f"{PID}__barenreiter.cello.pdf", "notes.txt"]
+    assert not any(r["file"] == PDF for r in lib.catalog())
+    assert [r["file"] for r in originals._read_csv(tmp_path / originals.FOLDER / originals.CATALOG)] == [PDF]
+    # nothing in Lento reads it any more
+    assert all(f["name"] != PDF for p in lib.index()["pieces"] for f in p["files"])
+    assert all(p.name != PDF for p in split_scan.library_pdfs(lib))
+    assert all(originals.FOLDER not in p.parts for p in organize.scan(lib))
+    assert not [p for p in lib.check().problems if PDF in p]  # no catalog row for a missing file
+
+
+def test_put_back_undoes_the_move(tmp_path: Path) -> None:
+    lib = setup(tmp_path)
+    before = sorted(p.name for p in (tmp_path / "pieces" / PID).iterdir())
+    originals.move(lib, PID, PDF)
+    res = originals.put_back(lib, PID, PDF)
+    assert res["ok"]
+    assert sorted(p.name for p in (tmp_path / "pieces" / PID).iterdir()) == before
+    assert any(r["file"] == PDF for r in lib.catalog())
+    assert not (tmp_path / originals.FOLDER / PID).exists()
+    assert not originals._read_csv(tmp_path / originals.FOLDER / originals.MOVED)
+
+
+def test_an_emptied_piece_folder_goes_and_a_second_copy_gets_its_own_folder(tmp_path: Path) -> None:
+    lib = Library(tmp_path)
+    for _ in range(2):
+        d = tmp_path / "pieces" / "x_book"
+        d.mkdir(parents=True)
+        (d / "x_book__score.pdf").write_bytes(b"%PDF")
+        assert originals.move(lib, "x_book", "x_book__score.pdf")["ok"]
+        assert not d.exists()
+    assert (tmp_path / originals.FOLDER / "x_book" / "x_book__score.pdf").is_file()
+    assert (tmp_path / originals.FOLDER / "x_book (2)" / "x_book__score.pdf").is_file()
+
+
+def test_move_refuses_paths_outside_the_library_and_is_fine_twice(tmp_path: Path) -> None:
+    lib = setup(tmp_path)
+    assert not originals.move(lib, "..", "catalog.csv")["ok"]
+    assert not originals.move(lib, PID, "../../catalog.csv")["ok"]
+    assert (tmp_path / "catalog.csv").is_file()
+    assert originals.move(lib, PID, PDF)["ok"]
+    again = originals.move(lib, PID, PDF)  # the app asked twice (two devices): nothing more to do
+    assert again["ok"] and "already" in again["message"]
+
+
+def test_move_split_moves_only_pdfs_marked_split_and_still_there(tmp_path: Path) -> None:
+    lib = setup(tmp_path)
+    split_list(lib, (PID, PDF, "done"), (PID, f"{PID}__barenreiter.cello.pdf", "flagged"), ("gone_piece", "a.pdf", "done"))
+    assert originals.split_done(lib) == [(PID, PDF)]
+    res = originals.move_split(lib)
+    assert res["ok"] and res["moved"] == [f"{PID}/{PDF}"]
+    assert originals.split_done(lib) == []
+
+
+def test_watcher_requests_are_answered(tmp_path: Path) -> None:
+    lib = setup(tmp_path)
+    req = tmp_path / REQUESTS
+    req.mkdir()
+    (req / "original__1.json").write_text(json.dumps({"step": "move", "piece": PID, "pdf": PDF}), encoding="utf-8")
+    (req / "original__2.json").write_text(json.dumps({"step": "put-back", "piece": PID, "pdf": PDF}), encoding="utf-8")
+    (req / "original__3.json").write_text(json.dumps({"step": "delete"}), encoding="utf-8")
+    res = originals.handle_requests(lib)
+    assert [(r["id"], r["ok"]) for r in res] == [("1", True), ("2", True), ("3", False)]
+    assert not originals.requests(lib)
+    answers = json.loads((req / originals.ANSWERS).read_text(encoding="utf-8"))
+    assert [r["step"] for r in answers["recent"]] == ["move", "put-back", "delete"]
+    assert (tmp_path / "pieces" / PID / PDF).is_file()
+
+
+def test_cli_lists_and_moves(tmp_path: Path, capsys) -> None:
+    lib = setup(tmp_path)
+    split_list(lib, (PID, PDF, "done"))
+    assert cli.main(["originals", "--root", str(tmp_path)]) == 0
+    assert "1 PDF(s) marked split" in capsys.readouterr().out
+    assert cli.main(["originals", "move-split", "--yes", "--root", str(tmp_path)]) == 0
+    assert (tmp_path / originals.FOLDER / PID / PDF).is_file()
+    assert json.loads((tmp_path / "library.json").read_text(encoding="utf-8"))
+    assert cli.main(["originals", "put-back", f"{PID}/{PDF}", "--root", str(tmp_path)]) == 0
+    assert (tmp_path / "pieces" / PID / PDF).is_file()
+
+
+def test_the_watcher_moves_the_original_and_rebuilds_library_json(tmp_path: Path, monkeypatch) -> None:
+    from lento_library import watch
+
+    lib = setup(tmp_path)
+    monkeypatch.setattr(watch, "lookup_newfiles", lambda lib: float("inf"))
+    monkeypatch.setattr(watch, "check_library_details", lambda lib: float("inf"))
+    (tmp_path / REQUESTS).mkdir()
+    (tmp_path / REQUESTS / "original__a.json").write_text(json.dumps({"step": "move", "piece": PID, "pdf": PDF}), encoding="utf-8")
+    watch.run(lib, ["true"], "no", once=True)
+    assert (tmp_path / originals.FOLDER / PID / PDF).is_file()
+    index = json.loads((tmp_path / "library.json").read_text(encoding="utf-8"))
+    assert all(f["name"] != PDF for p in index["pieces"] for f in p["files"])
