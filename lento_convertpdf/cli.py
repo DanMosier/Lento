@@ -77,6 +77,31 @@ def build_parser() -> argparse.ArgumentParser:
         "result is kept. An engine that fails or isn't installed also passes on to the next.",
     )
     parser.add_argument(
+        "--cleanup",
+        choices=("auto", "off"),
+        default="auto",
+        help="auto (default): clean a crooked, faint, blurred or small-print PDF before reading it (a cleaned copy; "
+        "the PDF itself is never changed). off: read every PDF as it is.",
+    )
+    parser.add_argument(
+        "--cross-check",
+        action="store_true",
+        help="Read each PDF again with a second engine (Audiveris, else homr or Legato) and flag the bars the two read "
+        "differently, and bars only the second engine found (a line of music left out). Takes about twice as long.",
+    )
+    parser.add_argument(
+        "--only",
+        default="",
+        metavar="a.pdf,b.pdf",
+        help="Convert only these PDFs of the folder (names, comma-separated).",
+    )
+    parser.add_argument(
+        "--skip",
+        default="",
+        metavar="a.pdf,b.pdf",
+        help="Leave these PDFs of the folder alone (names, comma-separated).",
+    )
+    parser.add_argument(
         "--list-engines",
         action="store_true",
         help='Print which engines are installed, as JSON ({"engines": {"homr": true, ...}}), and stop.',
@@ -278,6 +303,8 @@ def main(argv: list[str] | None = None) -> int:
         homr_python=args.homr_python,
         review_below=args.review_below,
         instrument=args.instrument,
+        cleanup=args.cleanup,
+        crosscheck=args.cross_check,
         # "page 2/5: name.pdf" lines let lento-library show how far a PDF has got
         on_page=lambda pdf, page, pages: print(f"      page {page}/{pages}: {pdf.name}", flush=True),
     )
@@ -292,6 +319,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Engine status: {avail.details}")
 
     items = scan_folder_for_pdfs(args.directory, recursive=config.recursive, output_dir=config.output_dir)
+    only = {n.strip() for n in args.only.split(",") if n.strip()}
+    skip = {n.strip() for n in args.skip.split(",") if n.strip()}
+    if only or skip:
+        items = [it for it in items if (not only or it.pdf_path.name in only) and it.pdf_path.name not in skip]
     print(f"Found {len(items)} PDF file(s) in {args.directory.resolve()}")
 
     def _on_prog(item: PdfConversionItem, idx: int, total: int) -> None:

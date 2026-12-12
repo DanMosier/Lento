@@ -16,6 +16,7 @@ import { changeSplit, currentSplit, onSplitChanged, splitSyncNote, syncSplit } f
 import { lastPc } from "../core/pc";
 import type { Cut } from "../split/plan";
 import { initScan, openScan, renderScan } from "./split-scan-ui";
+import { scanBadge } from "./scan-grade";
 
 const SHOWN = 200;
 
@@ -115,6 +116,12 @@ function reason(it: Item): string {
 function checkRow(it: Item, sel: Map<string, Item>, sub: string, onChange: () => void, warn = ""): HTMLLIElement {
   const [t] = label(it);
   const row = li(t, sub);
+  const scan = scanBadge(it.file);
+  if (scan) {
+    row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: `rv-badge scan-${scan.grade}`, textContent: scan.label }));
+    if (scan.grade !== "good" && scan.note)
+      row.append(Object.assign(document.createElement("small"), { className: "cv-scan-note", textContent: scan.note }));
+  }
   if (warn) row.append(Object.assign(document.createElement("small"), { className: "cv-reason", textContent: warn }));
   const box = document.createElement("input");
   box.type = "checkbox";
@@ -279,6 +286,9 @@ function drawReviews(all: ReviewItem[], mine: Record<string, string>, here: Reco
     const badge = redo ? "reconverting" : verdictNow || (it.xml.quality === "UNRELIABLE" ? "unreliable" : it.xml.quality === "REVIEW" ? "review" : "");
     if (toSplit(it))
       row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: "rv-badge split", textContent: "To split" }));
+    const scan = scanBadge(it.pdf);
+    if (scan && scan.grade !== "good")
+      row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: `rv-badge scan-${scan.grade}`, textContent: scan.label, title: scan.note }));
     if (badge) {
       const b = Object.assign(document.createElement("span"), {
         className: `rv-badge ${badge}`,

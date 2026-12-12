@@ -56,9 +56,9 @@ export const LIBRARY = {
   generated: "2026-11-26T00:00:00Z",
   pieces: [
     { id: "bach_suite", title: "Bach Suite", composer: "Bach", genre: "Baroque", level: "Intermediate", tags: ["chords"], musicxml: true, discovered: "2025-03-14T18:05:00Z", files: [{ name: "bach_suite__x.pdf", kind: "pdf", variant: "x", musicxml: "bach_suite__x.musicxml", instruments: 1, bars: 42, discovered: "2025-03-14T18:05:00Z", musicxml_discovered: "2026-11-25T09:00:00Z" }] },
-    { id: "elgar_salut", title: "Elgar Salut", composer: "Elgar", genre: "Romantic", level: "Beginner", discovered: "2026-11-28T15:30:00Z", files: [{ name: "elgar_salut__x.pdf", kind: "pdf", variant: "x", discovered: "2026-11-28T15:30:00Z" }] },
+    { id: "elgar_salut", title: "Elgar Salut", composer: "Elgar", genre: "Romantic", level: "Beginner", discovered: "2026-11-28T15:30:00Z", files: [{ name: "elgar_salut__x.pdf", kind: "pdf", variant: "x", discovered: "2026-11-28T15:30:00Z", scan: "poor", likely: 34, scan_note: "34% likely to convert well: very small print, crooked" }] },
     { id: "faure_elegie", title: "Faure Elegie", composer: "Faure", files: [{ name: "faure_elegie__x.pdf", kind: "pdf", variant: "x", convert_failed: true, convert_error: "too faint" }] },
-    { id: "saint_swan", title: "Saint-Saens Swan", composer: "Saint-Saens", locked: true, musicxml: true, files: [{ name: "saint_swan__x.pdf", kind: "pdf", variant: "x", musicxml: "saint_swan__x.musicxml", quality: "REVIEW", quality_note: "left out 116 slurs and 2 octave lines (8va) that did not start or end properly" }] },
+    { id: "saint_swan", title: "Saint-Saens Swan", composer: "Saint-Saens", locked: true, musicxml: true, files: [{ name: "saint_swan__x.pdf", kind: "pdf", variant: "x", musicxml: "saint_swan__x.musicxml", scan: "check", likely: 62, quality: "REVIEW", quality_note: "left out 116 slurs and 2 octave lines (8va) that did not start or end properly" }] },
   ],
 };
 
@@ -153,8 +153,8 @@ export async function useFakeLibrary(page: Page): Promise<void> {
         saved.set(`requests/${name}`, content);
         (window as unknown as { __orgSent?: unknown[] }).__orgSent = [...((window as unknown as { __orgSent?: unknown[] }).__orgSent ?? []), content];
       };
-      P.requestConversion = async (items: unknown[], _when?: Date, reconvert = false) => {
-        (window as unknown as { lastRequest: unknown }).lastRequest = { count: items.length, reconvert };
+      P.requestConversion = async (items: unknown[], _when?: Date, reconvert = false, engine?: string) => {
+        (window as unknown as { lastRequest: unknown }).lastRequest = { count: items.length, reconvert, engine };
         return items.length;
       };
       P.cancelConversion = async (names: string[]) => ({ removed: names, failed: [] });

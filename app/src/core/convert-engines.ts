@@ -21,7 +21,11 @@ export const ENGINES: EngineInfo[] = [
   { id: "homr", name: "homr", text: "About 15 s a page and the most accurate in our tests. Uses the PC's graphics card." },
   { id: "legato", name: "Legato-2", text: "An AI model that reads a line of music at a time. Slow (about 90 s a page) and less accurate in tests, but it reads differently, so it can rescue a piece homr gets wrong." },
   { id: "audiveris", name: "Audiveris", text: "A classic reader that needs no graphics card. About 30 s a page; weaker on phone photos and small print." },
+  { id: "flat", name: "Flat (paid)", text: "Flat's online reader: your PC uploads the PDF and gets MusicXML back, about 30 s a page. Each page costs a Flat credit (10 to 33 cents), so it is best kept as a rescue engine after homr. Needs your Flat API token below." },
 ];
+
+/** Engines added after people had saved settings: they start off, so an update never turns on something that costs. */
+const START_OFF = ["flat"];
 
 /**
  * off: only the first engine is used. unreliable: the next is tried when a result is likely wrong (under 80% of bars
@@ -36,9 +40,13 @@ export interface EngineSettings {
   /** Engines left out (never tried). */
   off: string[];
   fallback: Fallback;
+  /** Read every PDF a second time with another engine and flag the bars the two disagree on. */
+  crosscheck: boolean;
+  /** Clean crooked, faint, blurred or small-print PDFs before reading them (a copy; the PDF itself is kept). */
+  cleanup: boolean;
 }
 
-export const DEFAULT_ENGINES: EngineSettings = { order: ENGINES.map((e) => e.id), off: [], fallback: "off" };
+export const DEFAULT_ENGINES: EngineSettings = { order: ENGINES.map((e) => e.id), off: [...START_OFF], fallback: "off", crosscheck: false, cleanup: true };
 
 const known = (id: unknown): id is string => typeof id === "string" && ENGINES.some((e) => e.id === id);
 
@@ -49,13 +57,15 @@ export function cleanEngineSettings(raw: unknown): EngineSettings {
   const given = Array.isArray(r.order) ? r.order : Array.isArray(r.engines) ? r.engines : [];
   const order: string[] = [];
   for (const id of given) if (known(id) && !order.includes(id)) order.push(id);
-  for (const e of ENGINES) if (!order.includes(e.id)) order.push(e.id);
+  const added = ENGINES.filter((e) => !order.includes(e.id)).map((e) => e.id); // not in what was saved
+  order.push(...added);
   let off: string[] = Array.isArray(r.off) ? r.off.filter(known) : [];
   if (!Array.isArray(r.order) && Array.isArray(r.engines)) off = order.filter((id) => !(r.engines as unknown[]).includes(id));
+  off.push(...added.filter((id) => START_OFF.includes(id)));
   off = order.filter((id) => off.includes(id));
   if (off.length >= order.length) off = off.slice(1); // at least one engine stays on
   const fallback = FALLBACKS.includes(r.fallback as Fallback) ? (r.fallback as Fallback) : "off";
-  return { order, off, fallback };
+  return { order, off, fallback, crosscheck: r.crosscheck === true, cleanup: r.cleanup !== false && r.cleanup !== "off" };
 }
 
 /** The engines in use, first choice first. */
@@ -80,13 +90,27 @@ export function setEngineOn(s: EngineSettings, id: string, on: boolean): EngineS
 
 export const engineName = (id: string): string => ENGINES.find((e) => e.id === id)?.name ?? id;
 
-/** What goes into lento-convert.json. The PC reads `engines` and `fallback`; `order` and `off` restore this screen. */
+/** What goes into lento-convert.json. The PC reads `engines`, `fallback`, `crosscheck` and `cleanup`; `order` and
+ * `off` restore this screen. */
 export function engineFile(s: EngineSettings, when = new Date()): object {
-  return { engines: enginesInUse(s), fallback: s.fallback, order: s.order, off: s.off, updated: when.toISOString() };
+  return {
+    engines: enginesInUse(s),
+    fallback: s.fallback,
+    crosscheck: s.crosscheck,
+    cleanup: s.cleanup ? "auto" : "off",
+    order: s.order,
+    off: s.off,
+    updated: when.toISOString(),
+  };
 }
 
 /** One plain sentence on what the PC will do. installed: from the PC's status, when it said. */
 export function describeEngines(s: EngineSettings, installed?: Record<string, boolean>): string {
+  const extra = (s.cleanup ? " Poor scans are cleaned first." : "") + (s.crosscheck ? " Every PDF is also read by a second engine, and bars they disagree on are flagged." : "");
+  return describeOrder(s, installed) + extra;
+}
+
+function describeOrder(s: EngineSettings, installed?: Record<string, boolean>): string {
   const use = enginesInUse(s);
   const missing = (id: string) => installed?.[id] === false;
   const first = engineName(use[0]);

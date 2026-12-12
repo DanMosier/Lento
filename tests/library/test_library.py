@@ -308,6 +308,8 @@ def test_watch_rebuilds_index_when_files_change_by_hand(tmp_path: Path, monkeypa
             raise KeyboardInterrupt
 
     monkeypatch.setattr(watch.time, "sleep", sleep)
+    # grading PDFs before conversion rebuilds library.json with the grades, a real change: not what this is about
+    monkeypatch.setattr(watch, "check_scans", lambda lib, stop=None: {"checked": 0, "poor": 0, "left": 0})
     assert watch.run(lib, ["true"], "no", interval=0) == 0
     assert "bach_suite-1_prelude" not in looks[0]  # built on the first look
     assert "bach_suite-1_prelude" in looks[1]  # rebuilt after the hand-made change
@@ -580,3 +582,30 @@ def test_discovered_new_file_is_never_in_the_future_and_gone_ones_expire(tmp_pat
     d.resolve()
     d.save()
     assert json.loads(store.read_text())["files"] == {}
+
+
+def test_a_soundslice_export_beside_its_pdf_replaces_the_reading_and_goes_back_to_review(tmp_path: Path) -> None:
+    make_library(tmp_path)
+    folder = tmp_path / "pieces" / "a_b"
+    folder.mkdir()
+    (folder / "a_b__x.pdf").write_bytes(b"%PDF")
+    (folder / "a_b__x.musicxml").write_text("<converted/>")
+    (folder / "a_b__x.review.json").write_text('{"verdict": "rejected"}')
+    (folder / "a_b__x.quality.json").write_text('{"level": "unreliable"}')
+    note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>"
+    score = (
+        "<score-partwise><part-list><score-part id='P1'><part-name>Cello</part-name></score-part></part-list>"
+        f"<part id='P1'><measure number='1'><attributes><divisions>1</divisions></attributes>{note}</measure></part>"
+        "</score-partwise>"
+    )
+    (folder / "a_b__x-soundslice.musicxml").write_text(score)
+    (folder / "a_b__y-soundslice.musicxml").write_text(score)  # no PDF of that name: left alone
+    lib = Library(tmp_path)
+    assert lib.apply_outside_readings() == ["a_b/a_b__x.musicxml (Soundslice)"]
+    assert "<part-name>Cello</part-name>" in (folder / "a_b__x.musicxml").read_text()
+    assert (folder / "a_b__x.musicxml.orig").read_text() == "<converted/>"
+    assert not (folder / "a_b__x-soundslice.musicxml").exists()
+    assert not (folder / "a_b__x.review.json").exists()
+    assert not (folder / "a_b__x.quality.json").exists()  # read cleanly: the old warnings go
+    assert (folder / "a_b__y-soundslice.musicxml").exists()
+    assert lib.apply_outside_readings() == []

@@ -83,3 +83,52 @@ def test_installed_engines_go_into_the_status_file(tmp_path):
     status.write("idle", [])
     saved = json.loads((tmp_path / "requests" / "_status.json").read_text(encoding="utf-8"))
     assert saved["engines"] == {"homr": True}
+
+
+def test_cross_check_and_cleanup_become_converter_options(tmp_path):
+    settings(tmp_path, {"engines": ["homr"], "fallback": "off", "crosscheck": True, "cleanup": "off"})
+    assert engine_args(Library(tmp_path)) == ["--engines", "homr", "--fallback", "off", "--cross-check", "--cleanup", "off"]
+    settings(tmp_path, {"crosscheck": True})  # no engine order: only the cross-check
+    assert engine_args(Library(tmp_path)) == ["--cross-check"]
+
+
+def test_the_flat_token_goes_to_the_converter_by_environment(tmp_path):
+    from lento_library.cli import secret_env
+
+    assert secret_env(Library(tmp_path)) == {}
+    (tmp_path / "lento-secrets.json").write_text(json.dumps({"flat_token": " tok "}), encoding="utf-8")
+    assert secret_env(Library(tmp_path)) == {"FLAT_API_TOKEN": "tok"}
+
+
+def test_send_to_flat_converts_that_pdf_with_flat_alone(tmp_path):
+    """A request naming an engine (the app's Send to Flat) runs the converter for that PDF only, with that engine and
+    no fallback; the folder's other requests run as the settings say, without it."""
+    make_library(tmp_path)
+    folder = tmp_path / "pieces" / "faure_elegie_op24"
+    folder.mkdir()
+    for v in ("imslp", "cello"):
+        (folder / f"faure_elegie_op24__{v}.pdf").write_bytes(b"%PDF")
+    req = tmp_path / "requests"
+    req.mkdir()
+    (req / "convert__faure_elegie_op24__imslp.json").write_text(json.dumps({"engine": "flat"}))
+    (req / "convert__faure_elegie_op24__cello.json").write_text("{}")
+    (tmp_path / "lento-secrets.json").write_text(json.dumps({"flat_token": "tok"}), encoding="utf-8")
+    settings(tmp_path, {"engines": ["homr", "audiveris"], "fallback": "unreliable"})
+    fake = tmp_path / "fake_convert.py"
+    fake.write_text(
+        "import sys, pathlib, json, os\n"
+        "a = sys.argv[2:]\n"
+        "only = a[a.index('--only') + 1].split(',') if '--only' in a else None\n"
+        "skip = a[a.index('--skip') + 1].split(',') if '--skip' in a else []\n"
+        "for p in pathlib.Path(sys.argv[1]).glob('*.pdf'):\n"
+        "    if (only is None or p.name in only) and p.name not in skip and not p.with_suffix('.musicxml').exists():\n"
+        "        p.with_suffix('.musicxml').write_text(json.dumps({'args': a, 'token': os.environ.get('FLAT_API_TOKEN')}))\n"
+    )
+    assert main(["convert", "--root", str(tmp_path), "--converter", f'"{sys.executable}" "{fake}"']) == 0
+    flat = json.loads((folder / "faure_elegie_op24__imslp.musicxml").read_text())
+    rest = json.loads((folder / "faure_elegie_op24__cello.musicxml").read_text())
+    assert flat["args"][flat["args"].index("--engines") + 1] == "flat"
+    assert flat["args"][flat["args"].index("--fallback") + 1] == "off"
+    assert rest["args"][rest["args"].index("--engines") + 1] == "homr,audiveris"
+    assert flat["token"] == rest["token"] == "tok"
+    assert not list(req.glob("convert__*.json"))  # both done

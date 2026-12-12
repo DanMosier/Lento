@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from . import layout_check
 from .instruments import instrument_in_title
 from .marks import flags_from_report, mark_measures
 from .pages import keep_pages, pages_with_staves
@@ -70,7 +71,7 @@ UNNAMED_PART = "Part"  # "Part 2": a one-staff part whose instrument is not know
 class OMRConfig:
     """Configuration for batch PDF -> MusicXML conversion."""
 
-    engine: str = "homr"  # "homr" | "audiveris" | "legato"
+    engine: str = "homr"  # "homr" | "audiveris" | "legato" | "flat"
     # engines to try, first choice first (blank = just `engine`); with `fallback` on, the next one is tried when a
     # result is flagged or an engine fails (see omr_engines.convert_single_pdf)
     engines: tuple[str, ...] = ()
@@ -82,6 +83,11 @@ class OMRConfig:
     audiveris_path: str = ""  # Audiveris.exe; blank = find it
     legato_python: str = ""  # python.exe of Legato's environment; blank = find it
     legato_model: str = "guang-yang/legato-2"  # Hugging Face model Legato reads with
+    flat_token: str = ""  # Flat's API token; blank = FLAT_API_TOKEN (see flat_runner)
+    # "auto": a crooked, faint, blurred or small-print PDF is cleaned before it is read (cleanup.py); "off": never
+    cleanup: str = "auto"
+    # after the reading is kept, read it again with a second engine and flag the bars they disagree on (agreement.py)
+    crosscheck: bool = False
     gpu: str = "force"  # homr and Legato: "force" (fail without CUDA) | "auto" | "no"
     review_below: float = REVIEW_BELOW  # flag exports whose quality estimate is lower
     # what one-staff parts are called when no instrument is printed beside them: "auto" takes the instrument the
@@ -364,7 +370,13 @@ def run_homr(
         name_parts(produced, config.instrument, source_name=pdf_path.stem)
         expand_multirests(produced)
         parts = check_output(produced)
-        report = check_score(produced, _read_trace(trace_path), config.review_below)
+        trace = _read_trace(trace_path)
+        report = check_score(produced, trace, config.review_below)
+        missing = layout_check.check(source, trace)  # a whole line of music left out shows nowhere else
+        if missing:
+            report.problems.append(missing)
+            if report.level == "good":
+                report.level = "review"
         if skipped:
             report.problems.append(f"page {', '.join(map(str, skipped))} had no staves and was left out")
 

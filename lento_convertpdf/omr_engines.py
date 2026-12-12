@@ -11,6 +11,9 @@ import zipfile
 from pathlib import Path
 from typing import Callable
 
+from dataclasses import replace
+
+from . import agreement, cleanup
 from .audiveris_runner import check_audiveris, discover_audiveris, run_audiveris
 from .homr_runner import (
     EngineAvailability,
@@ -20,6 +23,8 @@ from .homr_runner import (
     run_homr,
     write_report,
 )
+from .flat_runner import check_flat, run_flat
+from .flat_runner import token as flat_token
 from .legato_runner import check_legato, discover_legato_python, run_legato
 from .models import VALID_ENGINES, PdfConversionItem
 from .quality import QualityReport
@@ -143,10 +148,14 @@ def check_engine(config: OMRConfig, engine: str | None = None) -> EngineAvailabi
         return check_audiveris(config)
     if name == "legato":
         return check_legato(config)
+    if name == "flat":
+        return check_flat(config)
     return check_homr(config)
 
 
-ENGINE_LABELS = {"homr": "homr", "legato": "Legato-2", "audiveris": "Audiveris"}
+ENGINE_LABELS = {"homr": "homr", "legato": "Legato-2", "audiveris": "Audiveris", "flat": "Flat"}
+# the second opinion for --cross-check, best first; Flat is left out because every page costs a credit
+CROSSCHECK_ENGINES = ("audiveris", "homr", "legato")
 FALLBACK_MODES = ("off", "unreliable", "review")
 _LEVEL_RANK = {"good": 2, "review": 1, "unreliable": 0}
 
@@ -200,12 +209,14 @@ def run_engine(
     if not status.installed:
         raise RuntimeError(status.details)
     pages = get_pdf_page_count(pdf_path)
-    if engine != "audiveris" and config.gpu == "force" and not status.cuda:
+    if engine not in ("audiveris", "flat") and config.gpu == "force" and not status.cuda:
         raise RuntimeError(f"GPU required but not in use: {status.details}")
     if engine == "audiveris":
         return run_audiveris(pdf_path, target, config, page_count=pages)
     if engine == "legato":
         return run_legato(pdf_path, target, config, page_count=pages, cuda=status.cuda)
+    if engine == "flat":
+        return run_flat(pdf_path, target, config, page_count=pages)
     return run_homr(pdf_path, target, config, page_count=pages)
 
 
@@ -214,7 +225,8 @@ def _pct(report: QualityReport) -> str:
 
 
 def convert_in_order(
-    item: PdfConversionItem, target: Path, config: OMRConfig, order: list[str], known: dict[str, EngineAvailability]
+    item: PdfConversionItem, target: Path, config: OMRConfig, order: list[str], known: dict[str, EngineAvailability],
+    source: Path | None = None,
 ) -> tuple[str, list[str], QualityReport]:
     """Tries the engines in order until one's result isn't flagged (see wants_next), and keeps the best result.
     Each engine writes into a scratch folder, so the target is only replaced once, by the winner. Returns
@@ -230,7 +242,7 @@ def convert_in_order(
                 print(f"      {why}: trying {engine_label(engine)} next", flush=True)
             out = Path(tmp) / engine / target.name
             try:
-                parts, report = run_engine(engine, item.pdf_path, out, config, available(config, engine, known))
+                parts, report = run_engine(engine, source or item.pdf_path, out, config, available(config, engine, known))
             except Exception as exc:
                 tried.append({"engine": engine, "error": str(exc)[:300]})
                 errors.append(f"{engine_label(engine)}: {exc}")
@@ -284,12 +296,22 @@ def convert_single_pdf(
     target = out_dir / f"{item.pdf_path.stem}.musicxml"
     try:
         if config.overwrite_existing or not target.is_file():
-            if len(order) == 1:
-                item.detected_instruments, item.quality = run_engine(
-                    order[0], item.pdf_path, target, config, available(config, order[0], known))
-            else:
-                item.engine_used, item.detected_instruments, item.quality = convert_in_order(
-                    item, target, config, order, known)
+            with tempfile.TemporaryDirectory(prefix="lento_clean_", ignore_cleanup_errors=True) as tmp:
+                source, cleaned = cleanup.prepare(item.pdf_path, Path(tmp), config.cleanup)
+                if cleaned:
+                    print(f"      {cleaned}", flush=True)
+                if len(order) == 1:
+                    item.detected_instruments, item.quality = run_engine(
+                        order[0], source, target, config, available(config, order[0], known))
+                else:
+                    item.engine_used, item.detected_instruments, item.quality = convert_in_order(
+                        item, target, config, order, known, source)
+                if cleaned:
+                    item.quality.problems.insert(0, cleaned)
+                if config.crosscheck:
+                    cross_check(item, source, target, config, known)
+                elif cleaned:
+                    write_report(target, item.quality)
         item.output_musicxml_path = target
         item.status = "converted"
     except Exception as exc:
@@ -300,6 +322,52 @@ def convert_single_pdf(
         item.duration_sec = time.perf_counter() - start_t
 
     return item
+
+
+def second_engine(used: str, config: OMRConfig, known: dict[str, EngineAvailability]) -> str | None:
+    """The engine to cross-check a reading with: the first installed one of CROSSCHECK_ENGINES that isn't the one
+    used (and that can run here: homr and Legato need the GPU under --gpu force)."""
+    for name in CROSSCHECK_ENGINES:
+        if name == used:
+            continue
+        st = available(config, name, known)
+        if st.installed and (name == "audiveris" or config.gpu != "force" or st.cuda):
+            return name
+    return None
+
+
+def cross_check(item: PdfConversionItem, source: Path, target: Path, config: OMRConfig,
+                known: dict[str, EngineAvailability]) -> None:
+    """Reads the PDF again with a second engine and marks the bars the two disagree on in the kept reading's
+    report. A missing second engine, or one that fails, is noted and nothing else changes: the first reading
+    stands either way."""
+    report = item.quality
+    if report is None:
+        return
+    other = second_engine(item.engine_used, config, known)
+    if other is None:
+        report.problems.append("not cross-checked: no second engine installed")
+        write_report(target, report)
+        return
+    print(f"      cross-checking with {engine_label(other)}", flush=True)
+    with tempfile.TemporaryDirectory(prefix="lento_cross_", ignore_cleanup_errors=True) as tmp:
+        out = Path(tmp) / target.name
+        try:
+            run_engine(other, source, out, replace(config, crosscheck=False, on_page=None), available(config, other, known))
+            result = agreement.compare(target, out, engine_label(other))
+        except Exception as exc:
+            report.problems.append(f"not cross-checked: {engine_label(other)} failed ({str(exc)[:120]})")
+            write_report(target, report)
+            return
+    report.crosscheck = {"engine": other, "agree": round(result.share, 4), "bars": result.bars,
+                         "missing_runs": [list(r) for r in result.missing_runs]}
+    for at, reasons in result.differ.items():
+        known_reasons = report.suspicious.setdefault(at, [])
+        known_reasons += [r for r in reasons if r not in known_reasons]
+    report.problems.append(result.summary())
+    if result.worth_review and report.level == "good":
+        report.level = "review"
+    write_report(target, report)
 
 
 def batch_convert_pdfs(
@@ -331,4 +399,5 @@ def engines_found(config: OMRConfig | None = None) -> dict[str, bool]:
         "homr": discover_homr_python(cfg.homr_python) is not None,
         "legato": discover_legato_python(cfg.legato_python) is not None,
         "audiveris": discover_audiveris(cfg.audiveris_path) is not None,
+        "flat": bool(flat_token(cfg)),
     }

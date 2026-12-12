@@ -8,7 +8,7 @@
  */
 import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
 import { $, store } from "../core/app";
-import { library, reviewedHere } from "../core/library/connection";
+import { library, libraryChanged, reconvertHere, reviewedHere } from "../core/library/connection";
 import { openPieceFolder } from "../core/library/library";
 import type { LibraryFile, Piece } from "../core/library/model";
 import { guardRenderer, skippedNote, takeSkipped } from "../core/osmd-safety";
@@ -61,6 +61,8 @@ const ui = {
   edit: $<HTMLButtonElement>("rv-edit"),
   drive: $<HTMLButtonElement>("rv-drive"),
   split: $<HTMLButtonElement>("rv-split"),
+  flat: $<HTMLButtonElement>("rv-flat"),
+  soundslice: $<HTMLButtonElement>("rv-soundslice"),
   reject: $<HTMLButtonElement>("rv-reject"),
   approve: $<HTMLButtonElement>("rv-approve"),
   status: $("rv-status"),
@@ -371,6 +373,11 @@ function showSplit(): void {
   const it = items[at];
   const on = !!it?.pdf && isFlagged(currentSplit(), it.piece.id, it.pdf.name);
   ui.split.disabled = !it?.pdf;
+  ui.flat.disabled = ui.soundslice.disabled = !it?.pdf;
+  if (flatArmed && flatArmed !== it?.pdf?.name) {
+    flatArmed = "";
+    ui.flat.textContent = "Send to Flat";
+  }
   ui.split.setAttribute("aria-pressed", String(on));
   ui.split.textContent = on ? "To split ✓" : "Flag for splitting";
 }
@@ -386,6 +393,61 @@ function toggleSplit(): void {
 onSplitChanged(() => {
   if (ui.dialog.open) showSplit();
 });
+
+let flatArmed = ""; // the PDF a first press of Send to Flat was for: the second press sends it
+
+/** Send to Flat: the PC uploads the PDF to Flat's paid reader and puts the MusicXML back in place of this one (the
+ * old one is kept as .prev). Two presses, because it spends Flat credits. */
+async function sendToFlat(): Promise<void> {
+  const it = items[at];
+  const lib = library();
+  if (!it?.pdf || !lib) return;
+  const pdf = it.pdf;
+  if (flatArmed !== pdf.name) {
+    flatArmed = pdf.name;
+    const pages = pdf.pages ? `${pdf.pages} page${pdf.pages > 1 ? "s" : ""}, so about ${pdf.pages} Flat credit${pdf.pages > 1 ? "s" : ""}` : "one Flat credit a page";
+    ui.flat.textContent = "Sure? Send to Flat";
+    return status(`Your PC will send this PDF to Flat (${pages}) and replace this MusicXML with Flat's reading; this one is kept as a backup. Press again to send.`);
+  }
+  flatArmed = "";
+  ui.flat.textContent = "Send to Flat";
+  ui.flat.disabled = true;
+  try {
+    await lib.requestConversion([{ piece: it.piece, file: pdf }], new Date(), true, "flat");
+    const here = reconvertHere.all();
+    here[pdf.name] = new Date().toISOString();
+    reconvertHere.save(here);
+    libraryChanged();
+    status("Sent to your PC's queue for Flat. The new reading shows up in Review when it's back (needs your Flat token in Settings).");
+  } catch (e) {
+    status((e as Error).message, "error");
+  } finally {
+    ui.flat.disabled = false;
+  }
+}
+
+export const SOUNDSLICE_URL = "https://www.soundslice.com/sheet-music-scanner/";
+
+/** Soundslice has no way for an app to upload: open its scanner and put the PDF on this device to pick there. */
+async function toSoundslice(): Promise<void> {
+  const it = items[at];
+  const lib = library();
+  if (!it?.pdf || !lib) return;
+  const pdf = it.pdf;
+  window.open(SOUNDSLICE_URL, "_blank", "noopener"); // first, while the press still lets a new tab open
+  status("Getting the PDF…");
+  try {
+    const data = await lib.downloadPdf(it.piece, pdf);
+    const file = new File([data], pdf.name, { type: "application/pdf" });
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: file.name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    const back = pdf.name.replace(/\.pdf$/i, "-soundslice.musicxml");
+    status(`Saved ${pdf.name} to this device. In Soundslice, upload it and scan it, then export MusicXML and save it in this piece's Drive folder as ${back}: your PC checks it and it shows up in Review.`);
+  } catch (e) {
+    status(`Couldn't get the PDF: ${(e as Error).message}`, "error");
+  }
+}
 
 const canFix = (it: ReviewItem) => !/\.mxl$/i.test(it.xml.name); // the PC replaces the score with plain MusicXML
 
@@ -608,6 +670,8 @@ ui.reject.addEventListener("click", () => void decide("rejected"));
 ui.edit.addEventListener("click", () => void edit());
 ui.drive.addEventListener("click", () => void openDrive());
 ui.split.addEventListener("click", toggleSplit);
+ui.flat.addEventListener("click", () => void sendToFlat());
+ui.soundslice.addEventListener("click", () => void toSoundslice());
 ui.play.addEventListener("click", () => void togglePlay());
 ui.tempo.addEventListener("change", changeTempo);
 ui.playFrom.addEventListener("change", showTempo);

@@ -471,6 +471,12 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .rv-badge.approved { color: var(--in_tune); }
 .rv-badge.rejected, .rv-badge.unreliable { color: var(--out_of_tune); }
 .rv-badge.review { color: var(--slightly_off); }
+.rv-badge.scan-good { color: var(--in_tune); }
+.rv-badge.scan-check { color: var(--slightly_off); }
+.rv-badge.scan-poor { color: var(--out_of_tune); }
+.cv-scan-note { display: block; color: var(--muted, inherit); opacity: 0.85; }
+#set-fresh.danger { border-color: var(--rec); color: var(--rec); }
+.rv-send-note { flex-basis: 100%; margin: 4px 0 0; }
 .rv { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: none; box-sizing: border-box; overflow: hidden; background: var(--bg); color: var(--ink); }
 .rv * { box-sizing: border-box; }
 .rv-switch, .rv-bottom, .rv-top { flex: none; }
@@ -812,3 +818,4 @@ a.button { text-decoration: none; }
 .sp-collect label { font-weight: 600; }
 .sp-collect-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .sp-collect-row input { flex: 1 1 200px; }
+#rv-flat, #rv-soundslice { white-space: nowrap; }

@@ -46,6 +46,8 @@ class QualityReport:
     repairs: dict[str, Any] = field(default_factory=dict)  # broken marks left out before saving (repair.py)
     # every engine tried for this PDF when one's result was flagged: [{"engine", "level", "estimate"} or {"engine", "error"}]
     engines_tried: list[dict[str, Any]] = field(default_factory=list)
+    # a second engine's reading compared bar by bar (--cross-check): {"engine", "agree", "bars", "missing_runs"}
+    crosscheck: dict[str, Any] = field(default_factory=dict)
 
     @property
     def summary(self) -> str:
@@ -75,6 +77,7 @@ class QualityReport:
             "suspicious_measures": {str(k): v for k, v in sorted(self.suspicious.items())},
             "repairs": self.repairs,
             **({"engines_tried": self.engines_tried} if self.engines_tried else {}),
+            **({"crosscheck": self.crosscheck} if self.crosscheck else {}),
             "summary": self.summary,
         }
 

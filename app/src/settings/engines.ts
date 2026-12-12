@@ -27,8 +27,17 @@ import { lastPc } from "../core/pc";
 const ui = {
   list: $<HTMLOListElement>("set-eng-list"),
   fallback: $<HTMLSelectElement>("set-eng-fallback"),
+  cleanup: $<HTMLInputElement>("set-eng-cleanup"),
+  cross: $<HTMLInputElement>("set-eng-cross"),
   status: $("set-eng-status"),
+  flatToken: $<HTMLInputElement>("set-flat-token"),
+  flatSave: $<HTMLButtonElement>("set-flat-save"),
+  flatClear: $<HTMLButtonElement>("set-flat-clear"),
+  flatStatus: $("set-flat-status"),
 };
+
+/** In the library folder, for the PC's watcher only: {"flat_token": "..."} (lento_library/cli.py secret_env). */
+export const SECRETS_FILE = "lento-secrets.json";
 
 let current: EngineSettings = engineSettings();
 
@@ -76,6 +85,8 @@ function render(): void {
   });
   ui.list.replaceChildren(frag);
   ui.fallback.value = current.fallback;
+  ui.cleanup.checked = current.cleanup;
+  ui.cross.checked = current.crosscheck;
 }
 
 let saving: Promise<void> | null = null;
@@ -123,6 +134,36 @@ function change(next: EngineSettings, focusId?: string, dir?: "up" | "down"): vo
 }
 
 ui.fallback.addEventListener("change", () => change({ ...current, fallback: ui.fallback.value as Fallback }));
+ui.cleanup.addEventListener("change", () => change({ ...current, cleanup: ui.cleanup.checked }));
+ui.cross.addEventListener("change", () => change({ ...current, crosscheck: ui.cross.checked }));
+
+function sayFlat(text: string, kind: "info" | "error" = "info"): void {
+  ui.flatStatus.textContent = text;
+  ui.flatStatus.dataset.kind = kind;
+}
+
+/** The token goes straight to the library folder (never kept on this device), for the PC to use. */
+async function saveFlatToken(token: string): Promise<void> {
+  const lib = library();
+  if (!lib) return sayFlat("Connect your Google Drive library above first.", "error");
+  ui.flatSave.disabled = ui.flatClear.disabled = true;
+  try {
+    await lib.writeRootJson(SECRETS_FILE, token ? { flat_token: token, updated: new Date().toISOString() } : { updated: new Date().toISOString() });
+    ui.flatToken.value = "";
+    sayFlat(token ? "Saved. Turn Flat on in the list above to use it as an engine; Send to Flat in Review works now." : "Token removed. Your PC can no longer use Flat.");
+  } catch {
+    sayFlat("Couldn't reach Google Drive. Try again.", "error");
+  } finally {
+    ui.flatSave.disabled = ui.flatClear.disabled = false;
+  }
+}
+
+ui.flatSave.addEventListener("click", () => {
+  const t = ui.flatToken.value.trim();
+  if (!t) return sayFlat("Paste the token first.", "error");
+  void saveFlatToken(t);
+});
+ui.flatClear.addEventListener("click", () => void saveFlatToken(""));
 
 let syncing = false;
 /**

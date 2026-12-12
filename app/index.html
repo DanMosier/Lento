@@ -564,11 +564,13 @@
         </div>
       </details>
       <footer class="rv-bottom">
-        <button id="rv-more" type="button" class="rv-more-btn" aria-expanded="false" aria-controls="rv-note" title="Note, Edit, Drive and Flag for splitting">More ▴</button>
+        <button id="rv-more" type="button" class="rv-more-btn" aria-expanded="false" aria-controls="rv-note" title="Note, Edit, Drive, Flag for splitting, Send to Flat and Soundslice">More ▴</button>
         <input id="rv-note" class="rv-extra" type="text" placeholder="What's wrong? (optional, saved with a rejection)" aria-label="Note" />
         <button id="rv-edit" type="button" class="rv-extra" title="Open the MusicXML in the app your device uses for it">Edit</button>
         <button id="rv-drive" type="button" class="rv-extra" title="Open this piece's folder in Google Drive, to change or add its files" aria-label="Open in Drive"><span class="narrow-hide">Open in </span>Drive</button>
         <button id="rv-split" type="button" class="rv-extra" aria-pressed="false" title="This PDF holds several pieces: add it to the To split list (its button is in the Review tab), to split it there">Flag for splitting</button>
+        <button id="rv-flat" type="button" class="rv-extra" title="Have your PC send this PDF to Flat's online reader (paid, one Flat credit a page) and bring the MusicXML back in place of this one">Send to Flat</button>
+        <button id="rv-soundslice" type="button" class="rv-extra" title="Open Soundslice's scanner and save the PDF to this device, to upload it there by hand (Soundslice has no way to do it for you)">Soundslice</button>
         <button id="rv-reject" type="button">Reject</button>
         <button id="rv-approve" type="button" class="primary">Approve</button>
         <p id="rv-status" class="status" role="status" aria-live="polite"></p>
@@ -656,8 +658,22 @@
             <option value="review">Try the next if flagged at all (&lt;95%)</option>
           </select>
         </label>
+        <label class="inline"><input id="set-eng-cleanup" type="checkbox" checked /> Clean poor scans first (straighten, darken, sharpen, enlarge small print)</label>
+        <label class="inline"><input id="set-eng-cross" type="checkbox" /> Cross-check every PDF with a second engine (flags bars they read differently, and lines one of them left out; takes about twice as long)</label>
+        <details class="advanced" id="set-flat">
+          <summary>Flat API token (for the paid Flat engine and Send to Flat)</summary>
+          <p class="hint">Make a personal access token with the <code>omr</code> scope at flat.io › Account › Developers, and paste it here. It is saved in your library folder as <code>lento-secrets.json</code> for your PC, not on this device. Each page Flat reads uses one of your Flat credits.</p>
+          <label>Token <input id="set-flat-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Flat token" /></label>
+          <div class="tools"><button id="set-flat-save" type="button">Save token</button><button id="set-flat-clear" type="button">Remove token</button></div>
+          <p id="set-flat-status" class="status" role="status" aria-live="polite"></p>
+        </details>
         <p id="set-eng-status" class="status" role="status" aria-live="polite"></p>
         <p class="hint">When more than one engine reads a PDF, your PC keeps the reading that looks best: fewer flags first, then the higher share of bars that look right; on a tie, the engine higher in the list. Review says which engines were tried. Trying another engine adds its time to that PDF, so a slow engine second makes flagged PDFs take longer. Changes apply from your PC's next conversion.</p>
+
+        <h2 id="set-fresh-head">Start fresh</h2>
+        <p class="hint">Clears every Approve and Reject in Convert PDF › Review and every lock in Library › Details, so every score goes through the new checks again. Your PC saves a backup first (in <code>requests/backups/</code>) and can put it back with <code>lento-library start-fresh --restore</code>.</p>
+        <div class="tools"><button id="set-fresh" type="button">Start fresh…</button><button id="set-fresh-cancel" type="button" hidden>Cancel</button></div>
+        <p id="set-fresh-status" class="status" role="status" aria-live="polite"></p>
 
         <h2>Tuning</h2>
         <label class="inline">A = <input id="set-a4" type="number" min="415" max="466" step="0.5" value="440" /> Hz</label>

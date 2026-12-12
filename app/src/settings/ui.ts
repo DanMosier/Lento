@@ -16,6 +16,7 @@ import { publishedVersion, reloadToNewest, VERSION, versionLabel } from "../core
 import { clearProblems, problems } from "../core/diag";
 import { showAiSettings } from "./ai";
 import { engineStatusChanged, showEngineSettings } from "./engines";
+import "./fresh";
 import { FEATURES, LOG_LINES, WHERE_LABEL, ago, lastPc, logTail, pcSummary } from "../core/pc";
 import type { PcStatus } from "../core/library/model";
 
