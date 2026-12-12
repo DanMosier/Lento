@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from lento_library.library import (
+    CLEANED,
     COLUMNS,
     ID_RE,
     INDEX_NAME,
@@ -38,7 +39,7 @@ LOG = "organize-log.csv"
 PLAN_COLUMNS = ["batch", "source", "piece_id", "variant", "action", "composer", "title", "note"]
 LOG_COLUMNS = ["batch", "source", "dest", "moved"]
 SCORE_EXT = set(KINDS) | set(MUSESCORE)
-SKIP_TOP = {"pieces", REQUESTS, "Originals (pre-split)"}  # the last: books already split (lento_library.originals)
+SKIP_TOP = {"pieces", REQUESTS, CLEANED, "Originals (pre-split)"}  # _cleaned: copies made for Import; Originals: books already split (lento_library.originals)
 INBOX = "inbox"  # the app's splitter saves pieces in inbox/<PDF name> (split)/: each such folder is its own batch
 
 

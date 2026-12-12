@@ -57,7 +57,7 @@ lento-library watch --install                       # convert queued PDFs automa
 **The watcher.** `lento-library watch` keeps running and looks at `requests/` every 30 seconds (`--interval` to
 change). When the app queues a PDF, the watcher converts it and rebuilds `library.json`, so it shows up on the phone
 after a Refresh. It also rebuilds `library.json` when it starts and whenever score files, `catalog.csv` or `tags.md`
-change by hand (added, moved or renamed in Drive), so `lento-library build` is never needed while it runs. It writes `requests/_status.json` on every look; the app's Convert PDF screen reads it to show
+change by hand (added, moved or renamed in Drive), so `lento-library build` is never needed while it runs. It writes `requests/_status.json` on every look; the app's Import screen reads it to show
 whether the PC is on, what it is converting and what finished. A PDF that fails is set aside as
 `requests/failed__<name>.json` (shown in the app as "last try failed"), so it isn't retried forever; queueing it again
 tries once more. `--install` starts the watcher hidden at every Windows sign-in (a small file in your Startup folder,
@@ -91,7 +91,7 @@ a MusicXML and a PDF of the same name beside it, using MuseScore itself without 
 for the PDF, and rebuild `library.json`. These exports are exact, so the app shows a green **MuseScore** badge instead of
 "check". Changing the MuseScore file exports it again. MuseScore 4 (or 3) must be installed on the PC; it is found in
 the usual install folder, or give `--musescore "C:\path\to\MuseScore4.exe"` (or set `LENTO_MUSESCORE`). If it isn't
-installed, the app's Convert PDF screen says so. All the files go in one MuseScore run, because it is slow to start.
+installed, the app's Import screen says so. All the files go in one MuseScore run, because it is slow to start.
 
 `convert` runs Lento_ConvertPDF (homr on the GPU) as a separate program, saves each MusicXML beside its PDF, keeps any
 MusicXML that already exists, clears the finished requests and rebuilds `library.json`. You can still use
@@ -150,14 +150,14 @@ A piece you have locked in the app (see below) is never changed by `details`, ev
 
 Your PC looks every piece in the library up on [IMSLP](https://imslp.org) (and on
 [MusicBrainz](https://musicbrainz.org) when IMSLP doesn't have it, like works still in copyright), the same way it
-names new downloads in To file. From the work's IMSLP page it suggests a fuller title and the other details:
+names new downloads in Import new PDFs. From the work's IMSLP page it suggests a fuller title and the other details:
 
 | Now | Suggested |
 | --- | --- |
 | Cello Sonata 3 · Beethoven | **Cello Sonata No.3 in A major, Op.69** · Ludwig van Beethoven · Op.69 · A major · 1808 · Romantic · cello, piano |
 | Cello Suite 1 Prelude · Bach | **Cello Suite No.1 in G major, BWV 1007: Prélude** (a movement keeps its name) |
 
-**Nothing changes by itself.** You approve each suggestion in the app: **Library > Details**.
+**Nothing changes by itself.** You approve each suggestion in the app: **Import › PDF review**.
 
 - **Review**: pieces with something new. Tap one to see the suggestion beside what it has now ("Now: …" under each
   field), change any field, then **Use these, lock**. **Keep mine, lock** keeps what it has. "IMSLP · sure" means a
@@ -174,7 +174,7 @@ editing that column by hand.
 
 **How long it takes.** IMSLP is a volunteer site, so the PC asks it one thing a second: about 5 seconds a piece.
 The first run over a big library takes a few hours of PC time. The watcher does it by itself, 20 seconds at a time
-while it is idle (new downloads in To file are looked up first), and carries on where it stopped after a restart or
+while it is idle (new downloads in Import new PDFs are looked up first), and carries on where it stopped after a restart or
 a night off. After that, only new pieces, unlocked pieces and ones you asked to check again are looked up. The
 Details window shows how far it has got.
 
@@ -194,7 +194,7 @@ names) are never renamed by the check, only the details shown in the app.
 
 The watcher looks at every PDF in the library while it is idle, 20 seconds at a time, newest first, and grades the
 scan: **Good**, **Check** or **Poor**, with how likely it is to convert well (0 to 100%) and why ("very small print",
-"crooked", "faint", "blurry", "low resolution scan", "full score"). Convert PDF shows the grade beside each PDF waiting
+"crooked", "faint", "blurry", "low resolution scan", "full score"). Import shows the grade beside each PDF waiting
 to convert and in Review. It also reads part names from the first page (Violoncello, Piano...) and fills in the
 piece's instrumentation when the catalog has none. A big library takes a few hours the first time; after that only
 new or changed PDFs are read. The automatic "Find PDFs to split" scan runs the same way, unless you stopped it.
@@ -212,8 +212,8 @@ percentage to your library; it needs at least 10 good and 5 flagged conversions.
 
 ## Start fresh: clearing every approval and lock
 
-Settings › Start fresh (two taps) asks the PC to clear every Approve/Reject in Convert PDF › Review and every lock in
-Library › Details, so every score goes through the new checks again. The PC first saves a zip of everything it changes
+Settings › Start fresh (two taps) asks the PC to clear every Approve/Reject in Import › Convert › Review and every lock in
+Import › PDF review, so every score goes through the new checks again. The PC first saves a zip of everything it changes
 in `requests/backups/approvals-<date>.zip`. From a terminal:
 
 ```powershell
@@ -222,9 +222,44 @@ lento-library start-fresh --verdicts-only --root "..."       # only Review verdi
 lento-library start-fresh --restore "...\requests\backups\approvals-2026-12-12_120000.zip" --root "..."   # undo
 ```
 
+Start fresh also deletes the MusicXML that Lento's own engines read from a PDF (homr, Legato, Audiveris), so those
+PDFs can be converted again with the new checks. Settings shows how many first, with a tick box (on by default) to keep
+them. It never deletes a MusicXML from Flat, MuseScore, Soundslice or one you added by hand, and every deleted file is in
+the backup zip first. From a terminal, add `--musicxml`.
+
+## Import: from a new PDF to MusicXML
+
+The Import screen (it was Convert PDF) has a tab for each step a PDF takes:
+
+1. **Import new PDFs**: new downloads and split pieces, named by your PC (the filing plan, see below). Press **Import
+   these** and your PC files them. Below the plan, **Checking on your PC** lists imported PDFs still being checked,
+   newest first: the scan grade, a cleaned copy for a poor scan, and the split check (does it hold several pieces?).
+   **Review them now anyway** skips the wait.
+2. **PDF review**: each checked PDF, with its scan grade, a "Cleaned copy" badge and "N pieces?" when it seems to hold
+   several. Tap one to compare its details with IMSLP, look at the **Original** and **Cleaned** PDF, choose which one to
+   convert, **Split** it (the pieces come back to Import new PDFs), then **Approve** it. Approving locks the details and
+   writes `<pdf name>.import.json` beside the PDF. Take one back from the **Approved** tab. **All pieces** is the old
+   Details window: edit, save, unlock.
+3. **Convert**: only approved PDFs are offered. The Queue has **Prioritize** on each waiting PDF (your PC converts it
+   right after the one it is on) and **Watch live**, which shows the page being read and, with Legato, the bars as they
+   come out. Watch live downloads only while it is open. Review is the MusicXML review, as before.
+
+Files the PC writes for Import:
+
+| File | What it is |
+| --- | --- |
+| `<pdf name>.import.json` | Approved in PDF review (`use`: original or cleaned copy) |
+| `<score name>.source.json` | Who made a MusicXML: `lento` (with `engine`), `flat` or `soundslice`. Scores without one are worked out from their `<software>` tag; the rest count as added by hand |
+| `_cleaned/<piece>/<pdf>` and `requests/_cleaned.json` | Cleaned copies of poor scans, made while the PC is idle |
+| `requests/_live.json`, `requests/_live/` | The live view: the page being read (a small JPEG) and the bars so far |
+| `priority` in `requests/convert__<pdf>.json` | Set by Prioritize; the latest pressed goes next |
+
+Scores that already have MusicXML skip PDF review. The Review tab shows where each MusicXML came from, such as
+"Converted by Lento (homr)" or "Added by hand".
+
 ## Originals of split PDFs
 
-Once the splitter (Convert PDF › To split) saves the pieces of a book PDF, the whole book would still be in the
+Once the splitter (Import › PDF review › To split) saves the pieces of a book PDF, the whole book would still be in the
 library: in the Library list, in Find PDFs to split, in the conversion queue. So the PC moves it to
 **`Originals (pre-split)/<piece_id>/`** in the library folder, with the files made from it (its MusicXML, review
 verdicts, fixes) and its `catalog.csv` row. Nothing in Lento reads that folder, and **nothing is ever deleted**: the
@@ -295,7 +330,7 @@ What was looked up is kept in `organize-lookup.json`, so a file is looked up onc
 is never looked up after that. Starting the plan over looks everything up again. Rows for `exercises_` and
 `excerpts_` pieces are not looked up.
 
-**From the phone:** Library > **To file** shows the same plan, a tab each for files to file, to check and skipped.
+**From the phone:** Import › **Import new PDFs** shows the same plan, a tab each for files to file, to check and skipped.
 Tap a file to change its `piece_id`, variant, composer or what to do with it; the app warns about a bad id or two
 files that would get the same name. The **PDF** and **MusicXML** tabs above a file's form show the file itself
 (the PDF in Drive's viewer, the first 8 bars of the MusicXML), so you can see which piece a badly named download is.
@@ -311,7 +346,7 @@ request waits in Drive.
 On a new device, press **Connect to Google Drive** (in the Library, or Settings > Google Drive library) and sign in:
 the app finds the folder holding `library.json` and `pieces/` by itself and remembers it on that device. Nothing to
 type; to use a different folder, paste its link in Settings first. Or open `https://danmosier.github.io/Lento/?library=<folder link>` once on each device, which saves the
-folder, and press Connect in Settings. After that, **Refresh** in the Library or Convert PDF screen picks up a new `library.json`.
+folder, and press Connect in Settings. After that, **Refresh** in the Library or Import screen picks up a new `library.json`.
 
 - The **Library** is a table: title, composer, genre / era, year, instrumentation, level, key, technique, number of
   PDFs and whether there is MusicXML. Tap a column heading to sort by it (again to reverse); the menus above filter
@@ -321,7 +356,7 @@ folder, and press Connect in Settings. After that, **Refresh** in the Library or
   in the Practice tab; a **check** or **unreliable** badge means the MusicXML was converted automatically and may
   have wrong notes.
 - Without MusicXML, **Make MusicXML** asks your PC to convert it.
-- **Convert PDF** (from the home screen) lists every PDF without MusicXML with a checkbox, **Select all shown**
+- **Import** (from the home screen) lists every PDF without MusicXML with a checkbox, **Select all shown**
   (follows the search) and **Queue for my PC**. It also shows the watcher's status and what is waiting.
 - Its **Queue** tab shows what your PC is converting now, with a progress bar and a time estimate (from how long
   recent conversions took), the rest of the batch in the order it will convert, a bar for the whole batch, what was
@@ -336,7 +371,7 @@ folder, and press Connect in Settings. After that, **Refresh** in the Library or
   MusicXML as `<name>.marks.json`, so they follow you between PC, phone and tablet. The score file itself is never
   changed. Offline, marks are kept on the device and uploaded the next time that score opens online; if two
   devices both changed them, the most recent change wins.
-- **Open in Drive** (in a piece's Library window, in Practice for a score from the library, and in Convert PDF's
+- **Open in Drive** (in a piece's Library window, in Practice for a score from the library, and in Import's
   Review window) opens that piece's folder, `pieces/<piece_id>/`, in Google Drive in a new tab (or the Drive app),
   where you can rename, replace or add its files. The app finds the folder itself, so library.json needs nothing new.
 - **Staying signed in.** The app remembers the sign-in on each device. Within the hour Google's access lasts, a

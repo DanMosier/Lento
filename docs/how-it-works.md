@@ -21,7 +21,7 @@ to individual files. You don't need to read it all at once: each section stands 
 | **OMR** | Optical music recognition: reading the notes from a picture of a page, like text recognition but for music. |
 | **homr** | The open-source OMR program Lento uses. It runs on an NVIDIA graphics card (the **GPU**). |
 | **PWA** | Progressive web app: a website that can be installed like an app and works offline. The Lento app is one. |
-| **Module** | One feature of the app with its own screen: Practice, Library, Convert PDF, Tuner, Settings. |
+| **Module** | One feature of the app with its own screen: Practice, Library, Import, Tuner, Settings. |
 | **library.json** | The index of your score library: every piece, its PDFs, and which have MusicXML. The app reads it to show the Library. |
 | **Watcher** | A program that runs in the background on the PC, converts the PDFs you queue from the app, and keeps `library.json` up to date. |
 | **Google Drive for Desktop** | Google's PC app that shows your Drive as a normal folder (usually the `G:` drive) and keeps it in sync. |
@@ -35,7 +35,7 @@ flowchart LR
     subgraph App["Lento app: phone, tablet or PC browser"]
         Home[Home screen] --> Library
         Home --> Practice
-        Home --> Convert[Convert PDF]
+        Home --> Convert[Import]
         Home --> Tuner
         Home --> Settings
         Core["Shared core: score reader, sounds, mic pitch, Drive connection"]
@@ -82,16 +82,16 @@ Who writes each file, and who reads it:
 
 | File | Written by | Read by | What it holds |
 | --- | --- | --- | --- |
-| `library.json` | PC (`lento-library build`, or the watcher) | App: Library and Convert PDF | Every piece, its PDFs and MusicXML, its catalog details |
+| `library.json` | PC (`lento-library build`, or the watcher) | App: Library and Import | Every piece, its PDFs and MusicXML, its catalog details |
 | `catalog.csv` | You (in Excel or Sheets), `lento-library add` and `details` | PC, when building `library.json` | Composer, title, year, genre, level and technique tags for each PDF |
 | `pieces/<piece>/<piece>__<edition>.pdf` | You | App (opens it in Drive's viewer) | The sheet music |
 | `pieces/.../<same name>.musicxml` | PC (the converter, or MuseScore export) | App: Practice | The notes, for playback and feedback |
 | `pieces/.../<same name>.quality.json` | PC (the converter) | PC, when building `library.json` | How trustworthy the conversion is: OK, REVIEW or UNRELIABLE |
 | `pieces/.../<same name>.marks.json` | App: Practice | App: Practice | Your fingerings, bowings, string numbers and notes |
-| `requests/convert__<pdf name>.json` | App: Convert PDF and Library | PC: the watcher | "Please convert this PDF" |
-| `requests/failed__<pdf name>.json` | PC: the watcher | App: Convert PDF | A conversion that failed, with homr's reason |
-| `requests/_status.json` | PC: the watcher | App: Convert PDF | What the PC is doing now, its queue, a heartbeat and recent results |
-| `inbox/` | You, and the app's PDF splitter | The watcher (adds new files to the To file plan), `lento-library add` | New downloads and split pieces waiting to be filed |
+| `requests/convert__<pdf name>.json` | App: Import and Library | PC: the watcher | "Please convert this PDF" |
+| `requests/failed__<pdf name>.json` | PC: the watcher | App: Import | A conversion that failed, with homr's reason |
+| `requests/_status.json` | PC: the watcher | App: Import | What the PC is doing now, its queue, a heartbeat and recent results |
+| `inbox/` | You, and the app's PDF splitter | The watcher (adds new files to the Import new PDFs plan), `lento-library add` | New downloads and split pieces waiting to be filed |
 
 The naming rule matters: **a MusicXML file sits beside its PDF with the same name.** That pairing is how Lento knows
 which PDFs already have MusicXML. The full layout is in [library.md](library.md#layout).
@@ -134,7 +134,7 @@ This is the one flow that uses all three places.
 ```mermaid
 sequenceDiagram
     actor You
-    participant App as App: Convert PDF
+    participant App as App: Import
     participant Drive as Google Drive folder
     participant Watcher as PC: watcher
     participant homr as PC: Lento_ConvertPDF + homr
@@ -262,7 +262,7 @@ Written in TypeScript (JavaScript with types), built with Vite, tested with Vite
 | `src/core/library/` | The Google Drive connection: sign-in (`auth.ts`), Drive calls (`drive.ts`), reading the library and offline copies (`library.ts`), the shape of `library.json` (`model.ts`), the saved folder link (`connection.ts`) |
 | `src/practice/` | Practice: screen (`ui.ts`), playback and metronome (`player.ts`), recording (`recorder.ts`), pitch tracking (`pitch*.ts`), alignment and judging (`align.ts`, `analyze.ts`, `report.ts`), part picker (`parts.ts`), wait mode (`wait.ts`), speed trainer (`trainer.ts`), marks (`marks.ts`, `marks-view.ts`), headphone delay (`latency.ts`), phone layout (`layout.ts`, `focus.ts`) |
 | `src/library/` | Library: the screen (`ui.ts`) and the fast scrolling table (`table.ts`) |
-| `src/convert/` | Convert PDF: the screen (`ui.ts`) and working out the queue from `_status.json` (`queue.ts`) |
+| `src/convert/` | Import: the screen (`ui.ts`) and working out the queue from `_status.json` (`queue.ts`) |
 | `src/tuner/`, `src/settings/` | Tuner and Settings |
 | `public/sounds/` | The instrument sound files (built by `scripts/build_sounds.py`) |
 | `test/` | Automated tests, including synthetic cello recordings to check the feedback |

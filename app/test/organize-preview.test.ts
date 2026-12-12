@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { drivePreviewUrl, firstBars } from "../src/library/preview";
+import { drivePreviewUrl, firstBars } from "../src/import/preview";
 
 const score = (bars: number) =>
   `<score-partwise><part-list><score-part id="P1"><part-name>Cello</part-name></score-part></part-list><part id="P1">${Array.from({ length: bars }, (_, i) => `<measure number="${i + 1}"/>`).join("")}</part></score-partwise>`;

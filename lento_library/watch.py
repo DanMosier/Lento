@@ -115,8 +115,10 @@ class Status:
 class Batch:
     """Keeps _status.json up to date while a batch of PDFs converts: which one is converting, what's next."""
 
-    def __init__(self, status: Status, pdfs: list[Path]):
+    def __init__(self, status: Status, pdfs: list[Path], lib: Library | None = None):
         self.status = status
+        self.lib = lib  # given: the page being read goes to requests/_live/ for the app's Watch live
+        self.paths = {p.name: p for p in pdfs}
         self.order = [p.name for p in pdfs]  # conversion order: folder by folder, as convert_pdfs goes
         self.done: dict[str, tuple[bool, float | None]] = {}
         self.current: list[str] = []
@@ -131,6 +133,11 @@ class Batch:
 
     def folder(self, i: int, n: int, folder: Path, here: list[Path]) -> None:
         self.current = [p.name for p in here]
+        self.paths.update({p.name: p for p in here})
+        if self.lib and here:
+            from lento_library import live
+
+            live.start(self.lib, here[0])
         self.status.data.pop("page", None)
         self.started, self.started_at = now(), time.monotonic()
         self.write()
@@ -144,7 +151,20 @@ class Batch:
             self.status.data.pop("page", None)
             self.status.result(name, state == "converted", seconds, detail)
             self.started, self.started_at = now(), time.monotonic()  # the next PDF in the folder starts now
+            nxt = next((n for n in self.current if n not in self.done), None)
+            if self.lib and nxt in self.paths:
+                from lento_library import live
+
+                live.start(self.lib, self.paths[nxt])
             self.write()
+
+    def reorder(self, names: list[str]) -> None:
+        """The order convert_pdfs will go in from now (Prioritize in the app moves a PDF up, or adds one queued
+        after the batch began): the queue in _status.json shows it at once."""
+        upcoming = set(names)
+        self.order = [n for n in self.order if n not in upcoming] + list(names)  # started or done ones stay first
+        self.batch["total"] = len(self.order)
+        self.write()
 
     def removed(self, names: list[str]) -> None:
         """Taken off the queue in the app before their turn: they leave the batch without a result."""
@@ -157,6 +177,10 @@ class Batch:
         if name in self.current and name not in self.done:
             self.status.data["page"] = {"pdf": name, "page": page, "pages": pages}
             self.write()
+            if self.lib and name in self.paths:
+                from lento_library import live
+
+                live.page(self.lib, self.paths[name], page, pages)
 
     def tick(self) -> None:
         self.status.beat()
@@ -404,6 +428,21 @@ def check_scans(lib: Library, stop: threading.Event | None = None) -> dict:
     return n
 
 
+def clean_imports(lib: Library, stop: threading.Event | None = None) -> dict:
+    """Makes cleaned copies of poor scans waiting in the app's Import, for PDF review (lento_library/clean_scans.py)."""
+    from lento_library import clean_scans
+
+    try:
+        n = clean_scans.clean(lib, budget_s=SCAN_CHECK_BUDGET, stop=lambda: bool(stop and stop.is_set()) or bool(lib.requests()))
+    except Exception as e:  # e.g. Pillow missing: never let it stop the watcher
+        print(f"cleaning scans: {e}", flush=True)
+        return {"checked": 0, "made": 0, "left": 0, "failed": True}
+    if n["checked"]:
+        print(f"cleaning scans: looked at {n['checked']} PDF(s) waiting in Import, made {n['made']} cleaned cop"
+              + ("y" if n["made"] == 1 else "ies") + (f", {n['left']} to go" if n["left"] else ""), flush=True)
+    return n
+
+
 def auto_split_scan(lib: Library, stop: threading.Event | None = None) -> bool:
     """Reads new PDFs for "Find PDFs to split" without being asked, so suggestions are waiting in the app. Leaves it
     alone when it was stopped in the app. Returns whether PDFs are left to read."""
@@ -503,6 +542,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     rechecked = False  # scores converted earlier have been put through the converter's latest checks
     next_scan_check = 0.0  # when to grade PDFs before conversion again
     next_split_auto = 0.0  # when to read new PDFs for splitting again
+    next_clean = 0.0  # when to make cleaned copies of poor scans waiting in Import again
     turn = 0  # which background job's turn it is, when several are due
     scans_since_index = 0  # PDFs graded since library.json was last written
     last_index = time.monotonic()
@@ -538,12 +578,15 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             if pdfs:
                 pdfs.sort(key=lambda p: (str(p.parent), p.name))  # the order convert_pdfs works in
                 print(f"{len(pdfs)} PDF(s) queued", flush=True)
-                batch = Batch(status, pdfs)
+                batch = Batch(status, pdfs, lib)
                 failed = set(convert_pdfs(lib, pdfs, cmd, gpu, batch.folder, batch.line, batch.tick, requested_only=True, on_removed=batch.removed, stop=stop,
-                                         on_page=batch.page))
+                                         on_page=batch.page, on_order=batch.reorder))
                 if stop and stop.is_set():
                     break
                 batch.finish(failed)
+                from lento_library import live
+
+                live.clear(lib)
                 lib.write_index()
                 wrote = True
                 print(f"done: {len(pdfs) - len(failed)} converted, {len(failed)} failed", flush=True)
@@ -623,6 +666,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     ("details", next_details, True),
                     ("scan_check", next_scan_check, True),
                     ("split_auto", next_split_auto, True),
+                    ("clean", next_clean, True),
                 ) if ok and t >= when]
                 if due:
                     job = due[turn % len(due)]
@@ -644,6 +688,13 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     elif job == "split_auto":
                         scan_left = auto_split_scan(lib, stop)
                         next_split_auto = 0.0 if scan_left else time.monotonic() + BACKGROUND_RELOOK
+                    elif job == "clean":
+                        n = clean_imports(lib, stop)
+                        scan_left = n["left"] > 0
+                        next_clean = time.monotonic() + (LOOKUP_RETRY if n.get("failed") else 0 if scan_left else BACKGROUND_RELOOK)
+                        if n["checked"]:
+                            lib.write_index()  # PDF review shows the cleaned copies
+                            wrote = True
             fixes = lib.apply_fixes()  # scores corrected in the app's Review window
             if fixes:
                 print(f"applied fixes from the app: {', '.join(fixes)}", flush=True)
@@ -653,7 +704,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             # rebuilt above after a conversion or export, so this only fires for changes made by hand
             fp = lib.fingerprint()
             if fp != built and built is not None:  # files added, moved or renamed: grade and read the new ones soon
-                next_scan_check = next_split_auto = 0.0
+                next_scan_check = next_split_auto = next_clean = 0.0
             if fp != built and not wrote:
                 _, n = lib.write_index()
                 print(f"library changed: library.json rebuilt ({n} pieces)", flush=True)

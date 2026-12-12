@@ -3,12 +3,17 @@ app (Settings > Start fresh), done by the watcher on the PC, which holds the fil
 
 - every Approve / Reject from Convert PDF's Review (the <score>.review.json files beside the scores), and
 - every lock from Library > Details (catalog.csv's locked column), with each unlocked piece's last online check
-  forgotten, so it is looked up again.
+  forgotten, so it is looked up again,
+- every PDF approval from Import > PDF review (the <pdf>.import.json files), and
+- with "musicxml": true, every MusicXML Lento's own engines made (homr, Legato, Audiveris: source_of in
+  library.py), with its quality report, fixes and earlier copies, so those PDFs are converted again. MusicXML from
+  Flat, MuseScore, Soundslice or added by hand is never touched.
 
 Nothing is lost: first everything it is about to change goes into a zip in requests/backups/ (the review files with
-their folders, catalog.csv and details-check.json), and `lento-library start-fresh --restore <zip>` puts it back.
+their folders, catalog.csv, details-check.json and any MusicXML it deletes), and `lento-library start-fresh --restore
+<zip>` puts it back.
 
-The app leaves requests/reset__<id>.json: {"step": "start-fresh", "verdicts": true, "locks": true}. The answer goes
+The app leaves requests/reset__<id>.json: {"step": "start-fresh", "verdicts": true, "locks": true, "musicxml": true}. The answer goes
 to requests/_reset.json: {"recent": [{"id", "ok", "at", "message", "backup", "verdicts", "locks"}]}.
 """
 
@@ -19,7 +24,8 @@ import json
 import zipfile
 from pathlib import Path
 
-from lento_library.library import REQUESTS, REVIEW_SUFFIX, Library
+from lento_library.library import (IMPORT_SUFFIX, INTERNAL_ENGINES, KINDS, MUSESCORE, REQUESTS, REVIEW_SUFFIX, SOURCE_SUFFIX,
+                                   Library, source_of)
 
 REQ_PREFIX = "reset__"
 ANSWERS = "_reset.json"
@@ -32,16 +38,53 @@ def _now() -> str:
 
 
 def review_files(lib: Library) -> list[Path]:
-    return [p for folder in lib.folders() for p in sorted(folder.glob(f"*{REVIEW_SUFFIX}")) if p.is_file()]
+    return [p for folder in lib.folders() for suffix in (REVIEW_SUFFIX, IMPORT_SUFFIX)
+            for p in sorted(folder.glob(f"*{suffix}")) if p.is_file()]
 
 
-def backup(lib: Library, reviews: list[Path]) -> Path:
+def _software(path: Path) -> str:
+    from lento_library.library import score_size
+
+    return str(score_size(path).get("software") or "")
+
+
+def lento_scores(lib: Library) -> list[Path]:
+    """MusicXML that Lento's own engines read from a PDF (homr, Legato, Audiveris), never Flat, MuseScore,
+    Soundslice or a file added by hand. Only scores with their PDF beside them, so the PDF can be converted again."""
+    out = []
+    for folder in lib.folders():
+        files = [p for p in sorted(folder.iterdir()) if p.is_file()]
+        musescore = {p.stem for p in files if p.suffix.lower() in MUSESCORE}
+        pdfs = {p.stem for p in files if p.suffix.lower() == ".pdf"}
+        for p in files:
+            if KINDS.get(p.suffix.lower()) != "musicxml" or p.stem not in pdfs:
+                continue
+            by, engine = source_of(folder / f"{p.stem}{SOURCE_SUFFIX}", _software(p), p.stem in musescore,
+                                   folder / f"{p.stem}.quality.json", True)
+            if by == "lento" and engine in INTERNAL_ENGINES:
+                out.append(p)
+    return out
+
+
+def score_companions(xml: Path) -> list[Path]:
+    """A score and what describes it: quality report, verdict, source record, fixes, earlier copies."""
+    stem, name = xml.stem, xml.name
+    names = [name, f"{name}.fixed", f"{name}.orig", f"{name}.prev", f"{stem}.quality.json", f"{stem}{REVIEW_SUFFIX}",
+             f"{stem}{SOURCE_SUFFIX}"]
+    return [xml.with_name(n) for n in names if xml.with_name(n).is_file()]
+
+
+def backup(lib: Library, reviews: list[Path], scores: list[Path] | None = None) -> Path:
     """A zip of what start-fresh changes, in requests/backups/, named by the time."""
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
     out = lib.root / REQUESTS / BACKUPS / f"approvals-{stamp}.zip"
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for p in reviews:
+        seen = set()
+        for p in [*reviews, *(c for x in scores or [] for c in score_companions(x))]:
+            if p in seen:
+                continue
+            seen.add(p)
             z.write(p, p.relative_to(lib.root).as_posix())
         for name in ("catalog.csv", DETAILS_FILE):
             if (lib.root / name).is_file():
@@ -49,18 +92,20 @@ def backup(lib: Library, reviews: list[Path]) -> Path:
     return out
 
 
-def start_fresh(lib: Library, verdicts: bool = True, locks: bool = True) -> dict:
-    """Backs up, then clears the review verdicts and/or the Details locks. Returns what was done."""
+def start_fresh(lib: Library, verdicts: bool = True, locks: bool = True, musicxml: bool = False) -> dict:
+    """Backs up, then clears the review verdicts, the Details locks and (asked for) Lento's own MusicXML.
+    Returns what was done."""
     from lento_library import check_details
 
     reviews = review_files(lib) if verdicts else []
     catalog = lib.catalog()
     locked = sorted({r["piece_id"] for r in catalog if r.get("locked", "").strip().lower() in ("yes", "true", "1")}) if locks else []
-    out: dict = {"ok": True, "at": _now(), "verdicts": 0, "locks": 0}
-    if not reviews and not locked:
-        out["message"] = "nothing to clear: no approvals or locks"
+    scores = lento_scores(lib) if musicxml else []
+    out: dict = {"ok": True, "at": _now(), "verdicts": 0, "locks": 0, "musicxml": 0}
+    if not reviews and not locked and not scores:
+        out["message"] = "nothing to clear: no approvals, locks or converted MusicXML"
         return out
-    zip_path = backup(lib, reviews)
+    zip_path = backup(lib, reviews, scores)
     out["backup"] = zip_path.relative_to(lib.root).as_posix()
     cleared = 0
     for p in reviews:
@@ -70,6 +115,15 @@ def start_fresh(lib: Library, verdicts: bool = True, locks: bool = True) -> dict
         except OSError:
             pass
     out["verdicts"] = cleared
+    deleted = 0
+    for x in scores:
+        for p in score_companions(x):
+            try:
+                p.unlink()
+                deleted += p == x
+            except OSError:
+                pass
+    out["musicxml"] = deleted
     if locked:
         for r in catalog:
             if r["piece_id"] in locked:
@@ -82,8 +136,10 @@ def start_fresh(lib: Library, verdicts: bool = True, locks: bool = True) -> dict
         out["locks"] = len(locked)
     lib.write_index()
     out["rebuilt"] = True
-    out["message"] = (f"cleared {cleared} review verdict{'s' if cleared != 1 else ''} and unlocked {len(locked)} "
-                      f"piece{'s' if len(locked) != 1 else ''}; backup in {out['backup']}")
+    out["message"] = (f"cleared {cleared} approval{'s' if cleared != 1 else ''}, unlocked {len(locked)} "
+                      f"piece{'s' if len(locked) != 1 else ''}"
+                      + (f", deleted {deleted} MusicXML file{'s' if deleted != 1 else ''} Lento converted" if musicxml else "")
+                      + f"; backup in {out['backup']}")
     return out
 
 
@@ -122,7 +178,8 @@ def handle_requests(lib: Library) -> list[dict]:
             res = {"id": rid, "ok": False, "at": _now(), "message": f"unknown step '{req.get('step')}'"}
         else:
             try:
-                res = {"id": rid, **start_fresh(lib, req.get("verdicts", True) is not False, req.get("locks", True) is not False)}
+                res = {"id": rid, **start_fresh(lib, req.get("verdicts", True) is not False, req.get("locks", True) is not False,
+                                                req.get("musicxml") is True)}
             except Exception as e:  # never stop the watcher
                 res = {"id": rid, "ok": False, "at": _now(), "message": f"failed: {e}"}
         try:

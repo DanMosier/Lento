@@ -108,6 +108,36 @@ export class DriveLibrary {
   }
 
   /**
+   * Moves a queued PDF to the front: its request gets `priority` (now), and the PC converts the PDF given priority
+   * most recently next, even one it hadn't picked up yet (lento_library/cli.py next_folder). Returns false when the
+   * request can't be changed from here (made on the PC itself: Drive lets the app change only files it created).
+   */
+  async prioritizeConversion(piece: Piece, file: LibraryFile, when = new Date()): Promise<boolean> {
+    let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+    if (!requests) requests = (await this.drive.create(this.rootId, "requests")).id;
+    this.ids.set("requests", requests);
+    const name = requestName(file);
+    const had = await this.drive.child(requests, name);
+    let body: Record<string, unknown> = { piece_id: piece.id, pdf: file.name, requested: when.toISOString() };
+    if (had) {
+      try {
+        const old = JSON.parse(new TextDecoder().decode(await this.drive.download(had.id))) as unknown;
+        if (old && typeof old === "object") body = { ...body, ...(old as Record<string, unknown>) };
+      } catch {
+        /* an empty or odd request: written afresh */
+      }
+    }
+    body.priority = when.toISOString();
+    try {
+      if (had) await this.drive.update(had.id, body);
+      else await this.drive.create(requests, name, body);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Takes PDFs off the PC's queue by binning their request files. The PC skips a PDF whose request is gone, unless
    * it is already converting it. Returns the PDF names removed, and those whose request this app can't remove
    * (made by hand on the PC: Drive lets the app change only files it created).

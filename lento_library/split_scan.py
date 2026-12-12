@@ -190,16 +190,17 @@ def _stamp(p: Path) -> tuple[int, int]:
 
 
 def to_check(lib: Library, data: dict, pdfs: list[Path]) -> list[Path]:
-    """PDFs not checked yet, or changed since they were."""
-    out = []
-    for p in pdfs:
+    """PDFs not checked yet, or changed since they were, newest first (just imported ones reach PDF review soonest)."""
+    out: list[tuple[int, int, Path]] = []
+    for i, p in enumerate(pdfs):
         e = data["files"].get(key(p))
         try:
-            if not e or (e.get("size"), e.get("mtime")) != _stamp(p):
-                out.append(p)
+            stamp = _stamp(p)
+            if not e or (e.get("size"), e.get("mtime")) != stamp:
+                out.append((-stamp[1], i, p))
         except OSError:
             continue
-    return out
+    return [p for _, _, p in sorted(out)]
 
 
 def requests(lib: Library) -> list[Path]:

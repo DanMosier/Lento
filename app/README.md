@@ -40,7 +40,7 @@ with follow-up questions. Claude reads the report, not the recording. Each answe
 queue PDFs (one or a batch) for MusicXML conversion on your PC.
 Scores you've opened work offline. Setup: [docs/library.md](../docs/library.md).
 
-**Split a PDF** (in Convert PDF > Review > To split): a PDF holding several pieces opens as a grid of its pages; tap
+**Split a PDF** (in Import › PDF review › To split): a PDF holding several pieces opens as a grid of its pages; tap
 the page where each piece starts (the PDF's own bookmarks are suggested first), or press **Suggest splits** to have the
 pages read for where pieces start: an indented first line, a title block, a final barline before it, large text or a
 tempo word. Suggestions are dashed and say why; nothing is cut until you save. ✂ on a page opens it large, where a tap
@@ -110,7 +110,7 @@ screen. Features never import each other.
   instructions an AI model reads) and `ai-panel.ts` (the Ask Claude box),
   `parts.ts` (the part picker: practise, show, and hear each part with its own volume), `wait.ts` (wait mode's judging), `trainer.ts` (the speed trainer's rules), `marks.ts` and `marks-view.ts` (score marks), `layout.ts` (score size for the screen), `view.ts` (transpose and clef), `focus.ts` (the Hide controls mode), `recorder.ts`, `latency.ts` (headphone delay), `ui.ts`.
 - `src/library/` Library: browse and open scores. It hands a score to Practice with `requestOpenScore` from core.
-- `src/convert/` Convert PDF: queue PDFs for the PC's watcher and show its status; `review.ts` is the Review window,
+- `src/convert/` Import: queue PDFs for the PC's watcher and show its status; `review.ts` is the Review window,
   and `review-play.ts` plays the score being reviewed (loaded only when Play is pressed).
 - `src/split/` the PDF splitter: `plan.ts` (cuts, pieces and file names, like `lento_convertpdf/pdf_splitter.py`),
   `pdf.ts` (pdf.js: page pictures, bookmarks, copying pages), `crop.ts` (cutting a page partway down), `detect.ts`

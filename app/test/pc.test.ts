@@ -29,9 +29,9 @@ describe("which PC runs the PC jobs", () => {
     expect(pcSummary(status({ pc: "" }), NOW).name).toBe("Your PC");
     expect(ago("not a date", NOW)).toBe("at an unknown time");
   });
-  it("lists Convert PDF as needing the PC, and Practice, Tuner and Exercises as this device only", () => {
+  it("lists Import as needing the PC, and Practice, Tuner and Exercises as this device only", () => {
     const needs = Object.fromEntries(FEATURES.map((f) => [f.name, f.needs]));
-    expect(needs["Convert PDF"]).toContain("pc");
+    expect(needs["Import"]).toContain("pc");
     for (const n of ["Practice", "Tuner", "Exercises"]) expect(needs[n]).toEqual(["device"]);
   });
 });

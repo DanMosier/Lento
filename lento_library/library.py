@@ -43,6 +43,9 @@ INDEX_NAME = "library.json"
 CONVERT_SETTINGS = "lento-convert.json"  # the app's PDF conversion engine order and fallback; see engine_args in cli.py
 LISTS_NAME = "lento-lists.json"  # the app's favorites and setlists (collections); see app/src/core/library/lists.ts
 REVIEW_SUFFIX = ".review.json"  # <score>.review.json: approved or rejected in the app's Review window
+SOURCE_SUFFIX = ".source.json"  # <score stem>.source.json: who made the MusicXML ({"by": "lento", "engine": "homr"}), see add_source
+IMPORT_SUFFIX = ".import.json"  # <pdf stem>.import.json: the PDF itself approved in the app's Import > PDF review
+CLEANED = "_cleaned"  # <library>/_cleaned/<piece_id>/<pdf name>: cleaned copies of poor scans (lento_library/clean_scans.py)
 REQUESTS = "requests"
 CHECKS_FILE = "_checks.json"  # in requests/: which version of the converter's checks the library's scores went through
 SIZES_FILE = "_sizes.json"  # in requests/: each score's instrument and bar counts, so library.json is rebuilt without re-reading them
@@ -253,6 +256,8 @@ class Library:
         sizes = SizeCache(self.root / REQUESTS / SIZES_FILE)
         found = Discovered(self.root / REQUESTS / DISCOVERED_FILE)
         scans = scan_results(self.root)
+        splits = split_results(self.root)
+        cleaned = cleaned_results(self.root)
         pieces = []
         for folder in self.folders():
             pid = folder.name
@@ -272,12 +277,17 @@ class Library:
                 entry = file_entry(p, by_file.get(p.name))
                 found.note(p, entry, "discovered")
                 add_scan(entry, scans.get(f"{pid}/{p.name}"))
+                add_import(entry, folder / f"{p.stem}{IMPORT_SUFFIX}", splits.get(f"{pid}/{p.name}"), cleaned.get(f"{pid}/{p.name}"))
                 xml = xml_by_stem.get(p.stem)
                 if xml:
                     paired.add(xml.name)
                     entry["musicxml"] = xml.name
                     found.note(xml, entry, "musicxml_discovered")
-                    entry.update(sizes.of(xml))
+                    size = sizes.of(xml)
+                    software = size.pop("software", "")
+                    entry.update(size)
+                    add_source(entry, folder / f"{xml.stem}{SOURCE_SUFFIX}", software, p.stem in from_musescore,
+                               folder / f"{xml.stem}.quality.json", has_pdf=True)
                     level, note = quality_info(folder / f"{p.stem}.quality.json")
                     if p.stem in from_musescore:
                         entry["from"] = "musescore"  # exported by MuseScore: exact, nothing to check
@@ -302,7 +312,11 @@ class Library:
                 if x.name not in paired:
                     entry = file_entry(x, None)
                     found.note(x, entry, "discovered")
-                    entry.update(sizes.of(x))
+                    size = sizes.of(x)
+                    software = size.pop("software", "")
+                    entry.update(size)
+                    add_source(entry, folder / f"{x.stem}{SOURCE_SUFFIX}", software, x.stem in from_musescore,
+                               folder / f"{x.stem}.quality.json", has_pdf=False)
                     level, note = quality_info(folder / f"{x.stem}.quality.json")
                     if x.stem in from_musescore:
                         entry["from"] = "musescore"
@@ -389,7 +403,7 @@ class Library:
         """Before converting a PDF again: renames its MusicXML and the files that describe it (quality report,
         review verdict, unapplied fixes) to <name>.prev, so the converter makes a fresh one and the new score is
         reviewed afresh. Returns the files set aside, for put_back. An older .prev is replaced."""
-        names = [f"{pdf.stem}{ext}" for ext in (".musicxml", ".mxl", ".xml", ".quality.json", REVIEW_SUFFIX)]
+        names = [f"{pdf.stem}{ext}" for ext in (".musicxml", ".mxl", ".xml", ".quality.json", REVIEW_SUFFIX, SOURCE_SUFFIX)]
         names += [f"{n}.fixed" for n in names[:3]]
         moved = []
         for name in names:
@@ -406,6 +420,19 @@ class Library:
             dest = p.with_name(p.name.removesuffix(".prev"))
             if p.is_file() and not dest.exists():
                 p.replace(dest)
+
+    def request_priority(self, stem: str) -> str:
+        """When the app's Prioritize was pressed for a queued PDF (ISO time), or '' if it wasn't: the latest goes next."""
+        try:
+            data = json.loads((self.root / REQUESTS / f"convert__{stem}.json").read_text(encoding="utf-8") or "{}")
+        except (OSError, ValueError):
+            return ""
+        v = data.get("priority") if isinstance(data, dict) else None
+        return v if isinstance(v, str) and len(v) <= 40 else ""
+
+    def import_choice(self, pdf: Path) -> dict:
+        """The app's PDF review approval for this PDF ({"status": "approved", "use": "original" | "cleaned"}), or {}."""
+        return import_status(pdf.with_name(f"{pdf.stem}{IMPORT_SUFFIX}"))
 
     def is_requested(self, stem: str) -> bool:
         """Still queued: the app removes a request by deleting its file."""
@@ -547,6 +574,7 @@ class Library:
                         shutil.copyfile(work, target.with_name(target.name + ".part"))
                         os.replace(target.with_name(target.name + ".part"), target)
                     write_report(target, report)
+                    write_source(target, "soundslice")
                     (folder / f"{stem}{REVIEW_SUFFIX}").unlink(missing_ok=True)
                     found.unlink()
                     applied.append(f"{folder.name}/{target.name} ({OUTSIDE_READERS[tag]})")
@@ -602,7 +630,7 @@ class Library:
         if req.is_dir():  # a request queued or removed in the app changes a PDF's "requested" flag
             files += [p for p in req.iterdir() if p.name.startswith(("convert__", "failed__"))]
         for folder in self.folders():
-            files += [p for p in folder.iterdir() if p.suffix.lower() in KINDS or p.name.endswith(REVIEW_SUFFIX)]
+            files += [p for p in folder.iterdir() if p.suffix.lower() in KINDS or p.name.endswith((REVIEW_SUFFIX, IMPORT_SUFFIX))]
         out = []
         for p in files:
             try:
@@ -624,6 +652,7 @@ class Library:
 _SCORE_PART = re.compile(rb"<score-part[\s>]")
 _PART = re.compile(rb"<part[\s>]")
 _MEASURE = re.compile(rb"<measure[\s>/]([^>]*)")
+_SOFTWARE = re.compile(rb"<software>([^<]*)</software>")
 
 
 def score_size(path: Path) -> dict[str, int]:
@@ -651,7 +680,8 @@ def score_size(path: Path) -> dict[str, int]:
     end = data.find(b"</part>", start.end())
     first = data[start.end(): end if end > 0 else len(data)]
     bars = sum(1 for m in _MEASURE.finditer(first) if b'implicit="yes"' not in m.group(1))
-    return {"instruments": parts, "bars": bars}
+    soft = _SOFTWARE.search(data[:8000])
+    return {"instruments": parts, "bars": bars, "software": soft.group(1).decode("utf-8", "replace").strip()[:60] if soft else ""}
 
 
 class SizeCache:
@@ -666,7 +696,7 @@ class SizeCache:
             self.old = {}
         self.new: dict = {}
 
-    def of(self, p: Path) -> dict[str, int]:
+    def of(self, p: Path) -> dict:
         try:
             st = p.stat()
         except OSError:
@@ -674,8 +704,9 @@ class SizeCache:
         key = f"{p.parent.name}/{p.name}"
         stamp = [st.st_size, st.st_mtime_ns]
         hit = self.old.get(key)
-        if isinstance(hit, dict) and hit.get("stamp") == stamp:
+        if isinstance(hit, dict) and hit.get("stamp") == stamp and isinstance(hit.get("software"), str):
             size = {k: hit[k] for k in ("instruments", "bars") if isinstance(hit.get(k), int)}
+            size["software"] = hit["software"]
         else:
             size = score_size(p)
         self.new[key] = {"stamp": stamp, **size}
@@ -797,6 +828,114 @@ def review_status(path: Path) -> str:
     except (OSError, ValueError, AttributeError):
         return ""
     return status if status in ("approved", "rejected") else ""
+
+
+# MusicXML <software> names that mean one of Lento's own engines read it (older conversions have no .source.json)
+ENGINE_SOFTWARE = {"homr": "homr", "audiveris": "audiveris", "legato": "legato", "abc2xml": "legato"}
+INTERNAL_ENGINES = ("homr", "legato", "audiveris")  # Lento's own processing: Start fresh may delete these readings
+
+
+def read_source(path: Path) -> dict:
+    """<score stem>.source.json, written when Lento (or Soundslice, through apply_outside_readings) made the score."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) and isinstance(data.get("by"), str) else {}
+
+
+def source_of(record: Path, software: str, musescore: bool, quality: Path, has_pdf: bool) -> tuple[str, str]:
+    """Who made a MusicXML, and with which engine: ("lento", "homr"), ("flat", ""), ("musescore", ""),
+    ("soundslice", "") or ("added", "") for a file put in the library by hand. The record beside the score says for
+    certain; without one (older files) the score's own <software> tag and the quality report are the evidence."""
+    if musescore:
+        return "musescore", ""
+    rec = read_source(record)
+    if rec:
+        by = rec["by"] if rec["by"] in ("lento", "flat", "soundslice", "added") else "added"
+        engine = rec.get("engine") if isinstance(rec.get("engine"), str) else ""
+        if by == "lento" and engine == "flat":
+            return "flat", ""
+        return by, engine
+    soft = software.lower()
+    if "soundslice" in soft:
+        return "soundslice", ""
+    for key, engine in ENGINE_SOFTWARE.items():
+        if key in soft:
+            return "lento", engine
+    try:
+        q = json.loads(quality.read_text(encoding="utf-8"))
+        text = json.dumps(q.get("problems") or [])
+        if "Soundslice" in text:
+            return "soundslice", ""
+    except (OSError, ValueError, AttributeError):
+        pass
+    return "added", ""
+
+
+def add_source(entry: dict, record: Path, software: str, musescore: bool, quality: Path, has_pdf: bool) -> None:
+    by, engine = source_of(record, software, musescore, quality, has_pdf)
+    entry["made_by"] = by
+    if engine:
+        entry["engine"] = engine
+
+
+def write_source(xml: Path, by: str, engine: str = "") -> None:
+    """Notes who made a MusicXML, beside it, so the library knows a conversion from a file added by hand."""
+    data = {"by": by, **({"engine": engine} if engine else {}), "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+    try:
+        xml.with_name(f"{xml.stem}{SOURCE_SUFFIX}").write_text(json.dumps(data) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def import_status(path: Path) -> dict:
+    """The app's Import > PDF review verdict saved beside a PDF: {"status": "approved", "use": ...}, or {}."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or data.get("status") != "approved":
+        return {}
+    return {"status": "approved", "use": data.get("use") if data.get("use") in ("original", "cleaned") else ""}
+
+
+def _results(root: Path, name: str) -> dict[str, dict]:
+    try:
+        data = json.loads((root / REQUESTS / name).read_text(encoding="utf-8"))
+        files = data.get("files") if isinstance(data, dict) else None
+        return files if isinstance(files, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def split_results(root: Path) -> dict[str, dict]:
+    """The split scan's reading of each PDF (lento_library/split_scan.py), by <piece_id>/<pdf name>."""
+    return _results(root, "_split_scan.json")
+
+
+def cleaned_results(root: Path) -> dict[str, dict]:
+    """Cleaned copies made for import (lento_library/clean_scans.py), by <piece_id>/<pdf name>."""
+    return _results(root, "_cleaned.json")
+
+
+def add_import(entry: dict, verdict: Path, split: dict | None, cleaned: dict | None) -> None:
+    """Puts what Import shows into a PDF's library.json entry: approved in PDF review, the split check's reading,
+    and the cleaned copy, if one was made."""
+    v = import_status(verdict)
+    if v:
+        entry["pdf_review"] = "approved"
+        if v["use"]:
+            entry["pdf_use"] = v["use"]
+    if isinstance(split, dict) and not split.get("error"):
+        entry["split_checked"] = True
+        n = split.get("pieces")
+        if isinstance(n, int) and n >= 2:
+            entry["split_pieces"] = n
+    if isinstance(cleaned, dict) and cleaned.get("file"):
+        entry["cleaned"] = str(cleaned.get("note") or "cleaned")[:QUALITY_NOTE_MAX]
+    elif isinstance(cleaned, dict) and cleaned.get("checked"):
+        entry["cleaned"] = ""  # looked at: nothing to clean
 
 
 def quality_level(path: Path) -> str:

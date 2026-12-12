@@ -144,7 +144,7 @@ flowchart TD
 On each phone, tablet or PC browser, open the app, go to **Settings > Google Drive library**, paste the Drive link
 of the library folder and press **Connect to Google Drive**. Details: [library.md, In the app](library.md#in-the-app).
 
-To test the whole chain, open **Convert PDF** in the app, queue one PDF, and watch the tray icon turn amber.
+To test the whole chain, open **Import** in the app, queue one PDF, and watch the tray icon turn amber.
 
 ## Updating
 

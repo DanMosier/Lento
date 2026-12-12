@@ -22,7 +22,7 @@
       <nav class="home-grid" aria-label="Features">
         <button type="button" class="home-card" data-go="practice"><strong>Practice</strong><span>Play along slowly, loop passages, record and get note-by-note feedback</span><small class="where where-device">This device</small></button>
         <button type="button" class="home-card" data-go="library"><strong>Library</strong><span>Your scores in Google Drive, ready to practise on any device</span><small class="where where-drive">Google Drive</small></button>
-        <button type="button" class="home-card" data-go="convert"><strong>Convert PDF</strong><span>Queue PDFs to turn into MusicXML on your PC</span><small class="where where-pc">Needs your PC</small></button>
+        <button type="button" class="home-card" data-go="convert"><strong>Import</strong><span>Bring in new PDFs, review them, and convert them to MusicXML on your PC</span><small class="where where-pc">Needs your PC</small></button>
         <button type="button" class="home-card" data-go="exercises"><strong>Exercises</strong><span>Make scales, arpeggios and Galamian practice days in any key</span><small class="where where-device">This device</small></button>
         <button type="button" class="home-card" data-go="tuner"><strong>Tuner</strong><span>Tune your strings and play reference notes</span><small class="where where-device">This device</small></button>
         <button type="button" class="home-card" data-go="settings"><strong>Settings</strong><span>Library connection, your PC, tuning, headphone delay and instrument sounds</span></button>
@@ -269,8 +269,6 @@
         </div>
         <div class="lib-view-btns">
         <button id="lib-sets-open" type="button">Setlists</button>
-        <button id="lib-org-open" type="button" title="File new downloads: check the names your PC picked, change them, and file them">To file</button>
-        <button id="lib-det-open" type="button" title="Check each piece's title and details against IMSLP, and lock the ones you approve">Details</button>
         </div>
       </div>
       <div class="lib-filters">
@@ -303,76 +301,6 @@
         </div>
         <div id="lib-sets-body"></div>
         <p id="lib-sets-sync" class="hint lib-sets-sync"></p>
-      </dialog>
-      <dialog id="lib-org" class="lib-detail lib-sets lib-org" aria-labelledby="lib-org-title">
-        <div class="lib-detail-top lib-sets-top">
-          <h2 id="lib-org-title">File new downloads</h2>
-          <button id="lib-org-close" type="button" aria-label="Close">✕</button>
-        </div>
-        <div class="org-head">
-          <div class="org-pick">
-            <select id="lib-org-batch" aria-label="Folder to file"></select>
-            <p id="lib-org-pc" class="org-pc" role="status" aria-live="polite"></p>
-            <button id="lib-org-replan" type="button" title="Ask your PC to look for files added since, and suggest names for them">Look for new files</button>
-          </div>
-          <div class="cv-tabs org-tabs" role="tablist" aria-label="Show">
-            <button type="button" role="tab" data-show="move" aria-selected="true">To file <span class="lib-count"></span></button>
-            <button type="button" role="tab" data-show="check" aria-selected="false">To check <span class="lib-count"></span></button>
-            <button type="button" role="tab" data-show="skip" aria-selected="false">Skipped <span class="lib-count"></span></button>
-            <button type="button" role="tab" data-show="edited" aria-selected="false" hidden>Changed <span class="lib-count"></span></button>
-            <button type="button" role="tab" data-show="problems" aria-selected="false" hidden>To fix <span class="lib-count"></span></button>
-          </div>
-          <input id="lib-org-search" type="search" placeholder="Search file names and ids" aria-label="Search" />
-        </div>
-        <p id="lib-org-hint" class="hint org-hint"></p>
-        <ul id="lib-org-list" class="org-list"></ul>
-        <details id="lib-org-filed" class="org-filed">
-          <summary>More: undo a filing, start over</summary>
-          <ul id="lib-org-filed-list" class="org-filed-list"></ul>
-          <p class="hint">Start over makes a new plan with your PC's latest guesses for every file not yet filed.</p>
-          <button id="lib-org-fresh" type="button">Start the plan over</button>
-        </details>
-        <div class="org-foot">
-          <p id="lib-org-status" class="status" role="status" aria-live="polite"></p>
-          <button id="lib-org-unstick" type="button" class="org-unstick" hidden>Stop waiting</button>
-          <div id="lib-org-confirm" class="org-confirm" hidden>
-            <p id="lib-org-confirm-text"></p>
-            <div class="org-actions"><button id="lib-org-no" type="button">Cancel</button><button id="lib-org-yes" type="button" class="primary">Yes, file them</button></div>
-          </div>
-          <div id="lib-org-actions" class="org-actions">
-            <button id="lib-org-save" type="button" disabled>Save changes</button>
-            <button id="lib-org-apply" type="button" class="primary" disabled>File these</button>
-          </div>
-        </div>
-      </dialog>
-      <dialog id="lib-det" class="lib-detail lib-sets lib-org lib-det" aria-labelledby="lib-det-title">
-        <div class="lib-detail-top lib-sets-top">
-          <h2 id="lib-det-title">Check details</h2>
-          <button id="lib-det-close" type="button" aria-label="Close">✕</button>
-        </div>
-        <div class="org-head">
-          <p id="lib-det-progress" class="org-pc det-progress" role="status" aria-live="polite"></p>
-          <div class="cv-tabs org-tabs" role="tablist" aria-label="Show">
-            <button type="button" role="tab" data-show="review" aria-selected="true">Review <span class="lib-count"></span></button>
-            <button type="button" role="tab" data-show="same" aria-selected="false">Same <span class="lib-count"></span></button>
-            <button type="button" role="tab" data-show="none" aria-selected="false">Not found <span class="lib-count"></span></button>
-            <button type="button" role="tab" data-show="locked" aria-selected="false">🔒 Locked <span class="lib-count"></span></button>
-          </div>
-          <input id="lib-det-search" type="search" placeholder="Search titles and composers" aria-label="Search" />
-        </div>
-        <p id="lib-det-hint" class="hint org-hint"></p>
-        <ul id="lib-det-list" class="org-list"></ul>
-        <div class="org-foot">
-          <p id="lib-det-status" class="status" role="status" aria-live="polite"></p>
-          <div id="lib-det-confirm" class="org-confirm" hidden>
-            <p id="lib-det-confirm-text"></p>
-            <div class="org-actions"><button id="lib-det-no" type="button">Cancel</button><button id="lib-det-yes" type="button" class="primary">Yes</button></div>
-          </div>
-          <div id="lib-det-actions" class="org-actions">
-            <button id="lib-det-tick-sure" type="button">Tick sure ones</button>
-            <button id="lib-det-lock" type="button" class="primary" disabled>Lock ticked</button>
-          </div>
-        </div>
       </dialog>
     </div>
 
@@ -413,17 +341,101 @@
       <p class="tuner-settings"><label>Tuning A = <input id="tuner-a4" type="number" min="400" max="480" step="0.5" value="440" /> Hz</label></p>
     </section>
     </div>
-    <div id="view-convert" class="view" aria-label="Convert PDF" hidden>
-      <div class="bar">
-        <input id="cv-search" type="search" placeholder="Search PDFs without MusicXML" aria-label="Search PDFs" />
-        <button id="cv-refresh" type="button">Refresh</button>
+    <div id="view-convert" class="view" aria-label="Import" hidden>
+      <div class="bar imp-bar">
+        <div class="cv-tabs imp-stages" role="tablist" aria-label="Import">
+          <button id="imp-tab-new" type="button" role="tab" aria-selected="true" aria-controls="imp-new"><span class="imp-step">1</span><span class="imp-long">Import new PDFs</span><span class="imp-short">Import</span><span class="imp-count"></span></button>
+          <button id="imp-tab-review" type="button" role="tab" aria-selected="false" aria-controls="imp-review"><span class="imp-step">2</span><span class="imp-long">PDF review</span><span class="imp-short">Review</span><span class="imp-count"></span></button>
+          <button id="imp-tab-convert" type="button" role="tab" aria-selected="false" aria-controls="imp-convert"><span class="imp-step">3</span>Convert<span class="imp-count"></span></button>
+        </div>
+        <button id="cv-refresh" type="button" aria-label="Refresh" title="Refresh: load the library list again"><span class="imp-long">Refresh</span><span class="imp-short" aria-hidden="true">↻</span></button>
       </div>
       <p id="cv-status" class="status" role="status" aria-live="polite"></p>
-      <section class="page">
-        <p id="cv-setup-hint" class="hint" hidden>Add your Google Drive library folder in <button type="button" class="link" data-go="settings">Settings</button> first.</p>
+      <p id="cv-setup-hint" class="hint imp-setup" hidden>Add your Google Drive library folder in <button type="button" class="link" data-go="settings">Settings</button> first.</p>
+      <div id="imp-new" class="imp-stage" role="tabpanel" aria-labelledby="imp-tab-new">
+      <section id="lib-org" class="imp-panel lib-org" aria-labelledby="lib-org-title">
+        <h2 id="lib-org-title" class="imp-h">New PDFs</h2>
+        <p class="hint imp-about">New downloads and split pieces. Your PC has looked each one up and suggests a name. Check them, change any, then import them: your PC files them in the library, grades the scan, cleans a poor one and checks whether it holds several pieces. Then they wait for you in PDF review.</p>
+        <div class="org-head">
+          <div class="org-pick">
+            <select id="lib-org-batch" aria-label="Folder to file"></select>
+            <p id="lib-org-pc" class="org-pc" role="status" aria-live="polite"></p>
+            <button id="lib-org-replan" type="button" title="Ask your PC to look for files added since, and suggest names for them">Look for new files</button>
+          </div>
+          <div class="cv-tabs org-tabs" role="tablist" aria-label="Show">
+            <button type="button" role="tab" data-show="move" aria-selected="true">To import <span class="lib-count"></span></button>
+            <button type="button" role="tab" data-show="check" aria-selected="false">To check <span class="lib-count"></span></button>
+            <button type="button" role="tab" data-show="skip" aria-selected="false">Skipped <span class="lib-count"></span></button>
+            <button type="button" role="tab" data-show="edited" aria-selected="false" hidden>Changed <span class="lib-count"></span></button>
+            <button type="button" role="tab" data-show="problems" aria-selected="false" hidden>To fix <span class="lib-count"></span></button>
+          </div>
+          <input id="lib-org-search" type="search" placeholder="Search file names and ids" aria-label="Search" />
+        </div>
+        <p id="lib-org-hint" class="hint org-hint"></p>
+        <ul id="lib-org-list" class="org-list"></ul>
+        <details id="lib-org-filed" class="org-filed">
+          <summary>More: undo an import, start over</summary>
+          <ul id="lib-org-filed-list" class="org-filed-list"></ul>
+          <p class="hint">Start over makes a new plan with your PC's latest guesses for every file not yet filed.</p>
+          <button id="lib-org-fresh" type="button">Start the plan over</button>
+        </details>
+        <div class="org-foot">
+          <p id="lib-org-status" class="status" role="status" aria-live="polite"></p>
+          <button id="lib-org-unstick" type="button" class="org-unstick" hidden>Stop waiting</button>
+          <div id="lib-org-confirm" class="org-confirm" hidden>
+            <p id="lib-org-confirm-text"></p>
+            <div class="org-actions"><button id="lib-org-no" type="button">Cancel</button><button id="lib-org-yes" type="button" class="primary">Yes, import them</button></div>
+          </div>
+          <div id="lib-org-actions" class="org-actions">
+            <button id="lib-org-save" type="button" disabled>Save changes</button>
+            <button id="lib-org-apply" type="button" class="primary" disabled>Import these</button>
+          </div>
+        </div>
+      </section>
+        <section id="imp-checking" class="imp-checking" aria-labelledby="imp-checking-title">
+          <h3 id="imp-checking-title" class="cv-h">Checking on your PC</h3>
+          <p id="imp-checking-hint" class="hint"></p>
+          <ul id="imp-checking-list" class="cv-list imp-checking-list"></ul>
+          <div class="tools"><button id="imp-checking-more" type="button" hidden>Show more</button><button id="imp-checking-skip" type="button" hidden>Review them now anyway</button></div>
+        </section>
+      </div>
+      <div id="imp-review" class="imp-stage" role="tabpanel" aria-labelledby="imp-tab-review" hidden>
+      <section id="lib-det" class="imp-panel lib-org lib-det" aria-labelledby="lib-det-title">
+        <h2 id="lib-det-title" class="imp-h">PDF review</h2>
+        <div class="org-head">
+          <p id="lib-det-progress" class="org-pc det-progress" role="status" aria-live="polite"></p>
+          <div class="cv-tabs org-tabs" role="tablist" aria-label="Show">
+            <button type="button" role="tab" data-show="review" aria-selected="true">To review <span class="lib-count"></span></button>
+            <button type="button" role="tab" data-show="approved" aria-selected="false">Approved <span class="lib-count"></span></button>
+            <button type="button" role="tab" data-show="all" aria-selected="false">All pieces <span class="lib-count"></span></button>
+          </div>
+          <div class="imp-review-tools">
+            <input id="lib-det-search" type="search" placeholder="Search titles and composers" aria-label="Search" />
+            <button id="cv-split-open" type="button">To split</button>
+          </div>
+        </div>
+        <p id="lib-det-hint" class="hint org-hint"></p>
+        <ul id="lib-det-list" class="org-list"></ul>
+        <div class="org-foot">
+          <p id="lib-det-status" class="status" role="status" aria-live="polite"></p>
+          <div id="lib-det-confirm" class="org-confirm" hidden>
+            <p id="lib-det-confirm-text"></p>
+            <div class="org-actions"><button id="lib-det-no" type="button">Cancel</button><button id="lib-det-yes" type="button" class="primary">Yes</button></div>
+          </div>
+          <div id="lib-det-actions" class="org-actions">
+            <button id="lib-det-tick-sure" type="button">Tick all</button>
+            <button id="lib-det-lock" type="button" class="primary" disabled>Approve ticked</button>
+          </div>
+        </div>
+      </section>
+      </div>
+      <section id="imp-convert" class="page imp-stage" role="tabpanel" aria-labelledby="imp-tab-convert" hidden>
+        <div class="imp-convert-bar">
+          <input id="cv-search" type="search" placeholder="Search approved PDFs" aria-label="Search PDFs" />
+        </div>
         <div id="cv-pc" class="cv-pc" aria-live="polite"></div>
-        <div class="cv-tabs" role="tablist" aria-label="Convert PDF">
-          <button id="cv-tab-pick" type="button" role="tab" aria-selected="true" aria-controls="cv-pick">Choose PDFs</button>
+        <div class="cv-tabs" role="tablist" aria-label="Convert">
+          <button id="cv-tab-pick" type="button" role="tab" aria-selected="true" aria-controls="cv-pick">To convert</button>
           <button id="cv-tab-queue" type="button" role="tab" aria-selected="false" aria-controls="cv-queue">Queue</button>
           <button id="cv-tab-review" type="button" role="tab" aria-selected="false" aria-controls="cv-reviews">Review</button>
         </div>
@@ -454,7 +466,6 @@
               <option value="rejected">Rejected</option>
               <option value="all">All conversions</option>
             </select>
-            <button id="cv-split-open" type="button" hidden>To split</button>
           </div>
           <div class="tools cv-rv-pick">
             <button id="cv-rv-all" type="button">Select all</button>
@@ -476,6 +487,14 @@
           </div>
           <h3 class="cv-h">Converting now</h3>
           <ul id="cv-q-now" class="cv-list"></ul>
+          <div id="cv-live" class="cv-live" hidden>
+            <button id="cv-live-toggle" type="button" aria-pressed="false" aria-controls="cv-live-body">Watch live</button>
+            <div id="cv-live-body" class="cv-live-body" hidden>
+              <p id="cv-live-text" class="hint" aria-live="polite"></p>
+              <img id="cv-live-page" class="cv-live-page" alt="The page your PC is reading" hidden />
+              <div id="cv-live-bars" class="cv-live-bars" hidden></div>
+            </div>
+          </div>
           <div class="tools cv-q-tools">
             <button id="cv-q-all" type="button">Select all</button>
             <button id="cv-q-none" type="button">Clear</button>
@@ -493,12 +512,12 @@
           <p class="hint">This page checks on your PC every 15 seconds while it's open.</p>
         </div>
         <details class="cv-box">
-          <summary>How converting works</summary>
-          <p>Reading a PDF into MusicXML (with homr) needs your PC's graphics card, so it runs there, not on the phone. This screen leaves a small note in the library's <code>requests/</code> folder for each PDF you queue.</p>
+          <summary>How importing works</summary>
+          <p>Reading a PDF into MusicXML needs your PC's graphics card, so the heavy work runs there, not on the phone. This screen leaves small notes in the library's <code>requests/</code> folder, and the PC's watcher (set up once with <code>lento-library watch --install</code>) does the rest whenever the PC is on.</p>
           <ol>
-            <li>On your PC, the watcher converts queued PDFs by itself whenever the PC is on. Set it up once, in the library folder: <code>lento-library watch --install</code>. Without it, run <code>lento-library convert</code> by hand (or <code>lento-library convert --missing</code> for every PDF without MusicXML).</li>
-            <li>It saves each MusicXML beside its PDF with the same name, then rebuilds <code>library.json</code>.</li>
-            <li>Press Refresh here or in the Library, and the new scores are ready to practise.</li>
+            <li><strong>Import new PDFs:</strong> new downloads (and pieces you split) get a name your PC looked up. Import them and the PC files them, grades the scan, makes a cleaned copy of a poor one and checks whether the PDF holds several pieces.</li>
+            <li><strong>PDF review:</strong> check the details against what IMSLP says, compare the original with the cleaned copy, split a book, then approve the PDF. Approving locks its details and marks the PDF ready.</li>
+            <li><strong>Convert:</strong> queue approved PDFs for your PC, watch it read them, then review each MusicXML against its PDF. Press Refresh here or in the Library to see new scores.</li>
           </ol>
         </details>
       </section>
@@ -676,7 +695,9 @@
         <p class="hint">When more than one engine reads a PDF, your PC keeps the reading that looks best: fewer flags first, then the higher share of bars that look right; on a tie, the engine higher in the list. Review says which engines were tried. Trying another engine adds its time to that PDF, so a slow engine second makes flagged PDFs take longer. Changes apply from your PC's next conversion.</p>
 
         <h2 id="set-fresh-head">Start fresh</h2>
-        <p class="hint">Clears every Approve and Reject in Convert PDF › Review and every lock in Library › Details, so every score goes through the new checks again. Your PC saves a backup first (in <code>requests/backups/</code>) and can put it back with <code>lento-library start-fresh --restore</code>.</p>
+        <p class="hint">Clears every approval in Import (PDF review, and Approve and Reject in Convert › Review) and every details lock, so every PDF and score goes through the checks again. Your PC saves a backup first (in <code>requests/backups/</code>) and can put it back with <code>lento-library start-fresh --restore</code>.</p>
+        <label class="check"><input id="set-fresh-xml" type="checkbox" checked /> <span id="set-fresh-xml-text">Also delete the MusicXML Lento converted itself (homr, Legato, Audiveris)</span></label>
+        <p class="hint">Their PDFs go back through Import and are converted again. MusicXML from Flat, MuseScore or Soundslice, and files you added by hand, are kept. Deleted files go in the backup too.</p>
         <div class="tools"><button id="set-fresh" type="button">Start fresh…</button><button id="set-fresh-cancel" type="button" hidden>Cancel</button></div>
         <p id="set-fresh-status" class="status" role="status" aria-live="polite"></p>
 

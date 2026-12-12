@@ -261,10 +261,10 @@ written until you press Split, and the original is never changed. Check the prop
 
 The pieces go to a new folder beside the PDF, or to `inbox/` for a PDF in a Lento library's `pieces/`.
 
-The app can split a PDF too, on a phone as well as the PC: in Convert PDF > Review > To split, press Split on a
+The app can split a PDF too, on a phone as well as the PC: in Import › PDF review › To split, press Split on a
 flagged PDF. It names the pieces and folder the same way and saves them to the library's `inbox/` in Drive. It can
 suggest where pieces start (Suggest splits) and cut a page partway down, between two lines of music, like this tool.
-Within about 30 seconds the PC's watcher adds the saved pieces to Library > To file, one batch per split PDF
+Within about 30 seconds the PC's watcher adds the saved pieces to Import › Import new PDFs, one batch per split PDF
 (`inbox/<name> (split)`), so they can be named and filed from the phone.
 
 ## Tests

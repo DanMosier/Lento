@@ -1,14 +1,15 @@
 /**
- * The Convert PDF screen: pick PDFs in the library that have no MusicXML yet and queue them for your PC.
+ * Import › Convert: queue PDFs approved in PDF review for your PC, follow the queue, and review each MusicXML.
  * The conversion itself (homr, which needs the PC's graphics card) runs there with `lento-library convert`;
- * this screen writes the small request files it picks up and shows what is waiting and what is done.
+ * this tab writes the small request files it picks up and shows what is waiting and what is done. It also loads the
+ * library index for the whole Import screen (import/ui.ts reads it through currentIndex).
  */
-import { $ } from "../core/app";
+import { $, store } from "../core/app";
 import { library, libraryChanged, onLibraryChanged, reconvertHere, requestedHere, reviewedHere } from "../core/library/connection";
 import { timed } from "../core/perf";
 import type { LibraryFile, LibraryIndex, Piece } from "../core/library/model";
 import { fold, musicxmlOf, pcOnline, requestName, requestNameOf, type PcStatus } from "../core/library/model";
-import { buildQueue, duration, item, namesOf, type Names, type QueueItem } from "./queue";
+import { applyPriority, buildQueue, duration, item, namesOf, tidyPriority, type Names, type QueueItem } from "./queue";
 import type { ReviewItem } from "./review";
 import { saveVerdict, type Verdict } from "./verdict";
 import { flagged, isFlagged, recentlyDone, setSplit, type SplitEntry, type SplitList } from "./split-list";
@@ -17,6 +18,9 @@ import { lastPc } from "../core/pc";
 import type { Cut } from "../split/plan";
 import { initScan, openScan, renderScan } from "./split-scan-ui";
 import { scanBadge } from "./scan-grade";
+import { approvedHere } from "../import/approved";
+import { isApproved, sourceLabel, tidyApproved } from "../import/stage";
+import { renderLive } from "./live";
 
 const SHOWN = 200;
 
@@ -81,6 +85,8 @@ let names: Names = new Map();
 let pc: PcStatus | null = null; // the watcher's last status
 const removedHere = new Set<string>(); // PDF names taken off the queue on this device (until the index says so too)
 const qSelected = new Set<string>(); // PDF names ticked in the Queue tab
+const PRIO_KEY = "convert.priority";
+let prioritized: Record<string, string> = store.get<Record<string, string>>(PRIO_KEY) ?? {}; // Prioritize pressed here: PDF name -> when
 let removable: string[] = []; // the PDF names that have a checkbox right now
 const selected = new Map<string, Item>(); // by request file name
 const retrySel = new Map<string, Item>(); // failed ones ticked for "Try again", kept apart from the main selection
@@ -155,6 +161,8 @@ function prune(sel: Map<string, Item>, offer: Item[]): void {
 function render(): void {
   if (!index) return;
   const mine = requestedHere.all();
+  const approved = approvedHere.all();
+  let inReview = 0;
   const todo: Item[] = [];
   const failed: Item[] = [];
   const waiting: Item[] = [];
@@ -166,6 +174,7 @@ function render(): void {
       if (xml) done++;
       else if ((file.requested || mine.has(requestName(file))) && !removedHere.has(file.name)) waiting.push({ piece, file });
       else if (file.convert_failed) failed.push({ piece, file }); // set apart, so "Select all shown" can't pick them
+      else if (file.from !== "musescore" && !isApproved(file, approved)) inReview++; // still in PDF review
       else todo.push({ piece, file });
     }
   const q = fold(ui.search.value.trim());
@@ -178,10 +187,13 @@ function render(): void {
   updateGo();
 
   ui.counts.textContent =
-    `${todo.length} PDFs without MusicXML · ${waiting.length} waiting for your PC · ${done} converted` + (failed.length ? ` · ${failed.length} failed` : "");
+    `${todo.length} approved PDFs to convert · ${waiting.length} waiting for your PC · ${done} converted` +
+    (failed.length ? ` · ${failed.length} failed` : "") +
+    (inReview ? ` · ${inReview} still in PDF review` : "");
   ui.todo.replaceChildren(...allVisible.map((it) => checkRow(it, selected, label(it)[1], updateGo)));
   if (shown.length > SHOWN) ui.todo.append(li(`…and ${shown.length - SHOWN} more. Search to narrow the list.`));
-  if (!todo.length) ui.todo.append(li(failed.length ? "Every other PDF has MusicXML." : "Every PDF in the library has MusicXML."));
+  if (!todo.length)
+    ui.todo.append(li(inReview ? "Nothing approved to convert. Approve PDFs in PDF review and they show up here." : failed.length ? "Every other PDF has MusicXML." : "Every PDF in the library has MusicXML."));
 
   const failedShown = failed.filter(match);
   ui.failedBox.hidden = !failed.length;
@@ -284,7 +296,8 @@ function drawReviews(all: ReviewItem[], mine: Record<string, string>, here: Reco
   }
   const rows = list.slice(0, SHOWN).map((it, i) => {
     const redo = reconverting(it, here);
-    const row = li(it.piece.title, [it.piece.composer, it.xml.edition || it.xml.variant].filter(Boolean).join(" · "));
+    const made = sourceLabel(it.pdf ?? it.xml);
+    const row = li(it.piece.title, [it.piece.composer, it.xml.edition || it.xml.variant, made].filter(Boolean).join(" · "));
     const verdictNow = v(it);
     const badge = redo ? "reconverting" : verdictNow || (it.xml.quality === "UNRELIABLE" ? "unreliable" : it.xml.quality === "REVIEW" ? "review" : "");
     if (toSplit(it))
@@ -471,7 +484,7 @@ function splitRow(e: SplitEntry): HTMLLIElement {
  * Opens the splitter (its own module, loaded now) on a flagged PDF, or one the PC's scan suggested (with the cuts it
  * found already in place); saving marks it done.
  */
-async function openSplit(piece: Piece, file: LibraryFile, e: Pick<SplitEntry, "piece" | "pdf" | "title">, cuts?: Cut[]): Promise<void> {
+export async function openSplit(piece: Piece, file: LibraryFile, e: Pick<SplitEntry, "piece" | "pdf" | "title">, cuts?: Cut[]): Promise<void> {
   const lib = library();
   if (!lib) return;
   try {
@@ -680,6 +693,8 @@ async function load(fromDrive: boolean): Promise<void> {
     if (fromDrive) status("Loading the library from Google Drive…");
     index = fromDrive ? await lib.loadIndex() : await lib.cachedIndex();
     names = namesOf(index);
+    if (index) approvedHere.save(tidyApproved(approvedHere.all(), index.pieces));
+    for (const fn of indexListeners) fn();
     if (!index) status("Press Refresh to load your library from Google Drive.");
     else {
       status(index.generated ? `Library index from ${new Date(index.generated).toLocaleString()}.` : "");
@@ -728,9 +743,10 @@ function queueRow(it: QueueItem, extra?: string): HTMLLIElement {
   return li(it.title, [it.sub, extra].filter(Boolean).join(" · "));
 }
 
-/** A queued piece with a checkbox, for "Remove from queue". */
-function pickRow(it: QueueItem, prefix = ""): HTMLLIElement {
+/** A queued piece with a checkbox, for "Remove from queue", and (unless it's next already) a Prioritize button. */
+function pickRow(it: QueueItem, prefix = "", canPrioritize = true): HTMLLIElement {
   const row = queueRow({ ...it, title: prefix + it.title });
+  if (prioritized[it.name]) row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: "rv-badge imp-prio", textContent: "Prioritized" }));
   const box = document.createElement("input");
   box.type = "checkbox";
   box.checked = qSelected.has(it.name);
@@ -744,7 +760,41 @@ function pickRow(it: QueueItem, prefix = ""): HTMLLIElement {
   lab.className = "cv-row";
   lab.append(box, ...Array.from(row.childNodes));
   row.replaceChildren(lab);
+  row.classList.add("cv-pick");
+  if (canPrioritize) {
+    const up = Object.assign(document.createElement("button"), { type: "button", className: "cv-prio", textContent: "Prioritize" });
+    up.setAttribute("aria-label", `Prioritize ${it.title}: convert it next`);
+    up.addEventListener("click", () => void prioritize(it.name, up));
+    row.append(up);
+  }
   return row;
+}
+
+/** Puts a queued PDF next in line: shown at the top here at once, and the PC converts it after the one it's on. */
+async function prioritize(name: string, btn: HTMLButtonElement): Promise<void> {
+  const lib = library();
+  const hit = names.get(name);
+  if (!lib || !hit) return;
+  btn.disabled = true;
+  prioritized = { ...prioritized, [name]: new Date().toISOString() };
+  store.set(PRIO_KEY, prioritized);
+  renderQueue();
+  try {
+    const ok = await lib.prioritizeConversion(hit.piece, hit.file);
+    status(
+      ok
+        ? `${hit.piece.title} goes next: your PC converts it as soon as the piece it's on now is done.`
+        : `Couldn't move ${hit.piece.title} up from here: it was queued on the PC itself. Remove it and queue it again from here first.`,
+      ok ? "info" : "error",
+    );
+    if (!ok) {
+      delete prioritized[name];
+      store.set(PRIO_KEY, prioritized);
+      renderQueue();
+    }
+  } catch (e) {
+    status((e as Error).message, "error");
+  }
 }
 
 function updateRemove(): void {
@@ -793,7 +843,9 @@ let nowBars: { bar: HTMLProgressElement; time: HTMLElement; base: number; avg: n
 
 function renderQueue(): void {
   if (ui.queue.hidden) return; // nothing to draw while the list tab is showing
-  const v = buildQueue(pc, index, names, requestedHere.all(), Date.now(), removedHere, new Set(Object.keys(reconvertHere.all())));
+  const tidy = tidyPriority(prioritized, pc);
+  if (Object.keys(tidy).length !== Object.keys(prioritized).length) store.set(PRIO_KEY, (prioritized = tidy));
+  const v = applyPriority(buildQueue(pc, index, names, requestedHere.all(), Date.now(), removedHere, new Set(Object.keys(reconvertHere.all()))), prioritized);
   const online = !!pc && pcOnline(pc);
   ui.qBatch.hidden = !v.batch;
   if (v.batch) {
@@ -821,7 +873,8 @@ function renderQueue(): void {
   );
   if (!v.now.length) ui.qNow.append(li(online ? "Nothing right now." : "Nothing: your PC is off or not watching."));
   tick();
-  ui.qNext.replaceChildren(...v.next.map((it, i) => pickRow(it, `${i + 1}. `)));
+  renderLive(pc, v.now[0] ?? null);
+  ui.qNext.replaceChildren(...v.next.map((it, i) => pickRow(it, `${i + 1}. `, i > 0)));
   if (!v.next.length) ui.qNext.append(Object.assign(li("Nothing else in this batch."), { className: "hint" }));
   ui.qPickupBox.hidden = !v.pickup.length;
   ui.qPickup.replaceChildren(...v.pickup.map((it) => pickRow(it)));
@@ -860,7 +913,7 @@ function tick(): void {
 let poll = 0;
 let ticker = 0;
 function queueVisible(): boolean {
-  return !ui.queue.hidden && !$("view-convert").hidden && document.visibilityState === "visible";
+  return !ui.queue.hidden && !$("imp-convert").hidden && !$("view-convert").hidden && document.visibilityState === "visible";
 }
 /** While the Queue tab is on screen: check the PC every 15 s and move the bar every second. Otherwise nothing runs. */
 function updateTimers(): void {
@@ -956,7 +1009,22 @@ onLibraryChanged(() => {
 });
 
 let stale = true;
-/** Called when the screen opens: show the saved index straight away (works offline). */
+const indexListeners = new Set<() => void>();
+
+/** The library index the Import screen works from (null before it is loaded). */
+export const currentIndex = (): LibraryIndex | null => index;
+/** Called after the index is loaded or reloaded. */
+export function onIndex(fn: () => void): void {
+  indexListeners.add(fn);
+}
+/** Loads the index from Drive again (Refresh, or after the PC filed or locked something). */
+export const reloadIndex = (): Promise<void> => load(true);
+/** Approvals changed in PDF review: redraw the To convert list. */
+export function approvalsChanged(): void {
+  render();
+}
+
+/** Called when the Import screen opens: show the saved index straight away (works offline). */
 export function enterConvert(): void {
   updateTimers();
   if (queueVisible() && !stale) void loadPc();
@@ -965,3 +1033,10 @@ export function enterConvert(): void {
   stale = false;
   void load(false);
 }
+
+/** The Convert tab came on screen or went off it. */
+export function convertShown(): void {
+  updateTimers();
+  if (queueVisible()) void loadPc();
+}
+document.addEventListener("lento:live-now", () => renderQueue());

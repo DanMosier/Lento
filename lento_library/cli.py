@@ -72,7 +72,7 @@
       for new and changed PDFs, newest first. --calibrate fits the likelihood to this library's history (each
       converted PDF's grade against what the converter later said about its MusicXML) and saves it for later checks.
 
-  lento-library start-fresh [--yes] [--verdicts-only | --locks-only] [--restore ZIP] [--root FOLDER]
+  lento-library start-fresh [--yes] [--verdicts-only | --locks-only] [--musicxml] [--restore ZIP] [--root FOLDER]
       Clears every Approve / Reject from Convert PDF's Review and every lock from Library > Details, so everything
       goes through the checks again. A zip of what it changes goes to requests/backups/ first; --restore ZIP puts
       it back. Asks before it clears anything unless --yes. The app's Settings > Start fresh asks the watcher to do it.
@@ -160,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--yes", action="store_true", help="don't ask first")
             p.add_argument("--verdicts-only", action="store_true", help="clear the Review verdicts, keep the Details locks")
             p.add_argument("--locks-only", action="store_true", help="clear the Details locks, keep the Review verdicts")
+            p.add_argument("--musicxml", action="store_true", help="also delete the MusicXML Lento's own engines made (backed up first)")
             p.add_argument("--restore", type=Path, help="put back what a start-fresh backup zip holds")
         if name == "originals":
             p.add_argument("step", nargs="?", default="list", choices=["list", "move", "move-split", "put-back"])
@@ -538,11 +539,13 @@ def start_fresh_cmd(lib: Library, args) -> int:
     verdicts, locks = not args.locks_only, not args.verdicts_only
     reviews = len(reset.review_files(lib)) if verdicts else 0
     locked = len({r["piece_id"] for r in lib.catalog() if r.get("locked", "").strip().lower() in ("yes", "true", "1")}) if locks else 0
-    print(f"This clears {reviews} review verdict(s) and {locked} Details lock(s), after backing them up.")
+    scores = len(reset.lento_scores(lib)) if args.musicxml else 0
+    print(f"This clears {reviews} approval(s) and {locked} Details lock(s)"
+          + (f" and deletes {scores} MusicXML file(s) Lento converted" if args.musicxml else "") + ", after backing them up.")
     if not args.yes and input("Go ahead? [y/N] ").strip().lower() not in ("y", "yes"):
         print("nothing changed")
         return 1
-    print(reset.start_fresh(lib, verdicts, locks)["message"])
+    print(reset.start_fresh(lib, verdicts, locks, args.musicxml)["message"])
     return 0
 
 
@@ -636,13 +639,17 @@ def engine_override(args: list[str], engine: str) -> list[str]:
 
 
 def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_folder=None, on_line=None, on_tick=None,
-                 requested_only: bool = False, on_removed=None, stop: threading.Event | None = None, on_page=None) -> list[str]:
+                 requested_only: bool = False, on_removed=None, stop: threading.Event | None = None, on_page=None,
+                 on_order=None) -> list[str]:
     """Converts the PDFs' folders one at a time (the converter skips PDFs that already have MusicXML), clears the
     requests that worked, sets failed ones aside, and rebuilds library.json. Returns the names that failed.
     on_folder(i, n, folder, pdfs_here) is called as each folder starts; on_line and on_tick as in run_converter.
     With requested_only, a PDF whose request was removed (from the app) before its turn is skipped, and
-    on_removed(names) is told. Setting `stop` ends it early, leaving the unfinished requests queued."""
-    folders = sorted({p.parent for p in pdfs})
+    on_removed(names) is told; a PDF given priority in the app (Prioritize in the Queue) goes next, even one queued
+    after the batch began, and on_order(names) is told the new order. Setting `stop` ends it early, leaving the
+    unfinished requests queued."""
+    remaining = sorted(pdfs, key=lambda p: (str(p.parent), p.name))
+    seen = {p.name for p in remaining}
     failed: list[str] = []
     reasons: dict[str, str] = {}  # PDF name -> why the converter said it failed
 
@@ -652,38 +659,59 @@ def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_fo
         if on_line:
             on_line(name, state, seconds, detail)
 
-    for i, folder in enumerate(folders, 1):
-        here = sorted((p for p in pdfs if p.parent == folder), key=lambda p: p.name)
+    i = 0
+    while remaining:
+        if requested_only:
+            for pdf in prioritized_new(lib, seen):  # Prioritize pressed for one queued after this batch began
+                remaining.append(pdf)
+                seen.add(pdf.name)
+        folder = next_folder(lib, remaining) if requested_only else remaining[0].parent
+        here = sorted((p for p in remaining if p.parent == folder), key=lambda p: p.name)
+        remaining = [p for p in remaining if p.parent != folder]
+        if on_order:
+            on_order([p.name for p in here] + [p.name for p in remaining])
+        i += 1
+        n = i + len({p.parent for p in remaining})
         if requested_only:
             gone = [p for p in here if not lib.is_requested(p.stem)]
             if gone:
-                print(f"[{i}/{len(folders)}] {folder.name}: removed from the queue: {', '.join(p.name for p in gone)}", flush=True)
+                print(f"[{i}/{n}] {folder.name}: removed from the queue: {', '.join(p.name for p in gone)}", flush=True)
                 if on_removed:
                     on_removed([p.name for p in gone])
                 here = [p for p in here if p not in gone]
             if not here:
                 continue
         if on_folder:
-            on_folder(i, len(folders), folder, here)
+            on_folder(i, n, folder, here)
         # asked to convert again: the converter skips a PDF that has MusicXML, so the old score is set aside first
         aside = {pdf: lib.set_aside(pdf) for pdf in here if lib.reconvert_requested(pdf.stem)}
-        print(f"[{i}/{len(folders)}] {folder.name}: converting…", flush=True)
+        print(f"[{i}/{n}] {folder.name}: converting…", flush=True)
         engines = engine_args(lib)
         env = secret_env(lib)
-        # PDFs sent to one engine from the app (Send to Flat) go on their own, the rest as the settings say
+        if requested_only:  # the watcher: engines that read line by line show the bars so far in Watch live
+            from lento_library import live
+
+            env["LENTO_LIVE_XML"] = str(live.bars_path(lib))
+        # PDFs sent to one engine from the app (Send to Flat) go on their own, and so do PDFs approved in PDF review
+        # to be read as they are (no cleanup); the rest as the settings say
         special: dict[str, list[str]] = {}
         for pdf in here:
             e = lib.requested_engine(pdf.stem)
             if e:
                 special.setdefault(e, []).append(pdf.name)
+        as_is = [pdf.name for pdf in here if not lib.requested_engine(pdf.stem) and lib.import_choice(pdf).get("use") == "original"]
         for e, names in sorted(special.items()):
             if stop is not None and stop.is_set():
                 break
             print(f"      sending {', '.join(names)} to {e}", flush=True)
             run_converter([*cmd, str(folder), "--no-recursive", "--gpu", gpu, *engine_override(engines, e), "--only", ",".join(names)],
                           line, on_tick, stop=stop, on_page=on_page, env=env)
+        if as_is and not (stop is not None and stop.is_set()):
+            print(f"      reading {', '.join(as_is)} as they are (the original was chosen in PDF review)", flush=True)
+            run_converter([*cmd, str(folder), "--no-recursive", "--gpu", gpu, *without_cleanup(engines), "--only", ",".join(as_is)],
+                          line, on_tick, stop=stop, on_page=on_page, env=env)
         if not (stop is not None and stop.is_set()):
-            skip = [n for names in special.values() for n in names]
+            skip = [n for names in special.values() for n in names] + as_is
             run_converter([*cmd, str(folder), "--no-recursive", "--gpu", gpu, *engines, *(["--skip", ",".join(skip)] if skip else [])],
                           line, on_tick, stop=stop, on_page=on_page, env=env)
         stopped = stop is not None and stop.is_set()
@@ -698,6 +726,42 @@ def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_fo
         if stopped:
             break
     return failed
+
+
+def next_folder(lib: Library, remaining: list[Path]) -> Path:
+    """The folder to convert next: the one holding the PDF given priority most recently, else the first in order."""
+    best = ("", None)
+    for p in remaining:
+        at = lib.request_priority(p.stem)
+        if at and at > best[0]:
+            best = (at, p)
+    return best[1].parent if best[1] is not None else remaining[0].parent
+
+
+def prioritized_new(lib: Library, seen: set[str]) -> list[Path]:
+    """Queued PDFs given priority in the app that the running batch doesn't have yet."""
+    out = []
+    for stem in lib.requests():
+        if f"{stem}.pdf" in seen or not lib.request_priority(stem):
+            continue
+        pdf = lib.pdf_for(stem)
+        if pdf:
+            out.append(pdf)
+    return out
+
+
+def without_cleanup(args: list[str]) -> list[str]:
+    """The converter options with cleanup turned off (a PDF approved in PDF review to be read as it is)."""
+    out, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+            continue
+        if a == "--cleanup":
+            skip = True
+            continue
+        out.append(a)
+    return [*out, "--cleanup", "off"]
 
 
 def export_musescore(lib: Library, explicit: str | None = None, only: list[str] | None = None) -> tuple[list[str], list[str], bool]:

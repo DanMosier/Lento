@@ -3,7 +3,7 @@
  * control a person can see can really be tapped (nothing invisible on top of it, nothing left open behind it).
  * Runs at phone, phone landscape, tablet and desktop size.
  */
-import { DUET_XML, SOLO_XML, pdfBytes, expectNothingBlocking, goHome, openScoreFile, openScreen, scoreReady, showReviewMore, test, expect } from "./fixtures";
+import { DUET_XML, SOLO_XML, pdfBytes, expectNothingBlocking, goHome, openImport, openScoreFile, openScreen, scoreReady, showReviewMore, test, expect } from "./fixtures";
 
 test("Home screen", async ({ page }) => {
   await expectNothingBlocking(page, "Home");
@@ -74,36 +74,44 @@ test("Library", async ({ page }) => {
   await expectNothingBlocking(page, "Library after closing Setlists");
 });
 
-test("Convert PDF", async ({ page }) => {
+test("Import", async ({ page }) => {
   await openScreen(page, "convert");
+  await page.click("#imp-tab-new");
+  await expect(page.locator("#lib-org")).toBeVisible();
+  await expectNothingBlocking(page, "Import: Import new PDFs");
+  await page.click("#imp-tab-review");
+  await expect(page.locator("#lib-det")).toBeVisible();
+  await expectNothingBlocking(page, "Import: PDF review");
+  await page.click("#imp-tab-convert");
   await expect(page.locator("#cv-todo li").first()).toBeVisible();
-  await expectNothingBlocking(page, "Convert PDF: Choose PDFs");
+  await expectNothingBlocking(page, "Import: Convert");
   await page.click("#cv-tab-queue");
-  await expectNothingBlocking(page, "Convert PDF: Queue");
+  await expectNothingBlocking(page, "Import: Queue");
   await page.click("#cv-tab-review");
-  await expectNothingBlocking(page, "Convert PDF: Review");
+  await expectNothingBlocking(page, "Import: Review");
 
   await page.click(".cv-rv-open");
   await expect(page.locator("#rv")).toBeVisible();
   await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
-  await expectNothingBlocking(page, "Convert PDF: review window");
+  await expectNothingBlocking(page, "Import: review window");
   await page.click("#rv-fix summary");
-  await expectNothingBlocking(page, "Convert PDF: review window with Fix opened");
+  await expectNothingBlocking(page, "Import: review window with Fix opened");
   for (const show of ["pdf", "xml", "both"]) await page.click(`#rv [data-show="${show}"]`);
   await showReviewMore(page);
   await page.click("#rv-split");
   await page.click("#rv-close");
 
+  await page.click("#imp-tab-review");
   await page.click("#cv-split-open");
   await expect(page.locator("#cv-split")).toBeVisible();
-  await expectNothingBlocking(page, "Convert PDF: To split window");
+  await expectNothingBlocking(page, "Import: To split window");
   await page.setInputFiles("#cv-split-file", { name: "two-pieces.pdf", mimeType: "application/pdf", buffer: pdfBytes(3) });
   await expect(page.locator("#sp .sp-page").first()).toBeVisible({ timeout: 20_000 });
-  await expectNothingBlocking(page, "Convert PDF: PDF splitter");
+  await expectNothingBlocking(page, "Import: PDF splitter");
   await page.click("#sp-close");
   await expect(page.locator("#sp")).toBeHidden();
   await page.click("#cv-split-close");
-  await expectNothingBlocking(page, "Convert PDF after closing To split");
+  await expectNothingBlocking(page, "Import after closing To split");
 });
 
 test("Tuner", async ({ page }) => {
@@ -134,7 +142,7 @@ test("Every screen after a trip through all the others", async ({ page }) => {
   await page.locator('#lib-detail button:has-text("Practice")').click(); // opens the score in Practice
   await scoreReady(page);
   await goHome(page);
-  await openScreen(page, "convert");
+  await openImport(page, "convert");
   await page.click("#cv-tab-review");
   await page.click(".cv-rv-open");
   await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });

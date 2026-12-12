@@ -73,7 +73,7 @@ test("Your PC names the PC that runs conversions, and What runs where lists each
   await expect(page.locator("#set-pc-name")).toHaveText("CELLO-PC");
   await expect(page.locator("#set-pc-text")).toContainText("is on and watching");
   await page.locator(".where-list summary").click();
-  await expect(page.locator("#set-where li", { hasText: "Convert PDF" })).toContainText("Needs your PC");
+  await expect(page.locator("#set-where li", { hasText: /^Import/ })).toContainText("Needs your PC");
   await expect(page.locator("#set-where li", { hasText: "Tuner" })).toContainText("This device");
   // shown again at once next time, before checking
   await page.reload();
@@ -198,10 +198,21 @@ test("Start fresh asks twice, then sends the PC one request to clear verdicts an
   await expect(page.locator("#set-fresh")).toContainText("Start fresh");
   expect(await page.evaluate(() => (window as unknown as { __reqs: unknown[] }).__reqs.length)).toBe(0);
   await page.locator("#set-fresh").click();
+  // Lento's own conversions (one homr score in the test library) go too, unless unticked
+  await expect(page.locator("#set-fresh")).toHaveText("Yes, clear everything and delete 1 MusicXML");
+  await expect(page.locator("#set-fresh-xml-text")).toContainText("the 1 MusicXML file Lento converted");
   await page.locator("#set-fresh").click();
   await expect(page.locator("#set-fresh-status")).not.toBeEmpty();
   const reqs = await page.evaluate(() => (window as unknown as { __reqs: { name: string; body: Record<string, unknown> }[] }).__reqs);
   expect(reqs).toHaveLength(1);
   expect(reqs[0].name).toMatch(/^reset__.+\.json$/);
-  expect(reqs[0].body).toMatchObject({ step: "start-fresh", verdicts: true, locks: true });
+  expect(reqs[0].body).toMatchObject({ step: "start-fresh", verdicts: true, locks: true, musicxml: true });
+  // unticked: only approvals and locks
+  await page.locator("#set-fresh-xml").uncheck();
+  await page.locator("#set-fresh").click();
+  await expect(page.locator("#set-fresh")).toHaveText("Yes, clear all approvals and locks");
+  await page.locator("#set-fresh").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __reqs: unknown[] }).__reqs.length)).toBe(2);
+  const second = await page.evaluate(() => (window as unknown as { __reqs: { body: Record<string, unknown> }[] }).__reqs[1].body);
+  expect(second).toMatchObject({ musicxml: false });
 });

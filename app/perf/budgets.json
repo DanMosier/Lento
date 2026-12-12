@@ -1,6 +1,6 @@
 {
   "startup-js-kb": 20,
-  "all-js-kb": 653,
+  "all-js-kb": 660,
   "soundfont-js-kb": 350,
   "claude-js-kb": 100,
   "startup-ms": 600,
@@ -35,6 +35,8 @@
   "review-select-ms": 300,
   "review-select-longest-block-ms": 150,
   "review-select-all-ms": 250,
+  "pdf-review-open-ms": 400,
+  "pdf-review-longest-block-ms": 150,
   "split-open-ms": 1000,
   "split-longest-block-ms": 200,
   "split-suggest-ms": 30000,

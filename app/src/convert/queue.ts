@@ -90,3 +90,35 @@ export function duration(s: number): string {
   if (m < 60) return `about ${m} min`;
   return `about ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
 }
+
+/**
+ * Prioritize pressed on this device: those PDFs (latest first) are shown at the top of Up next straight away,
+ * taken out of "waiting to pick up" too, until the PC's own queue shows the new order. `prio`: PDF name -> when.
+ */
+export function applyPriority(v: QueueView, prio: Record<string, string>): QueueView {
+  const order = Object.entries(prio).sort((a, b) => b[1].localeCompare(a[1])).map(([n]) => n);
+  if (!order.length) return v;
+  const busy = new Set(v.now.map((n) => n.name));
+  const byName = new Map([...v.next, ...v.pickup].map((it) => [it.name, it] as const));
+  const first = order.filter((n) => byName.has(n) && !busy.has(n)).map((n) => byName.get(n)!);
+  const moved = new Set(first.map((it) => it.name));
+  return {
+    ...v,
+    next: [...first, ...v.next.filter((it) => !moved.has(it.name))],
+    pickup: v.pickup.filter((it) => !moved.has(it.name)),
+  };
+}
+
+/** Forget priorities the PC has caught up with: converting, done, or already first in its own queue. */
+export function tidyPriority(prio: Record<string, string>, s: PcStatus | null, now = Date.now()): Record<string, string> {
+  const busy = new Set(s?.current_files ?? (s?.current ? s.current.split(", ") : []));
+  const done = new Set((s?.results ?? []).filter((r) => Date.parse(r.at) >= 0).map((r) => r.pdf));
+  const out: Record<string, string> = {};
+  for (const [n, at] of Object.entries(prio)) {
+    if (busy.has(n) || (done.has(n) && (s?.results ?? []).some((r) => r.pdf === n && Date.parse(r.at) > Date.parse(at)))) continue;
+    if (now - Date.parse(at) > 6 * 3600_000) continue; // a day's batch has long moved on
+    if (s?.queue?.[0] === n) continue; // the PC has it next already
+    out[n] = at;
+  }
+  return out;
+}

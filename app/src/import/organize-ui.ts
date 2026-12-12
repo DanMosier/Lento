@@ -1,6 +1,6 @@
 /**
- * The "To file" window in the Library: the PC's plan for filing new downloads (organize-plan.csv), where each file
- * can be checked and renamed, then filed, all from the phone. The app can't change the PC's files, so what you save
+ * Import › Import new PDFs (formerly the Library's "To file" window): the PC's plan for filing new downloads
+ * (organize-plan.csv), where each file can be checked and renamed, then imported (filed), all from the phone. The app can't change the PC's files, so what you save
  * goes to the PC's watcher as a request in requests/, and its answer comes back in requests/_organize.json.
  */
 import { $, store } from "../core/app";
@@ -52,8 +52,6 @@ interface Pending {
 }
 
 const ui = {
-  dialog: $<HTMLDialogElement>("lib-org"),
-  close: $<HTMLButtonElement>("lib-org-close"),
   pc: $("lib-org-pc"),
   batch: $<HTMLSelectElement>("lib-org-batch"),
   replan: $<HTMLButtonElement>("lib-org-replan"),
@@ -132,8 +130,11 @@ export function initOrganize(h: Host): void {
   host = h;
 }
 
+let active = false; // the Import new PDFs tab is on screen
+
+/** The Import new PDFs tab came on screen. */
 export function openOrganize(): void {
-  if (!ui.dialog.open) ui.dialog.showModal();
+  active = true;
   limit = PAGE;
   taken = host?.taken() ?? new Set();
   void load();
@@ -210,10 +211,10 @@ async function answeredLongAgo(): Promise<boolean> {
 /** While waiting on the PC and the window is open, look for its answer every few seconds. */
 function schedule(): void {
   clearTimeout(poll);
-  if (!pending || !ui.dialog.open) return;
+  if (!pending || !active) return;
   poll = window.setTimeout(async () => {
     const lib = library();
-    if (!lib || !ui.dialog.open) return;
+    if (!lib || !active) return;
     try {
       [result, pc] = await Promise.all([
         lib.readRequestsJson(RESULT_FILE) as Promise<OrganizeResult | null>,
@@ -294,17 +295,17 @@ function draw(): void {
   }
 
   ui.hint.textContent = !rows?.length
-    ? "There's nothing waiting to be filed. Put new downloads in a folder in your library (like \"New downloads (to file)\"), then press Look for new files: your PC suggests a name for each. PDFs you split in Convert PDF show up here by themselves."
+    ? "There's nothing waiting to be filed. Put new downloads in a folder in your library (like \"New downloads (to file)\"), then press Look for new files: your PC suggests a name for each. PDFs you split in PDF review show up here by themselves."
     : show === "move"
       ? go.ticked
-        ? `${plural(go.rows.length, "ticked file")} first: File moves only ${go.rows.length === 1 ? "it" : "those"}, the rest wait for later.`
+        ? `${plural(go.rows.length, "ticked file")} first: Import moves only ${go.rows.length === 1 ? "it" : "those"}, the rest wait for later.`
         : "Each file gets the name in bold (files sharing a piece_id share a folder). Tap one to change it, or tick some to file just those."
       : show === "check"
-        ? "These aren't filed until you change them to File: a second download, a piece you may already have, or a scan without a name."
+        ? "These aren't imported until you change them to Import: a second download, a piece you may already have, or a scan without a name."
         : show === "skip"
           ? "These stay where they are."
           : show === "problems"
-            ? "Fix these before filing: your PC won't move anything while one is wrong."
+            ? "Fix these before importing: your PC won't move anything while one is wrong."
             : "Changed on this device. Save sends them to your PC.";
 
   const list = tickedFirst(visible(all, batch, show, query, edits, bad), ticked);
@@ -347,7 +348,7 @@ function rowEl(r: PlanRow, problem?: string): HTMLLIElement {
     const box = el("input");
     box.type = "checkbox";
     box.checked = ticked.has(r.source);
-    box.setAttribute("aria-label", `File ${fileName(r.source)} in this part`);
+    box.setAttribute("aria-label", `Import ${fileName(r.source)} in this part`);
     box.addEventListener("change", () => {
       const next = new Set(ticked);
       if (box.checked) next.add(r.source);
@@ -454,8 +455,8 @@ function editor(r: PlanRow): HTMLElement {
   const action = el("select");
   action.setAttribute("aria-label", "What to do with it");
   for (const [v, t] of [
-    ["move", "File it"],
-    ["check", "Check later (don't file yet)"],
+    ["move", "Import it"],
+    ["check", "Check later (don't import yet)"],
     ["skip", "Leave it where it is"],
   ])
     action.append(new Option(t, v, false, v === r.action));
@@ -521,7 +522,7 @@ function drawFoot(): void {
   const bad = problems(go.rows, taken).size; // only what would be filed has to be right
   ui.save.textContent = n ? `Save ${plural(n, "change")}` : "Save changes";
   ui.save.disabled = !n || !!pending;
-  ui.apply.textContent = go.ticked ? `File ${count} ticked` : count ? `File ${plural(count, "file")}` : "File these";
+  ui.apply.textContent = go.ticked ? `Import ${count} ticked` : count ? `Import ${plural(count, "file")}` : "Import these";
   ui.apply.disabled = !count || !!bad || !!pending;
   ui.apply.title = bad ? `Fix the ${plural(bad, "file")} on the To fix tab first` : "";
   ui.replan.disabled = !!pending;
@@ -544,14 +545,13 @@ function endAsk(): void {
 
 // ---- wiring ----
 
-ui.close.addEventListener("click", () => ui.dialog.close());
-ui.dialog.addEventListener("click", (e) => {
-  if (e.target === ui.dialog) ui.dialog.close(); // a tap on the backdrop
-});
-ui.dialog.addEventListener("close", () => {
+/** The tab went off screen (another tab, another screen): stop looking for the PC's answer. */
+export function closeOrganize(): void {
+  if (!active) return;
+  active = false;
   clearTimeout(poll);
   endAsk();
-});
+}
 ui.batch.addEventListener("change", () => {
   batch = ui.batch.value;
   store.set("library.organizeBatch", batch);
@@ -583,10 +583,10 @@ ui.apply.addEventListener("click", () => {
   const n = go.rows.length;
   const checks = mine.filter((r) => r.action === "check").length;
   const rest = mine.filter((r) => r.action === "move").length - n;
-  const left = go.ticked ? ` The other ${plural(rest, "file")} to file wait for later.` : checks ? ` The ${checks} to check stay where they are.` : "";
+  const left = go.ticked ? ` The other ${plural(rest, "file")} to import wait for later.` : checks ? ` The ${checks} to check stay where they are.` : "";
   ask(
-    `Move ${go.ticked ? `the ${plural(n, "ticked file")}` : plural(n, "file")} from "${batch}" into your library under the names shown?${left} You can put them back afterwards.`,
-    "Yes, file them",
+    `Move ${go.ticked ? `the ${plural(n, "ticked file")}` : plural(n, "file")} from "${batch}" into your library under the names shown?${left} Your PC then checks each PDF for PDF review. You can put them back afterwards.`,
+    "Yes, import them",
     () => void send("apply", batch, false, go.ticked ? go.rows.map((r) => r.source) : undefined),
   );
 });

@@ -1,6 +1,6 @@
-/** Library > To file, when the app is waiting on the PC: the answer it waits for, and giving up on it. */
+/** Import › Import new PDFs, when the app is waiting on the PC: the answer it waits for, and giving up on it. */
 import { expect, test } from "./fixtures";
-import { openScreen, ORGANIZE_PLAN, useFakeLibrary } from "./fixtures";
+import { openImport, ORGANIZE_PLAN, useFakeLibrary } from "./fixtures";
 
 test.describe("a request the app waits on", () => {
   const wait = (page: import("@playwright/test").Page, minAgo: number, result: object) =>
@@ -14,8 +14,7 @@ test.describe("a request the app waits on", () => {
   const reopen = async (page: import("@playwright/test").Page) => {
     await page.addInitScript((plan) => ((window as unknown as { __orgPlan: string }).__orgPlan = plan), ORGANIZE_PLAN);
     await useFakeLibrary(page);
-    await openScreen(page, "library");
-    await page.click("#lib-org-open");
+    await openImport(page, "new");
     await expect(page.locator("#lib-org")).toBeVisible();
   };
 

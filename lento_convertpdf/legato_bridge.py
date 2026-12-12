@@ -198,6 +198,10 @@ def read_legato2(pages: list[Path], work: Path, folder: Path, device: str, whole
                     log(f"LENTO_NOTE system {k} could not be read and is left out")
                     continue
         kept.append(text)
+        try:
+            live_bars([merge_abc(kept)] if merge_abc is not None else ["".join(kept)])
+        except Exception:
+            pass
     if not kept:
         raise RuntimeError("Legato-2 could not read any system")
     if merge_abc is not None:
@@ -209,6 +213,29 @@ def read_legato2(pages: list[Path], work: Path, folder: Path, device: str, whole
 
 
 RETRY_BEAMS = 4
+LIVE_EVERY = 5.0  # seconds between live writes: the app looks every 15 s, and abc2xml takes a moment
+_live = {"at": 0.0, "root": None}
+
+
+def live_bars(abcs: list[str], joined: bool = True) -> None:
+    """The reading so far, as MusicXML, for the app's Watch live (lento_library/live.py): only when the watcher
+    asked for it (LENTO_LIVE_XML), at most every LIVE_EVERY seconds, and never worth failing a conversion over."""
+    import os
+    import time
+
+    dest = os.environ.get("LENTO_LIVE_XML")
+    if not dest or not abcs or time.monotonic() - _live["at"] < LIVE_EVERY:
+        return
+    _live["at"] = time.monotonic()
+    try:
+        scores = [to_musicxml(a, _live["root"]) for a in abcs]
+        out = Path(dest)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_suffix(".tmp")
+        tmp.write_bytes(ET.tostring(join(scores), encoding="utf-8", xml_declaration=True))
+        tmp.replace(out)
+    except Exception:
+        pass
 
 
 def salvage(text: str) -> str:
@@ -241,6 +268,7 @@ def read_legato1(pages: list[Path], model: str, device: str, beams: int) -> list
         with torch.no_grad():
             out = net.generate(**inputs, generation_config=config, use_model_defaults=False)
         abcs.append(processor.batch_decode(out.tolist(), skip_special_tokens=True)[0])
+        live_bars(abcs, joined=True)
     return abcs
 
 
@@ -299,6 +327,7 @@ def main() -> int:
     args = parser.parse_args()
 
     root = legato_root(args.root)
+    _live["root"] = root
     with tempfile.TemporaryDirectory(prefix="legato_pages_") as tmp:
         work = Path(tmp)
         pages = render(args.source, work, args.dpi)
