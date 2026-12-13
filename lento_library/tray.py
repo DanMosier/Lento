@@ -12,6 +12,7 @@ simply runs with no icon.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import threading
@@ -48,6 +49,14 @@ def icon_image(state: str, size: int = 64):
     d.rectangle((29 * s, 14 * s, 33 * s, 45 * s), fill=white)  # stem
     d.polygon([(33 * s, 14 * s), (46 * s, 24 * s), (44 * s, 30 * s), (33 * s, 22 * s)], fill=white)  # flag
     return img
+
+
+def local_time(iso: str | None) -> str:
+    """"19:30:04" in this PC's time for a heartbeat (UTC, ISO), or "" if there is none."""
+    try:
+        return datetime.datetime.fromisoformat(iso).astimezone().strftime("%H:%M:%S") if iso else ""
+    except ValueError:
+        return ""
 
 
 def minutes(seconds: float) -> str:
@@ -108,7 +117,10 @@ def describe(data: dict, name: Callable[[str], str]) -> tuple[str, str]:
     if state == "waiting":
         return "stopped", "Lento: waiting for Google Drive (the library folder isn't there yet)"
     last = next((r for r in reversed(data.get("results", [])) if r.get("ok")), None)
-    tip = "Lento: waiting for PDFs to convert"
+    tip = "Lento: ready, waiting for work"
+    when = local_time(data.get("heartbeat"))
+    if when:
+        tip += f" (last check {when})"
     return "idle", tip + (f". Last: {name(last['pdf'])}" if last else "")
 
 

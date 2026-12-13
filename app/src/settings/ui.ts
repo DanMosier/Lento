@@ -60,6 +60,7 @@ const ui = {
   pc: $("set-pc"),
   pcName: $("set-pc-name"),
   pcText: $("set-pc-text"),
+  pcBeat: $("set-pc-beat"),
   pcCheck: $<HTMLButtonElement>("set-pc-check"),
   logOpen: $<HTMLAnchorElement>("set-log-open"),
   log: $("set-log"),
@@ -82,11 +83,58 @@ ui.where.replaceChildren(
   }),
 );
 
+let pcShown: PcStatus | null = null; // the status on screen, redrawn every second for the live heartbeat line
+
 function showPcStatus(s: PcStatus | null): void {
+  pcShown = s;
   const sum = pcSummary(s);
   ui.pc.dataset.state = sum.state;
   ui.pcName.textContent = sum.name || "No PC yet";
-  ui.pcText.textContent = sum.text;
+  if (ui.pcText.textContent !== sum.text) ui.pcText.textContent = sum.text; // the box is a live region: only real changes
+  showBeat(sum.beat, sum.state === "busy");
+}
+
+/**
+ * The live heartbeat: under the PC's name, and as the last line of the log box ("● Ready, waiting for work · last
+ * check 4 s ago"). The watcher renews it every 10 s while idle; this device fetches it every 10 s while Settings is
+ * open and counts the seconds up in between.
+ */
+function showBeat(beat: string | undefined, busy: boolean): void {
+  ui.pcBeat.hidden = !beat;
+  if (beat && ui.pcBeat.textContent !== beat) ui.pcBeat.textContent = beat;
+  let live = ui.log.querySelector<HTMLLIElement>("li.live");
+  if (!beat || ui.log.querySelector("li.empty")) return live?.remove();
+  if (!live) {
+    live = document.createElement("li");
+    live.setAttribute("aria-hidden", "true"); // counts every second: kept out of screen readers' way
+    const pinned = ui.log.scrollHeight - ui.log.scrollTop - ui.log.clientHeight < 24;
+    ui.log.append(live);
+    if (pinned) ui.log.scrollTop = ui.log.scrollHeight;
+  }
+  live.className = busy ? "live busy" : "live";
+  if (live.textContent !== beat) live.textContent = beat;
+}
+
+const BEAT_FETCH_MS = 10_000;
+let beatTimer = 0;
+let beatFetched = 0;
+/** While Settings is on screen: redraw the heartbeat each second and fetch _status.json again every 10 s. */
+function startBeat(): void {
+  if (beatTimer) return;
+  beatFetched = Date.now();
+  beatTimer = window.setInterval(() => {
+    if ($("view-settings").hidden) {
+      clearInterval(beatTimer);
+      beatTimer = 0;
+      return;
+    }
+    if (document.hidden) return;
+    showPcStatus(pcShown);
+    if (Date.now() - beatFetched >= BEAT_FETCH_MS) {
+      beatFetched = Date.now();
+      void checkPc(false);
+    }
+  }, 1000);
 }
 
 let pcChecking = false;
@@ -101,7 +149,7 @@ async function checkPc(fromClick: boolean): Promise<void> {
   }
   if (pcChecking || (!fromClick && !auth.signedIn)) return;
   pcChecking = true;
-  ui.pcCheck.disabled = true;
+  if (fromClick) ui.pcCheck.disabled = true; // not for the quiet fetch every 10 s, or the button would flicker
   try {
     const s = await lib.pcStatus();
     lastPc.save(s);
@@ -165,6 +213,7 @@ async function loadLog(fromClick: boolean): Promise<void> {
       frag.append(li);
     }
     ui.log.replaceChildren(frag);
+    showPcStatus(pcShown); // the live heartbeat line goes back at the bottom
     ui.log.scrollTop = ui.log.scrollHeight;
   } catch {
     ui.logWhen.textContent = "";
@@ -429,5 +478,6 @@ export function enterSettings(): void {
   if (seen) showPcStatus(seen.status);
   void checkPc(false);
   void loadLog(false);
+  startBeat();
   if (!ui.driveStatus.textContent) say(ui.driveStatus, library() ? "A library folder is set." : "No library folder yet.");
 }

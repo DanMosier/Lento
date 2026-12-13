@@ -4,7 +4,9 @@ It looks at requests/ in the library folder (kept in sync with Google Drive by D
 seconds. When requests appear it runs the converter on them, then rebuilds library.json, so the phone sees the
 new MusicXML after its next refresh. It also rebuilds library.json whenever score files are added, moved or renamed
 by hand (and once when it starts), so the index never needs a manual `lento-library build`. It writes requests/_status.json on every look, which the app reads to show
-whether the PC is online and what it is doing.
+whether the PC is online and what it is doing. While there is nothing to do it says so every READY_EVERY seconds
+("Ready, waiting for work"): in the heartbeat the app and the tray icon show, and on a single line that updates in
+place in a console. The log gets one such line when the watcher goes quiet and one an hour after that, not thousands.
 """
 
 from __future__ import annotations
@@ -43,7 +45,8 @@ class Status:
         self.path = lib.root / REQUESTS / STATUS
         self.on_save = on_save  # the tray icon, fed the same data as the file
         self.lock = threading.RLock()  # keepalive() beats from another thread
-        self.data: dict = {"format": "lento-watch", "version": 2, "pc": platform.node(), "interval_s": interval, "results": []}
+        self.data: dict = {"format": "lento-watch", "version": 2, "pc": platform.node(), "interval_s": interval,
+                           "beat_s": READY_EVERY, "results": []}
         try:  # keep earlier results across restarts
             old = json.loads(self.path.read_text(encoding="utf-8"))
             self.data["results"] = list(old.get("results", []))[-KEEP_RESULTS:]
@@ -226,6 +229,112 @@ def wait_for_library(lib: Library, stop: threading.Event | None = None, on_statu
     return True
 
 
+READY_EVERY = 10.0  # seconds between "ready, waiting for work" heartbeats while there is nothing to do
+READY_LOG_EVERY = 3600.0  # while quiet, how often the log gets a "still ready" line (the heartbeat itself isn't logged)
+READY = "Ready, waiting for work"
+
+
+class LiveConsole:
+    """Stands in for stdout when the watcher runs in a console window: ordinary output passes through, and live()
+    shows one line that is rewritten in place ("Ready, waiting for work, last check 19:30:04"), cleared again before
+    the next ordinary line so the two never mix."""
+
+    def __init__(self, out):
+        self.out = out
+        self.shown = 0  # length of the live line on screen, 0 when none
+        self.lines = 0  # ordinary lines written, so Ready can tell whether anything happened since its last line
+        self.lock = threading.Lock()
+        self.encoding = getattr(out, "encoding", "utf-8")
+
+    def _clear(self) -> None:
+        if self.shown:
+            self.out.write("\r" + " " * self.shown + "\r")
+            self.shown = 0
+
+    def live(self, text: str) -> None:
+        with self.lock:
+            self._clear()
+            self.out.write(text)
+            self.out.flush()
+            self.shown = len(text)
+
+    def write(self, text: str) -> int:
+        if not text:
+            return 0
+        with self.lock:
+            self._clear()
+            self.lines += text.count("\n")
+            return self.out.write(text)
+
+    def flush(self) -> None:
+        self.out.flush()
+
+    def isatty(self) -> bool:
+        return True
+
+    def fileno(self) -> int:
+        return self.out.fileno()
+
+
+class Ready:
+    """The "ready, waiting for work" notice. tick() is called every READY_EVERY seconds while the watcher is idle:
+    it renews the heartbeat in _status.json (so the app and the tray show "ready, last check 4 s ago"), refreshes the
+    live line in a console, and writes to the log only when the watcher has just gone quiet, then once an hour."""
+
+    def __init__(self, status: "Status", clock: Callable[[], float] = time.monotonic,
+                 wall: Callable[[], datetime.datetime] = datetime.datetime.now):
+        self.status, self.clock, self.wall = status, clock, wall
+        self.logged_at: float | None = None  # when the last ready line went into the log
+        self.lines_then = -1  # the output's line count just after that line
+        self.ticks = 0  # heartbeats since that line
+
+    def _lines(self) -> int | None:
+        return getattr(sys.stdout, "lines", None)
+
+    def idle(self) -> None:
+        """After a look that found nothing to do: log "Ready" if something else was written since the last one."""
+        lines = self._lines()
+        t = self.clock()
+        # without a line count (output going somewhere else) only the first look counts as going quiet
+        if self.logged_at is None or (lines is not None and lines != self.lines_then):
+            print(f"{READY} (looking every {self.status.data.get('interval_s', 30):g} s)", flush=True)
+            self.logged_at, self.ticks = t, 0
+            self.lines_then = self._lines() if lines is not None else -1
+        elif self.logged_at is not None and t - self.logged_at >= READY_LOG_EVERY:
+            hours = (t - self.logged_at) / 3600
+            print(f"Still ready, waiting for work: all quiet for the last {'hour' if round(hours) <= 1 else f'{round(hours)} hours'}", flush=True)
+            self.logged_at, self.ticks = t, 0
+            self.lines_then = self._lines() if lines is not None else -1
+        self.show()
+
+    def tick(self) -> None:
+        """Every READY_EVERY seconds while waiting: renew the heartbeat and the live line."""
+        self.ticks += 1
+        self.status.beat()
+        self.show()
+
+    def show(self) -> None:
+        live = getattr(sys.stdout, "live", None)
+        if live:
+            live(f"{READY}, last check {self.wall().strftime('%H:%M:%S')}")
+
+
+def idle_wait(wait: float, stop: threading.Event | None, ready: Ready | None) -> bool:
+    """Waits `wait` seconds between looks, saying "ready" every READY_EVERY seconds. True if `stop` was set."""
+    end = time.monotonic() + wait
+    while True:
+        step = min(max(0.0, end - time.monotonic()), READY_EVERY)
+        if stop:
+            if stop.wait(step):
+                return True
+        else:
+            time.sleep(step)
+        if time.monotonic() >= end - 0.05:
+            return False
+        if ready:
+            ready.tick()
+
+
 LOG_MAX_BYTES = 1_000_000  # past this the log starts afresh; the one before is kept as _watch.old.log
 
 
@@ -238,6 +347,7 @@ class StampedLog:
         self.path, self.max_bytes, self.clock = path, max_bytes, clock
         self.lock = threading.Lock()
         self.at_line_start = True
+        self.lines = 0  # lines written, so the ready notice can tell whether anything happened since its last line
         self.encoding = "utf-8"
         self.file = self._open()
 
@@ -266,6 +376,7 @@ class StampedLog:
                 out.append(part)
                 self.at_line_start = part.endswith(("\n", "\r"))
             self.file.write("".join(out))
+            self.lines += text.count("\n")
             if self.at_line_start and self.file.tell() > self.max_bytes:
                 self.file.close()
                 self._rotate()
@@ -554,7 +665,10 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
         return 0
     if log:
         open_log(log)
+    elif sys.stdout is not None and sys.stdout.isatty() and not isinstance(sys.stdout, LiveConsole):
+        sys.stdout = LiveConsole(sys.stdout)  # a console window: the ready line updates in place
     status = Status(lib, interval, on_status)
+    ready = Ready(status)
     if not once:
         report_engines(status, cmd, lib)
     next_update = time.monotonic() + min(UPDATE_EVERY, 60)
@@ -747,6 +861,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             status.write("idle", [])
             if once:
                 return 0
+            if not scan_left:
+                ready.idle()
             if auto_update and time.monotonic() >= next_update:
                 from lento_library import update
 
@@ -757,15 +873,14 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         on_status({"state": "restarting", "update": subject})
                     return RESTART
             wait = 1.0 if scan_left else interval  # PDFs left to read: carry on soon
-            if stop:
-                if stop.wait(wait):
-                    break
-            else:
-                time.sleep(wait)
+            if idle_wait(wait, stop, None if scan_left else ready):
+                break
     except KeyboardInterrupt:
         pass
     status.write("stopped", [])
     print("stopped", flush=True)
+    if isinstance(sys.stdout, LiveConsole):
+        sys.stdout = sys.stdout.out
     return 0
 
 

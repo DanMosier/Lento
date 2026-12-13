@@ -67,6 +67,8 @@ export interface PcStatus {
   checked?: [number, number];
   heartbeat: string;
   interval_s: number;
+  /** Seconds between heartbeats while idle ("ready, waiting for work"); watchers from the heartbeat update on: 10. */
+  beat_s?: number;
   /** PDF names still to come in this batch, in the order they will convert. */
   queue: string[];
   current: string | null;

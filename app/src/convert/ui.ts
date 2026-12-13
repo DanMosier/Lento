@@ -14,7 +14,7 @@ import type { ReviewItem } from "./review";
 import { saveVerdict, type Verdict } from "./verdict";
 import { flagged, isFlagged, recentlyDone, setSplit, type SplitEntry, type SplitList } from "./split-list";
 import { changeSplit, currentSplit, onSplitChanged, splitSyncNote, syncSplit } from "./split-store";
-import { lastPc } from "../core/pc";
+import { lastPc, secondsAgo } from "../core/pc";
 import type { Cut } from "../split/plan";
 import { initScan, openScan, renderScan } from "./split-scan-ui";
 import { scanBadge } from "./scan-grade";
@@ -671,7 +671,7 @@ function showPc(s: PcStatus | null): void {
   else if (s.state === "exporting") line(`${s.pc || "Your PC"} is exporting ${s.current} from MuseScore.`);
   else if (s.state === "organizing") line(`${s.pc || "Your PC"} is ${s.current || "filing new downloads"}. Queued PDFs convert after that.`);
   else if (s.state === "checking") line(`${s.pc || "Your PC"} is checking earlier conversions for broken slurs and lines${s.checked ? ` (${s.checked[0]} of ${s.checked[1]})` : ""}. New requests go first.`);
-  else line(`${s.pc || "Your PC"} is on and watching (checked ${ago(s.heartbeat)}). New requests start within ${Math.round(s.interval_s || 30)} s.`);
+  else line(`${s.pc || "Your PC"} is ready, waiting for work (last check ${secondsAgo(s.heartbeat)}). New requests start within ${Math.round(s.interval_s || 30)} s.`);
   if (s.musescore === false) line("There are MuseScore files in the library, but MuseScore isn't installed on the PC. Install MuseScore 4 there and they'll be exported.", "hint");
   const recent = [...s.results].reverse().slice(0, 5);
   if (recent.length && ui.queue.hidden) line("Recent: " + recent.map((r) => `${item(r.pdf, names).title} ${r.ok ? "✓" : "failed"}`).join(" · "), "hint");
