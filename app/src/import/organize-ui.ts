@@ -6,6 +6,7 @@
 import { $, store } from "../core/app";
 import { library } from "../core/library/connection";
 import { pcOnline, type PcStatus } from "../core/library/model";
+import { bindOrder, order, type Keys } from "./order";
 import { cancelPreview, preview } from "./preview";
 import {
   batches,
@@ -72,6 +73,7 @@ const ui = {
   actions: $("lib-org-actions"),
   save: $<HTMLButtonElement>("lib-org-save"),
   apply: $<HTMLButtonElement>("lib-org-apply"),
+  sort: $<HTMLSelectElement>("lib-org-sort"),
 };
 
 const LOADING = "Loading the plan from Drive…";
@@ -98,6 +100,12 @@ let onYes: (() => void) | null = null;
 let poll = 0;
 let loading = false;
 let taken = new Set<string>(); // the library's file names, read when the window opens
+// new downloads aren't graded until they're imported, so this list only sorts (A-Z by the downloaded file name)
+const PLAN_KEYS: Keys<PlanRow> = { title: (r) => fileName(r.source), date: (r) => r.added ?? "", verdict: () => "unchecked", rank: () => 0 };
+const sorting = bindOrder("plan", ui.sort, null, "az", () => {
+  limit = PAGE;
+  draw();
+});
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -310,7 +318,7 @@ function draw(): void {
             ? "Fix these before importing: your PC won't move anything while one is wrong."
             : "Changed on this device. Save sends them to your PC.";
 
-  const list = tickedFirst(visible(all, batch, show, query, edits, bad), ticked);
+  const list = tickedFirst(order(visible(all, batch, show, query, edits, bad), sorting.sort, "all", PLAN_KEYS), ticked);
   // Select all: every file to import that the search shows (Clear once they all are)
   const canTick = list.filter((r) => r.action === "move");
   allTickable = canTick.map((r) => r.source);

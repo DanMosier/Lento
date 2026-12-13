@@ -741,6 +741,9 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .imp-review-tools { display: flex; gap: 8px; }
 .imp-review-tools input { flex: 1 1 auto !important; }
 .imp-review-tools button { flex: none; min-height: 44px; }
+.imp-order { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.imp-sel { display: flex; align-items: center; gap: 6px; flex: 1 1 140px; min-width: 0; font-size: 0.85rem; color: var(--muted); }
+.imp-sel select { flex: 1 1 auto; min-width: 0; min-height: 44px; }
 .imp-checking { width: min(760px, 100%); margin: 8px auto 24px; padding: 0 16px; }
 .imp-checking-list li { display: grid; gap: 2px; }
 .imp-steps { display: flex; flex-wrap: wrap; gap: 4px 12px; }

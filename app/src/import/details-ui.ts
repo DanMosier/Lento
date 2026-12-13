@@ -39,6 +39,7 @@ import {
   type Sent,
   type Step,
 } from "../core/library/details";
+import { bindOrder, order, pieceKeys } from "./order";
 import { cleanedPath, isApproved, sortStages, sourceLabel, toApprove, type StageLists } from "./stage";
 
 interface Host {
@@ -72,6 +73,8 @@ const ui = {
   tickSure: $<HTMLButtonElement>("lib-det-tick-sure"),
   lock: $<HTMLButtonElement>("lib-det-lock"),
   undo: $<HTMLButtonElement>("lib-det-undo"),
+  sort: $<HTMLSelectElement>("lib-det-sort"),
+  check: $<HTMLSelectElement>("lib-det-check"),
 };
 
 const PAGE = 60; // rows drawn at a time; "Show more" adds the next
@@ -97,6 +100,12 @@ let poll = 0;
 let loading = false;
 let busy = false;
 let active = false;
+const sorting = bindOrder("review", ui.sort, ui.check, "new", () => {
+  limit = PAGE;
+  draw();
+});
+/** The rows a tab shows: searched, filtered and sorted as chosen. */
+const shownIn = (s: Show): Piece[] => order(search(lists[s], checks ?? { pieces: {} }, query), sorting.sort, sorting.check, pieceKeys);
 let lastDeleted: { piece: string; pdf: string; title: string } | null = null; // for Undo, until the next delete
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
@@ -313,7 +322,7 @@ function draw(): void {
       : show === "approved"
         ? "Approved and waiting in Convert. Take one back to review it again."
         : "Every piece in the library. Change a piece's details and save them, or unlock one so your PC looks it up again.";
-  const list = search(lists[show], checks ?? { pieces: {} }, query);
+  const list = shownIn(show);
   const frag = document.createDocumentFragment();
   for (const p of list.slice(0, limit)) frag.append(rowEl(p));
   if (list.length > limit) {
@@ -327,7 +336,7 @@ function draw(): void {
     li.append(more);
     frag.append(li);
   }
-  if (!list.length) frag.append(el("li", query ? "Nothing matches." : "None here.", "org-empty"));
+  if (!list.length) frag.append(el("li", query || (sorting.check !== "all" && lists[show].length) ? "Nothing matches." : "None here.", "org-empty"));
   ui.list.replaceChildren(frag);
   drawFoot();
 }
@@ -669,7 +678,7 @@ ui.search.addEventListener("input", () => {
   }, 150);
 });
 ui.tickSure.addEventListener("click", () => {
-  for (const p of search(lists.review, checks ?? { pieces: {} }, query)) ticked.add(p.id);
+  for (const p of shownIn("review")) ticked.add(p.id);
   draw();
 });
 ui.lock.addEventListener("click", () => {

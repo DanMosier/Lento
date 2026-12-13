@@ -110,8 +110,8 @@ test("ticked files go to the top and only they are filed", async ({ page }) => {
   await expect(page.locator("#lib-org-list .org-item").first()).toContainText("Elgar");
   await box("Gabriel's Oboe").check();
   await box("Popper - Hungarian Rhapsody Op.68.pdf").check();
-  await expect(page.locator("#lib-org-list .org-item").first()).toContainText("Popper"); // ticked first, in list order
-  await expect(page.locator("#lib-org-list .org-item").nth(1)).toContainText("Gabriel's Oboe");
+  await expect(page.locator("#lib-org-list .org-item").first()).toContainText("Gabriel's Oboe"); // ticked first, A-Z
+  await expect(page.locator("#lib-org-list .org-item").nth(1)).toContainText("Popper");
   await expect(page.locator("#lib-org-apply")).toHaveText("Import 2 ticked");
   await page.click("#lib-org-apply");
   await expect(page.locator("#lib-org-confirm")).toContainText("the 2 ticked files");

@@ -14,6 +14,7 @@ import { approvalsChanged, convertShown, currentIndex, enterConvert, onIndex, op
 import { approvedHere, withoutDeleted } from "./approved";
 import { closeDetails, detailsChanged, initDetails, openDetails } from "./details-ui";
 import { closeOrganize, initOrganize, openOrganize } from "./organize-ui";
+import { bindOrder, order, pieceKeys } from "./order";
 import { checkSteps, checksDone, sortStages } from "./stage";
 
 type Stage = "new" | "review" | "convert";
@@ -27,12 +28,18 @@ const ui = {
   checkList: $<HTMLUListElement>("imp-checking-list"),
   checkMore: $<HTMLButtonElement>("imp-checking-more"),
   checkSkip: $<HTMLButtonElement>("imp-checking-skip"),
+  checkSort: $<HTMLSelectElement>("imp-checking-sort"),
+  checkCheck: $<HTMLSelectElement>("imp-checking-check"),
 };
 
 let stage: Stage = (store.get<Stage>(STAGE_KEY) as Stage) ?? "new";
 if (!(stage in ui.tabs)) stage = "new";
 let skipChecks = false; // "Review them now anyway" (this visit only)
 let limit = PAGE;
+const checkOrder = bindOrder("checking", ui.checkSort, ui.checkCheck, "new", () => {
+  limit = PAGE;
+  drawChecking();
+});
 
 const pieces = (): Piece[] => withoutDeleted(currentIndex()?.pieces ?? []); // minus PDFs just deleted in PDF review
 
@@ -54,13 +61,16 @@ function counts(): void {
 /** Checking on your PC: imported PDFs the PC hasn't finished checking. */
 function drawChecking(): void {
   if (stage !== "new") return;
-  const l = sortStages(pieces(), approvedHere.all());
-  const n = l.checking.length;
-  ui.checkHint.textContent = n
+  const all = sortStages(pieces(), approvedHere.all(), false, false).checking;
+  const list = order(all, checkOrder.sort, checkOrder.check, pieceKeys);
+  const n = list.length;
+  ui.checkHint.textContent = all.length && !n
+    ? "None of them match the filter."
+    : n
     ? `Your PC checks these by itself while it's on and idle, newest first. They move to PDF review when it's done.`
     : "Nothing being checked. Imported PDFs show here until your PC has looked at them.";
   const frag = document.createDocumentFragment();
-  for (const p of l.checking.slice(0, limit)) {
+  for (const p of list.slice(0, limit)) {
     const li = el("li");
     li.append(el("span", p.title));
     for (const f of p.files) {
@@ -74,7 +84,7 @@ function drawChecking(): void {
   ui.checkList.replaceChildren(frag);
   ui.checkMore.hidden = n <= limit;
   ui.checkMore.textContent = `Show ${Math.min(PAGE, n - limit)} more`;
-  ui.checkSkip.hidden = !n || skipChecks;
+  ui.checkSkip.hidden = !all.length || skipChecks;
 }
 
 function show(next: Stage): void {

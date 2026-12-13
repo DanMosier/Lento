@@ -354,6 +354,15 @@ try {
   await page.waitForSelector("#lib-det-list .det-item");
   results["pdf-review-open-ms"] = (await now()) - t;
   results["pdf-review-longest-block-ms"] = await longestTask(t);
+  // sorting and filtering the whole list (A-Z, then only the likely wrong scans)
+  t = await now();
+  await page.selectOption("#lib-det-sort", "az");
+  await page.selectOption("#lib-det-check", "wrong");
+  await page.waitForSelector("#lib-det-list .det-item");
+  results["import-sort-ms"] = (await now()) - t;
+  results["import-sort-longest-block-ms"] = await longestTask(t);
+  await page.selectOption("#lib-det-sort", "new");
+  await page.selectOption("#lib-det-check", "all");
   await page.click("#imp-tab-convert");
   await page.click("#cv-tab-review");
   // the Review tab's batch buttons: show and tick every rejected one (the filter changes, so the list is drawn again)

@@ -37,6 +37,8 @@
   "review-select-all-ms": 250,
   "pdf-review-open-ms": 400,
   "pdf-review-longest-block-ms": 150,
+  "import-sort-ms": 250,
+  "import-sort-longest-block-ms": 150,
   "split-open-ms": 1000,
   "split-longest-block-ms": 200,
   "split-suggest-ms": 30000,

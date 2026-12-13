@@ -21,8 +21,10 @@ import { scanBadge } from "./scan-grade";
 import { approvedHere, deletedHere } from "../import/approved";
 import { isApproved, sourceLabel, tidyApproved } from "../import/stage";
 import { renderLive } from "./live";
+import { bindOrder, fileKeys, order, qualityRank, qualityVerdict, type Keys } from "../import/order";
 
 const SHOWN = 200;
+const PDF_KEYS = fileKeys<{ piece: Piece; file: LibraryFile }>();
 
 const ui = {
   refresh: $<HTMLButtonElement>("cv-refresh"),
@@ -40,6 +42,10 @@ const ui = {
   tabReview: $<HTMLButtonElement>("cv-tab-review"),
   reviews: $("cv-reviews"),
   rvFilter: $<HTMLSelectElement>("cv-rv-filter"),
+  sort: $<HTMLSelectElement>("cv-sort"),
+  check: $<HTMLSelectElement>("cv-check"),
+  rvSort: $<HTMLSelectElement>("cv-rv-sort"),
+  rvCheck: $<HTMLSelectElement>("cv-rv-check"),
   rvList: $<HTMLUListElement>("cv-rv-list"),
   rvAll: $<HTMLButtonElement>("cv-rv-all"),
   rvRejected: $<HTMLButtonElement>("cv-rv-rejected"),
@@ -89,6 +95,7 @@ const PRIO_KEY = "convert.priority";
 let prioritized: Record<string, string> = store.get<Record<string, string>>(PRIO_KEY) ?? {}; // Prioritize pressed here: PDF name -> when
 let removable: string[] = []; // the PDF names that have a checkbox right now
 const selected = new Map<string, Item>(); // by request file name
+const pickOrder = bindOrder("convert", ui.sort, ui.check, "az", () => render());
 const retrySel = new Map<string, Item>(); // failed ones ticked for "Try again", kept apart from the main selection
 
 function status(text: string, kind: "info" | "error" = "info"): void {
@@ -180,7 +187,7 @@ function render(): void {
     }
   const q = fold(ui.search.value.trim());
   const match = (it: Item) => !q || fold(`${it.piece.title} ${it.piece.composer}`).includes(q);
-  const shown = todo.filter(match);
+  const shown = order(todo.filter(match), pickOrder.sort, pickOrder.check, PDF_KEYS);
   // set first, so "Select all shown" works even if drawing below were to fail
   allVisible = shown.slice(0, SHOWN); // the rows on screen, not every match
   prune(selected, todo);
@@ -190,20 +197,21 @@ function render(): void {
   ui.counts.textContent =
     `${todo.length} approved PDFs to convert · ${waiting.length} waiting for your PC · ${done} converted` +
     (failed.length ? ` · ${failed.length} failed` : "") +
-    (inReview ? ` · ${inReview} still in PDF review` : "");
+    (inReview ? ` · ${inReview} still in PDF review` : "") +
+    (pickOrder.check !== "all" && todo.length ? ` · ${shown.length} match the filter` : "");
   ui.todo.replaceChildren(...allVisible.map((it) => checkRow(it, selected, label(it)[1], updateGo)));
   if (shown.length > SHOWN) ui.todo.append(li(`…and ${shown.length - SHOWN} more. Search to narrow the list.`));
   if (!todo.length)
     ui.todo.append(li(inReview ? "Nothing approved to convert. Approve PDFs in PDF review and they show up here." : failed.length ? "Every other PDF has MusicXML." : "Every PDF in the library has MusicXML."));
 
-  const failedShown = failed.filter(match);
+  const failedShown = order(failed.filter(match), pickOrder.sort, pickOrder.check, PDF_KEYS);
   ui.failedBox.hidden = !failed.length;
   ui.failedTitle.textContent = `Failed on your PC (${failed.length})`;
   allFailed = failedShown.slice(0, SHOWN);
   ui.failed.replaceChildren(
     ...allFailed.map((it) => checkRow(it, retrySel, label(it)[1], updateGo, reason(it) ? `Failed: ${reason(it)}` : "Failed (no reason given)")),
   );
-  if (failed.length && !failedShown.length) ui.failed.append(li("None match the search."));
+  if (failed.length && !failedShown.length) ui.failed.append(li("None match the search or filter."));
   if (failedShown.length > SHOWN) ui.failed.append(li(`…and ${failedShown.length - SHOWN} more. Search to narrow the list.`));
 
   ui.tabQueue.textContent = waiting.length ? `Queue (${waiting.length})` : "Queue";
@@ -230,7 +238,14 @@ function conversions(): ReviewItem[] {
 const reconverting = (it: ReviewItem, here: Record<string, string>) => !!it.pdf && (!!it.pdf.requested || !!here[it.pdf.name]);
 const verdict = (it: ReviewItem, mine: Record<string, string>, here: Record<string, string> = {}) =>
   reconverting(it, here) ? "" : (mine[it.xml.name] ?? it.xml.review ?? "");
-const QUALITY_ORDER: Record<string, number> = { UNRELIABLE: 0, REVIEW: 1 };
+/** Converted scores: judged by the converter's own check, dated by when the MusicXML arrived. */
+const REVIEW_KEYS: Keys<ReviewItem> = {
+  title: (it) => it.piece.title,
+  date: (it) => it.pdf?.musicxml_discovered ?? it.xml.discovered ?? it.piece.discovered ?? "",
+  verdict: (it) => qualityVerdict(it.xml),
+  rank: (it) => qualityRank(it.xml),
+};
+const rvOrder = bindOrder("converted", ui.rvSort, ui.rvCheck, "worst", () => renderReviews());
 
 const rvSelected = new Map<string, ReviewItem>(); // ticked in the Review tab, by MusicXML name
 let rvList: ReviewItem[] = []; // every conversion the filter and search show (the first SHOWN have rows)
@@ -279,16 +294,12 @@ function drawReviews(all: ReviewItem[], mine: Record<string, string>, here: Reco
   const l = currentSplit();
   const toSplit = (it: ReviewItem) => !!it.pdf && isFlagged(l, it.piece.id, it.pdf.name);
   const v = (it: ReviewItem) => verdict(it, mine, here);
-  const list = all
-    .filter((it) => (want === "all" ? true : want === "todo" ? !v(it) : v(it) === want))
-    .filter((it) => !q || fold(`${it.piece.title} ${it.piece.composer}`).includes(q))
-    .sort(
-      (a, b) =>
-        Number(reconverting(a, here)) - Number(reconverting(b, here)) ||
-        Number(toSplit(a)) - Number(toSplit(b)) ||
-        (QUALITY_ORDER[a.xml.quality ?? ""] ?? 2) - (QUALITY_ORDER[b.xml.quality ?? ""] ?? 2) ||
-        a.piece.title.localeCompare(b.piece.title),
-    );
+  const list = order(
+    all.filter((it) => (want === "all" || (want === "todo" ? !v(it) : v(it) === want)) && (!q || fold(`${it.piece.title} ${it.piece.composer}`).includes(q))),
+    rvOrder.sort,
+    rvOrder.check,
+    REVIEW_KEYS,
+  ).sort((a, b) => Number(reconverting(a, here)) - Number(reconverting(b, here)) || Number(toSplit(a)) - Number(toSplit(b))); // stable: keeps the order chosen
   rvList = list.filter((it) => !reconverting(it, here));
   // keep only what is still on show, so a batch button never acts on something out of sight
   const open = new Map(rvList.map((it) => [it.xml.name, it] as const));

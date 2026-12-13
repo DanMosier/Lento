@@ -19,6 +19,8 @@ export interface PlanRow {
   composer: string;
   title: string;
   note: string;
+  /** When the file arrived in the folder (ISO time, from the PC); "" from an older PC. */
+  added?: string;
 }
 
 /** The fields the app may change in a row. */
@@ -106,7 +108,7 @@ export function parsePlan(text: string): PlanRow[] {
   const [head, ...body] = parseCsv(text);
   if (!head) return [];
   const at = (name: string) => head.indexOf(name);
-  const cols = ["batch", "source", "piece_id", "variant", "action", "composer", "title", "note"] as const;
+  const cols = ["batch", "source", "piece_id", "variant", "action", "composer", "title", "note", "added"] as const;
   const idx = cols.map(at);
   if (idx[1] < 0) throw new Error("organize-plan.csv has no source column.");
   return body.map((r) => {
