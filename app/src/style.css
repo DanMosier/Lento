@@ -917,3 +917,12 @@ a.button { text-decoration: none; }
 .lib-suggest-item button { min-height: 44px; }
 .lib-batch { padding: 0 16px 16px; }
 .lib-batch-names summary { cursor: pointer; min-height: 36px; color: var(--muted); }
+/* Flat out of credits (lento_library/flat_state.py): Queue banner, Settings box, badges; a Flat label on the row Flat is reading */
+.rv-badge.flat-out { color: var(--rec); }
+.rv-badge.eng-flat { color: var(--accent); }
+.flat-flag { margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--rec); border-left-width: 4px; border-radius: 8px; color: var(--ink); background: color-mix(in srgb, var(--rec) 8%, transparent); }
+.flat-flag[hidden] { display: none; }
+.flat-flag p { margin: 0 0 8px; }
+.flat-flag .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.flat-flag .tools a, .flat-flag .tools button { min-height: 44px; display: inline-flex; align-items: center; }
+p.flat-flag { margin-top: 4px; }

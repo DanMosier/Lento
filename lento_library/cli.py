@@ -494,6 +494,7 @@ def converter_cmd(args: argparse.Namespace) -> list[str]:
 
 _LINE = re.compile(r"^\[\d+/\d+\] (\w+): (.+?\.pdf) -> (.*) \(([\d.]+)s\)\s*$", re.IGNORECASE)
 _PAGE_LINE = re.compile(r"^page (\d+)/(\d+): (.+\.pdf)$", re.IGNORECASE)
+_ENGINE_LINE = re.compile(r"^engine ([a-z0-9_-]+): (.+\.pdf)$", re.IGNORECASE)
 
 
 def _echo(line: str) -> None:
@@ -514,10 +515,11 @@ def end_tree(proc: subprocess.Popen) -> None:
 
 
 def run_converter(args: list[str], on_line=None, on_tick=None, tick: float = 10, stop: threading.Event | None = None,
-                  on_page=None, env: dict[str, str] | None = None) -> int:
+                  on_page=None, env: dict[str, str] | None = None, on_text=None) -> int:
     """Runs the converter, echoing its output, calling on_line(pdf_name, status, seconds, detail) for each PDF it
     reports (detail: the MusicXML written, or why it failed), on_page(pdf_name, page, pages) as homr starts each
-    page, and on_tick() every `tick` seconds while it works (the watcher's heartbeat). Setting `stop` ends it early."""
+    page, on_text(line) for every other line (stripped), and on_tick() every `tick` seconds while it works (the
+    watcher's heartbeat). Setting `stop` ends it early."""
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", **(env or {})}
     proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, encoding="utf-8", errors="replace")
 
@@ -532,6 +534,8 @@ def run_converter(args: list[str], on_line=None, on_tick=None, tick: float = 10,
             p = _PAGE_LINE.match(line.strip())
             if p and on_page:
                 on_page(p.group(3), int(p.group(1)), int(p.group(2)))
+            if not m and not p and on_text:
+                on_text(line.strip())
 
     reader = threading.Thread(target=read, daemon=True)
     reader.start()
@@ -716,14 +720,19 @@ def engine_override(args: list[str], engine: str) -> list[str]:
 
 def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_folder=None, on_line=None, on_tick=None,
                  requested_only: bool = False, on_removed=None, stop: threading.Event | None = None, on_page=None,
-                 on_order=None) -> list[str]:
+                 on_order=None, on_engine=None) -> list[str]:
     """Converts the PDFs' folders one at a time (the converter skips PDFs that already have MusicXML), clears the
     requests that worked, sets failed ones aside, and rebuilds library.json. Returns the names that failed.
     on_folder(i, n, folder, pdfs_here) is called as each folder starts; on_line and on_tick as in run_converter.
     With requested_only, a PDF whose request was removed (from the app) before its turn is skipped, and
     on_removed(names) is told; a PDF given priority in the app (Prioritize in the Queue) goes next, even one queued
     after the batch began, and on_order(names) is told the new order. Setting `stop` ends it early, leaving the
-    unfinished requests queued."""
+    unfinished requests queued. on_engine(name, engine) is told which engine starts reading a PDF.
+
+    Flat out of credits (lento_library/flat_state.py): noticed in the converter's output, it is left out of the
+    engine order from then on, and a PDF sent to Flat before it ran out fails at once with the reason instead of
+    waiting; one sent after (Send to Flat pressed again) counts as trying Flat again."""
+    from lento_library import flat_state
     from lento_library.library import is_rendered
 
     failed: list[str] = []
@@ -736,11 +745,28 @@ def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_fo
     remaining = sorted((p for p in pdfs if not is_rendered(p)), key=lambda p: (str(p.parent), p.name))
     seen = {p.name for p in remaining}
 
+    reading = [""]  # the PDF an engine last started on, for a "flat: out of credits" line
+
     def line(name: str, state: str, seconds: float, detail: str) -> None:
         if state != "converted":
             reasons[name] = detail
+            why = flat_state.is_credit_line(detail)
+            if why:
+                flat_state.flag(lib, name, why)
         if on_line:
             on_line(name, state, seconds, detail)
+
+    def text(t: str) -> None:
+        e = _ENGINE_LINE.match(t)
+        if e:
+            reading[0] = Path(e.group(2)).name
+            if on_engine:
+                on_engine(reading[0], e.group(1).lower())
+            return
+        if t.lower().startswith("flat: out of credits"):
+            flat_state.flag(lib, reading[0] or "a PDF", flat_state.is_credit_line(t) or t)
+
+    told_skip = [False]
 
     i = 0
     while remaining:
@@ -770,6 +796,15 @@ def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_fo
         aside = {pdf: lib.set_aside(pdf) for pdf in here if lib.reconvert_requested(pdf.stem)}
         print(f"[{i}/{n}] {folder.name}: converting…", flush=True)
         engines = engine_args(lib)
+        flat_off = flat_state.active(lib)
+        if flat_off:
+            fewer = flat_state.without_flat(engines)
+            if not told_skip[0] and "flat" in (engines[engines.index("--engines") + 1].split(",") if "--engines" in engines else []):
+                since = flat_state.read(lib).get("since", "")[:16].replace("T", " ")
+                print(f"      skipping Flat: out of credits since {since} UTC"
+                      + ("" if fewer != engines else " (it is the only engine, so these fail at once)"), flush=True)
+                told_skip[0] = True
+            engines = fewer
         env = {**secret_env(lib), **learning_env(lib)}
         if requested_only:  # the watcher: engines that read line by line show the bars so far in Watch live
             from lento_library import live
@@ -780,23 +815,38 @@ def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_fo
         special: dict[str, list[str]] = {}
         for pdf in here:
             e = lib.requested_engine(pdf.stem)
+            if e == "flat" and flat_off:
+                since = flat_state.read(lib).get("since", "")
+                asked = lib.request_time(pdf.stem)
+                if asked and since and asked > since:  # Send to Flat pressed after it ran out: try again
+                    flat_state.clear(lib, f"{pdf.name} was sent to Flat again from Review")
+                    flat_off = False
+                else:  # queued before it ran out: fail now rather than wait on Flat
+                    print(f"      {pdf.name}: not sent to Flat, it is out of credits", flush=True)
+                    reasons[pdf.name] = f"{flat_state.OUT_OF_CREDITS}: not sent (buy a page pack at flat.io/settings/ai-credits, then Send to Flat again)"
+                    special.setdefault("", []).append(pdf.name)
+                    continue
             if e:
                 special.setdefault(e, []).append(pdf.name)
+        held = special.pop("", [])  # not run at all: they fail below with the reason
         as_is = [pdf.name for pdf in here if not lib.requested_engine(pdf.stem) and lib.import_choice(pdf).get("use") == "original"]
         for e, names in sorted(special.items()):
             if stop is not None and stop.is_set():
                 break
             print(f"      sending {', '.join(names)} to {e}", flush=True)
             run_converter([*cmd, str(folder), "--no-recursive", "--gpu", gpu, *engine_override(engines, e), "--only", ",".join(names)],
-                          line, on_tick, stop=stop, on_page=on_page, env=env)
+                          line, on_tick, stop=stop, on_page=on_page, env=env, on_text=text)
         if as_is and not (stop is not None and stop.is_set()):
             print(f"      reading {', '.join(as_is)} as they are (the original was chosen in PDF review)", flush=True)
             run_converter([*cmd, str(folder), "--no-recursive", "--gpu", gpu, *without_cleanup(engines), "--only", ",".join(as_is)],
-                          line, on_tick, stop=stop, on_page=on_page, env=env)
+                          line, on_tick, stop=stop, on_page=on_page, env=env, on_text=text)
         if not (stop is not None and stop.is_set()):
-            skip = [n for names in special.values() for n in names] + as_is
+            skip = [n for names in special.values() for n in names] + as_is + held
             run_converter([*cmd, str(folder), "--no-recursive", "--gpu", gpu, *engines, *(["--skip", ",".join(skip)] if skip else [])],
-                          line, on_tick, stop=stop, on_page=on_page, env=env)
+                          line, on_tick, stop=stop, on_page=on_page, env=env, on_text=text)
+        for name in held:
+            if on_line:
+                on_line(name, "failed", 0.0, reasons[name])
         stopped = stop is not None and stop.is_set()
         for pdf in here:
             if any((folder / f"{pdf.stem}{ext}").is_file() for ext in (".musicxml", ".mxl", ".xml")):

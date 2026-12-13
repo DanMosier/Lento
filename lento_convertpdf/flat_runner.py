@@ -12,6 +12,11 @@ from Flat as soon as the MusicXML is down.
     GET  /omr/jobs/{id}?wait=25   until status done | error | canceled ("awaitingInput": accept what it found)
     GET  /omr/jobs/{id}/exports/musicxml
     DELETE /omr/jobs/{id}
+
+Running out of credits never leaves a PDF waiting: GET /omr/capabilities (free) says how many credits are left, so a PDF
+that needs more is stopped before it is uploaded, and a 402 (or a job that fails or never starts for want of credits)
+raises FlatOutOfCredits at once, with OUT_OF_CREDITS in its message. The converter then skips Flat for the rest of its
+run, and lento-library's watcher skips it until credits are bought (lento_library/flat_state.py).
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -35,6 +41,11 @@ INSTALL_HINT = "Make a Flat personal access token with the omr scope (flat.io > 
 MAX_BYTES = 100 * 1024 * 1024  # Flat's limit per file
 TIMEOUT_BASE_SEC = 300
 TIMEOUT_PER_PAGE_SEC = 90
+DRAFT_POLLS = 3  # looks at a job that still hasn't started (status "draft") before giving up on it
+BUY_URL = "flat.io/settings/ai-credits"
+# the words lento_library/flat_state.py looks for in the converter's output: keep the two the same
+OUT_OF_CREDITS = "Flat is out of credits"
+_CREDIT_WORDS = re.compile(r"credit|quota|insufficient|payment|billing|balance|not included in (your|the) plan", re.I)
 
 
 def token(config: OMRConfig | None = None) -> str:
@@ -43,6 +54,19 @@ def token(config: OMRConfig | None = None) -> str:
 
 class FlatError(RuntimeError):
     pass
+
+
+class FlatOutOfCredits(FlatError):
+    """Flat can't charge for the job: no credits left, over quota, or OMR isn't in the plan. Not worth retrying."""
+
+
+def out_of_credits(detail: str = "") -> FlatOutOfCredits:
+    return FlatOutOfCredits(f"{OUT_OF_CREDITS}{f' ({detail})' if detail else ''}: buy a page pack at {BUY_URL}, then "
+                            "press Try Flat again in Lento's Settings")
+
+
+def is_credit_problem(text: str) -> bool:
+    return bool(_CREDIT_WORDS.search(text or ""))
 
 
 def _session():
@@ -61,10 +85,44 @@ def _explain(resp) -> str:
     if resp.status_code == 401:
         return "Flat refused the token (check it in Settings)"
     if resp.status_code == 402:
-        return "out of Flat credits (buy a page pack at flat.io)"
+        return str(out_of_credits(msg if msg and not msg.lower().startswith("payment required") else ""))
     if resp.status_code == 403:
         return "the Flat token lacks the omr scope"
     return f"Flat said {resp.status_code}{f' {code}' if code else ''}{f': {msg}' if msg else ''}"
+
+
+def _fail(resp) -> FlatError:
+    """The error for a refused request: FlatOutOfCredits for a 402 or anything that talks about credits or quota."""
+    why = _explain(resp)
+    if resp.status_code == 402 or (resp.status_code != 401 and is_credit_problem(why)):
+        return FlatOutOfCredits(why) if why.startswith(OUT_OF_CREDITS) else out_of_credits(why)
+    return FlatError(why)
+
+
+def credits_left(s: Any, headers: dict) -> tuple[int, int] | None:
+    """(credits left, credits per page) from GET /omr/capabilities, which costs nothing; None if Flat doesn't say."""
+    try:
+        r = s.get(f"{API}/omr/capabilities", headers=headers, timeout=20)
+        if r.status_code != 200:
+            return None
+        caps = r.json()
+        left = caps.get("remainingCredits")
+        per = caps.get("costPerPage") or 1
+        if isinstance(left, (int, float)) and isinstance(per, (int, float)):
+            return int(left), max(1, int(per))
+    except Exception:
+        pass
+    return None
+
+
+def job_error(job: dict) -> str:
+    """Why a job ended in error, from Flat's errorCode/errorMessage (older fields as a fallback)."""
+    res = job.get("result") if isinstance(job.get("result"), dict) else {}
+    err = job.get("error")
+    parts = [job.get("errorMessage") or res.get("errorMessage") or (err.get("message") if isinstance(err, dict) else err)
+             or res.get("error"), job.get("errorCode") or res.get("errorCode")]
+    text = " ".join(str(p) for p in parts if p)
+    return text or str(job.get("status") or "unknown error")
 
 
 def check_flat(config: OMRConfig | None = None) -> EngineAvailability:
@@ -100,18 +158,30 @@ def run_flat(
         "idempotencyKey": "lento-" + hashlib.sha256(data).hexdigest()[:40],
         "files": [{"file": base64.b64encode(data).decode("ascii"), "filename": "score.pdf"}],
     }
+    have = credits_left(s, headers)  # before uploading: a PDF that can't be paid for stops here, for free
+    if have is not None and have[0] < have[1] * max(1, page_count):
+        need = have[1] * max(1, page_count)
+        raise out_of_credits(f"{have[0]} left, this PDF needs {need}" if have[0] else "")
     resp = s.post(f"{API}/omr/jobs", json=body, headers=headers, timeout=120)
     if resp.status_code not in (200, 201, 202):
-        raise FlatError(_explain(resp))
+        raise _fail(resp)
     job = resp.json()
     job_id = job.get("id")
     if not job_id:
         raise FlatError("Flat didn't say which job it started")
     deadline = time.monotonic() + TIMEOUT_BASE_SEC + TIMEOUT_PER_PAGE_SEC * max(1, page_count)
+    drafts = 0
     try:
         while job.get("status") not in ("done", "error", "canceled"):
             if time.monotonic() > deadline:
                 raise FlatError("Flat didn't finish in time")
+            if job.get("status") == "draft":  # autoStart didn't start it: most likely nothing to pay with
+                drafts += 1
+                if drafts > DRAFT_POLLS:
+                    have = credits_left(s, headers)
+                    if have is not None and have[0] < have[1] * max(1, page_count):
+                        raise out_of_credits("the job never started")
+                    raise FlatError("Flat never started the job")
             if job.get("status") == "awaitingInput":  # a review step: keep what it found
                 step = (job.get("currentStep") or "details")
                 s.post(f"{API}/omr/jobs/{job_id}/steps/{step}", json={"step": step}, headers=headers, timeout=60)
@@ -120,16 +190,18 @@ def run_flat(
                 config.on_page(pdf_path, max(1, min(page_count, round(pct / 100 * page_count))), page_count)
             r = s.get(f"{API}/omr/jobs/{job_id}", params={"wait": 25}, headers=headers, timeout=60)
             if r.status_code != 200:
-                raise FlatError(_explain(r))
+                raise _fail(r)
             job = r.json()
             if job.get("status") not in ("done", "error", "canceled"):
                 sleep(2)
         if job.get("status") != "done":
-            err = (job.get("result") or {}).get("error") or job.get("error") or job.get("status")
+            err = job_error(job)
+            if is_credit_problem(err):
+                raise out_of_credits(err)
             raise FlatError(f"Flat couldn't read it: {err}")
         r = s.get(f"{API}/omr/jobs/{job_id}/exports/musicxml", headers=headers, timeout=120)
         if r.status_code != 200 or not r.content:
-            raise FlatError(_explain(r))
+            raise _fail(r)
         xml = r.content
     finally:
         try:  # the score is ours, not Flat's: erase their copy now rather than in 30 days

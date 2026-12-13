@@ -97,3 +97,34 @@ test("Watch live shows the page being read and the bars so far, only while watch
   await page.click("#cv-live-toggle");
   await expect(page.locator("#cv-live-body")).toBeHidden();
 });
+
+test("the Queue labels a PDF that Flat is reading", async ({ page }, info) => {
+  await page.addInitScript((st) => ((window as unknown as { __pcStatus: unknown }).__pcStatus = st), { ...converting([]), engine: { pdf: "elgar_salut__x.pdf", engine: "flat" } });
+  await useFakeLibrary(page, LIBRARY);
+  await openImport(page, "convert");
+  await page.click("#cv-tab-queue");
+  await expect(page.locator("#cv-q-now li").first().locator(".eng-flat")).toHaveText("Flat");
+  await expect(page.locator("#cv-q-flat")).toBeHidden();
+  if (SHOTS) await page.screenshot({ path: shot("flat-reading", info.project.name) });
+});
+
+test("the Queue flags Flat running out of credits, with the reason on the failed row", async ({ page }, info) => {
+  const s = {
+    ...converting([]),
+    flat: { out_of_credits: true, since: new Date(Date.now() - 20 * 60_000).toISOString(), pdf: "faure_elegie__x.pdf" },
+    results: [
+      { pdf: "faure_elegie__x.pdf", ok: false, at: new Date(Date.now() - 20 * 60_000).toISOString(), error: "Flat is out of credits (3 left, this PDF needs 6): buy a page pack at flat.io/settings/ai-credits, then press Try Flat again in Lento's Settings" },
+    ],
+  };
+  await page.addInitScript((st) => ((window as unknown as { __pcStatus: unknown }).__pcStatus = st), s);
+  await useFakeLibrary(page, LIBRARY);
+  await openImport(page, "convert");
+  await page.click("#cv-tab-queue");
+  await expect(page.locator("#cv-q-now .eng-flat")).toHaveCount(0); // homr is reading this one
+  await expect(page.locator("#cv-q-flat")).toBeVisible();
+  await expect(page.locator("#cv-q-flat")).toContainText("Flat is out of credits (ran out 20 min ago, on Faure Elegie)");
+  const recent = page.locator("#cv-q-recent li").first();
+  await expect(recent.locator(".flat-out")).toHaveText("Flat: out of credits");
+  await expect(recent).toContainText("3 left, this PDF needs 6");
+  if (SHOTS) await page.screenshot({ path: shot("flat-out-queue", info.project.name), fullPage: true });
+});

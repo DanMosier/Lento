@@ -85,7 +85,28 @@ export interface PcStatus {
   engines?: Record<string, boolean>;
   /** What homr gets wrong in your corrections, and the fixes learned from them (lento_library/corrections.py). */
   homr_learning?: HomrLearning;
+  /** The engine reading the PDF converting now, once it has started (e.g. "flat"). */
+  engine?: { pdf: string; engine: string };
+  /** Present while Flat is out of credits and skipped (lento_library/flat_state.py). */
+  flat?: FlatFlag;
 }
+
+export interface FlatFlag {
+  out_of_credits: boolean;
+  /** When it ran out (ISO), and on which PDF. */
+  since?: string;
+  pdf?: string;
+  message?: string;
+  /** Flat's balance at the PC's last look (every 10 minutes while flagged), and when. */
+  credits?: number;
+  checked?: string;
+}
+
+/** Flat is flagged out of credits on the PC. */
+export const flatOut = (s: PcStatus | null | undefined): FlatFlag | null => (s?.flat?.out_of_credits ? s.flat : null);
+
+/** Does a conversion's failure reason say Flat ran out of credits? (flat_runner.py OUT_OF_CREDITS) */
+export const isOutOfCredits = (error: string | undefined | null): boolean => !!error && /Flat is out of credits|out of Flat credits/i.test(error);
 
 export interface HomrLearning {
   scores: number;

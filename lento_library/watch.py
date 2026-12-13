@@ -41,6 +41,7 @@ class Status:
 
     def __init__(self, lib: Library, interval: float, on_save: Callable[[dict], None] | None = None):
         self.path = lib.root / REQUESTS / STATUS
+        self.lib = lib
         self.on_save = on_save  # the tray icon, fed the same data as the file
         self.lock = threading.RLock()  # keepalive() beats from another thread
         self.data: dict = {"format": "lento-watch", "version": 2, "pc": platform.node(), "interval_s": interval, "results": []}
@@ -52,11 +53,26 @@ class Status:
 
     def write(self, state: str, queue: list[str], current: str | None = None, **extra) -> None:
         if state in ("idle", "stopped"):
-            for k in ("current_files", "started", "batch", "page", "checked"):
+            for k in ("current_files", "started", "batch", "page", "engine", "checked"):
                 self.data.pop(k, None)
+        self.flat()
         with self.lock:
             self.data.update(state=state, queue=queue, current=current, heartbeat=now(), avg_s=self.average(), **extra)
             self.save()
+
+    def flat(self) -> None:
+        """Flat out of credits (requests/_flat.json): carried in the status while it is up, for the app to flag."""
+        from lento_library import flat_state
+
+        try:
+            info = flat_state.summary(self.lib)
+        except Exception:  # noqa: BLE001 - never stop a status write
+            info = None
+        with self.lock:
+            if info:
+                self.data["flat"] = info
+            else:
+                self.data.pop("flat", None)
 
     def beat(self) -> None:
         """Renews the heartbeat without changing anything else (during a long conversion)."""
@@ -139,8 +155,15 @@ class Batch:
 
             live.start(self.lib, here[0])
         self.status.data.pop("page", None)
+        self.status.data.pop("engine", None)
         self.started, self.started_at = now(), time.monotonic()
         self.write()
+
+    def engine(self, name: str, engine: str) -> None:
+        """An engine started reading a PDF in the batch: `engine` in the status, for the app's Flat label."""
+        if name in self.current and name not in self.done:
+            self.status.data["engine"] = {"pdf": name, "engine": engine}
+            self.write()
 
     def line(self, name: str, state: str, seconds: float, detail: str = "") -> None:
         """The converter reported one PDF; requested ones are marked done (its siblings are ignored) and added to
@@ -149,6 +172,7 @@ class Batch:
         if name in self.current and name not in self.done:
             self.done[name] = (state == "converted", seconds)
             self.status.data.pop("page", None)
+            self.status.data.pop("engine", None)
             self.status.result(name, state == "converted", seconds, detail)
             self.started, self.started_at = now(), time.monotonic()  # the next PDF in the folder starts now
             nxt = next((n for n in self.current if n not in self.done), None)
@@ -627,7 +651,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 print(f"{len(pdfs)} PDF(s) queued", flush=True)
                 batch = Batch(status, pdfs, lib)
                 failed = set(convert_pdfs(lib, pdfs, cmd, gpu, batch.folder, batch.line, batch.tick, requested_only=True, on_removed=batch.removed, stop=stop,
-                                         on_page=batch.page, on_order=batch.reorder))
+                                         on_page=batch.page, on_order=batch.reorder, on_engine=batch.engine))
                 if stop and stop.is_set():
                     break
                 batch.finish(failed)
@@ -692,6 +716,16 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     wrote = wrote or bool(res.get("rebuilt"))
             except Exception as e:  # never let it stop the watcher
                 print(f"start fresh: {e}", flush=True)
+            try:
+                from lento_library import flat_state
+
+                # Settings > Try Flat again; and while Flat is flagged out of credits, a free look every 10 minutes
+                # at whether credits were bought (or the token changed), so the flag clears by itself
+                flat_state.handle_retries(lib)
+                if not pdfs:
+                    flat_state.active(lib)
+            except Exception as e:  # never let it stop the watcher
+                print(f"flat: {e}", flush=True)
             try:
                 from lento_library import originals
 

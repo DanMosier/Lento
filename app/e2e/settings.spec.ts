@@ -242,3 +242,38 @@ test("PDF conversion engines say what homr has learned from your corrections", a
     await page.screenshot({ path: `${process.env.LENTO_SHOTS}/settings-learned-${info.project.name}.png` });
   }
 });
+
+test("Flat out of credits: flagged under the engines, and Try Flat again tells the PC", async ({ page }, info) => {
+  if (process.env.LENTO_DARK) await page.emulateMedia({ colorScheme: "dark" });
+  await useFakeLibrary(page);
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    const P = DriveLibrary.prototype as unknown as Record<string, unknown>;
+    const w = window as unknown as { __sent?: string[] };
+    P.sendRequest = async (name: string) => void (w.__sent = [...(w.__sent ?? []), name]);
+    P.pcStatus = async () => ({
+      pc: "CELLO-PC", state: "idle", heartbeat: new Date().toISOString(), interval_s: 30, queue: [], current: null, results: [],
+      engines: { homr: true, legato: true, audiveris: false, flat: true },
+      flat: { out_of_credits: true, since: new Date(Date.now() - 3600_000).toISOString(), pdf: "dvorak_silent_woods__imslp.pdf", message: "Flat is out of credits", credits: 0, checked: new Date().toISOString() },
+    });
+  });
+  await openScreen(page, "settings");
+  await expect(page.locator("#set-flat-flag")).toBeHidden();
+  await page.locator("#set-pc-check").click();
+  const flag = page.locator("#set-flat-flag");
+  await expect(flag).toBeVisible();
+  await expect(flag).toContainText("Flat ran out of credits on");
+  await expect(flag).toContainText("dvorak_silent_woods__imslp");
+  await expect(flag).toContainText("Flat said 0 credits left");
+  await expect(page.locator('#set-eng-list li[data-engine="flat"]')).toContainText("Out of credits: skipped");
+  if (process.env.LENTO_SHOTS) {
+    await page.locator('#set-eng-list li[data-engine="flat"]').evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.screenshot({ path: `${process.env.LENTO_SHOTS}/settings-flat-out-${info.project.name}${process.env.LENTO_DARK ? "-dark" : ""}.png` });
+  }
+  await page.locator("#set-flat-retry").click();
+  await expect(flag).toBeHidden();
+  await expect(page.locator("#set-flat-status")).toContainText("Asked your PC to use Flat again");
+  const sent = await page.evaluate(() => (window as unknown as { __sent?: string[] }).__sent ?? []);
+  expect(sent.length).toBe(1);
+  expect(sent[0]).toMatch(/^flat_retry__\d+\.json$/);
+});

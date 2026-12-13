@@ -444,6 +444,15 @@ class Library:
         v = data.get("priority") if isinstance(data, dict) else None
         return v if isinstance(v, str) and len(v) <= 40 else ""
 
+    def request_time(self, stem: str) -> str:
+        """When the app asked to convert a PDF (ISO time from the request's `requested`), or '' if it doesn't say."""
+        try:
+            data = json.loads((self.root / REQUESTS / f"convert__{stem}.json").read_text(encoding="utf-8") or "{}")
+        except (OSError, ValueError):
+            return ""
+        v = data.get("requested") if isinstance(data, dict) else None
+        return v if isinstance(v, str) and len(v) <= 40 else ""
+
     def import_choice(self, pdf: Path) -> dict:
         """The app's PDF review approval for this PDF ({"status": "approved", "use": "original" | "cleaned"}), or {}."""
         return import_status(pdf.with_name(f"{pdf.stem}{IMPORT_SUFFIX}"))
