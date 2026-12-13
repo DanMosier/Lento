@@ -42,10 +42,11 @@ export interface SplitSource {
   /** Called after a save, so the PDF can be marked done on the To split list. */
   saved?: () => void;
   /**
-   * Makes a collection (a Library setlist) of the saved pieces, by their paths in the library, and says where it is.
-   * Left out where there is no library; the splitter only asks, the host keeps the collections.
+   * Makes a collection (a Library setlist) of the saved pieces, by their paths in the library, or with asWork the
+   * movements of one work (one Library row that opens to them), and says where it is. Left out where there is no
+   * library; the splitter only asks, the host keeps them.
    */
-  collect?: (name: string, paths: string[]) => string;
+  collect?: (name: string, paths: string[], asWork: boolean) => string;
   /**
    * Asks the PC to move the whole PDF (with its MusicXML) to "Originals (pre-split)" in the library folder, which
    * Lento doesn't read, once its pieces are saved. Left out for a PDF from this device. Nothing is deleted.
@@ -140,15 +141,16 @@ function build() {
   statusLine.setAttribute("aria-live", "polite");
   // after a save: offer to keep the new pieces together as a collection
   const collectName = el("input", { type: "text", id: "sp-collect-name", maxLength: 80, autocomplete: "off" });
-  collectName.setAttribute("aria-label", "Collection name");
+  collectName.setAttribute("aria-label", "Name of the work or collection");
   const collectAsk = el("label", { htmlFor: "sp-collect-name", id: "sp-collect-ask" });
-  const collectMake = el("button", { type: "submit", className: "primary", textContent: "Create collection" });
+  const collectWork = el("button", { type: "submit", className: "primary", textContent: "Movements of one work", title: "One row in the Library that opens to these pieces, in this order", value: "work" });
+  const collectMake = el("button", { type: "submit", textContent: "Collection (setlist)", title: "A setlist in Library › Setlists; the pieces stay rows of their own", value: "set" });
   const collectSkip = el("button", { type: "button", textContent: "No thanks" });
   const collect = el(
     "form",
     { id: "sp-collect", className: "sp-collect", hidden: true },
     collectAsk,
-    el("div", { className: "sp-collect-row" }, collectName, collectMake, collectSkip),
+    el("div", { className: "sp-collect-row" }, collectName, collectWork, collectMake, collectSkip),
   );
   const d = el(
     "dialog",
@@ -230,7 +232,7 @@ function build() {
   save.addEventListener("click", () => void saveParts());
   collect.addEventListener("submit", (e) => {
     e.preventDefault();
-    makeCollection();
+    makeCollection((e as SubmitEvent).submitter?.getAttribute("value") === "work");
   });
   collectSkip.addEventListener("click", () => {
     collect.hidden = true;
@@ -743,7 +745,7 @@ function saveParts(): Promise<void> {
 /** Asks whether to keep the saved pieces together as a collection, named after the whole PDF to begin with. */
 function offerCollection(paths: string[]): void {
   offered = paths;
-  ui.collectAsk.textContent = `Make a collection of these ${paths.length} pieces? It goes in Library › Setlists.`;
+  ui.collectAsk.textContent = `Keep these ${paths.length} pieces together? As movements of one work (one Library row that opens to them), or as a collection in Library › Setlists.`;
   ui.collectName.value = src?.title ?? "";
   ui.collect.hidden = false;
   ui.collect.scrollIntoView({ block: "nearest" });
@@ -754,11 +756,11 @@ function hideCollect(): void {
   if (ui) ui.collect.hidden = true;
 }
 
-function makeCollection(): void {
+function makeCollection(asWork: boolean): void {
   const name = ui.collectName.value.trim();
   if (!name) return ui.collectName.focus();
   if (!offered || !src?.collect) return;
-  const said = src.collect(name, offered);
+  const said = src.collect(name, offered, asWork);
   hideCollect();
   ui.status.append(` ${said}`); // after the save's line, which keeps its link to the folder
   ui.status.dataset.kind = "ok";
