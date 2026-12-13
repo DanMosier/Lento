@@ -171,6 +171,117 @@ try:
 except Exception as exc:  # homr's internals moved: no page progress, the conversion still runs
     trace["pages_error"] = repr(exc)
 
+
+def use_model(folder: str) -> None:
+    """LENTO_HOMR_MODEL: read with a homr model retrained on Daniel's corrections (homr_training.py) instead of homr's
+    own. The folder holds model.json and the encoder and decoder it names; homr looks its models up through
+    FilePaths, so pointing those there is all it takes."""
+    import os
+
+    from homr.transformer import configs
+
+    info = json.loads((Path(folder) / "model.json").read_text(encoding="utf-8"))
+    files = {k: str(Path(folder) / info[k]) for k in ("encoder", "decoder")}
+    for k in ("encoder_fp16", "decoder_fp16"):
+        files[k] = str(Path(folder) / info[k]) if info.get(k) else files[k.removesuffix("_fp16")]
+    missing = [f for f in files.values() if not os.path.isfile(f)]
+    if missing:
+        raise FileNotFoundError(f"model files missing: {missing}")
+    original = configs.FilePaths.__init__
+
+    def init(self) -> None:
+        original(self)
+        self.encoder_path, self.decoder_path = files["encoder"], files["decoder"]
+        self.encoder_path_fp16, self.decoder_path_fp16 = files["encoder_fp16"], files["decoder_fp16"]
+
+    configs.FilePaths.__init__ = init
+    trace["model"] = str(info.get("name") or Path(folder).name)
+
+
+def dump_staffs(folder: str) -> None:
+    """LENTO_STAFF_DUMP: save every staff picture homr reads, as the transformer sees it, with where it is on the
+    page (homr_training.py pairs each with the corrected bars to retrain homr). Changes nothing in the reading."""
+    import cv2
+    from homr import staff_parsing
+
+    out = Path(folder)
+    out.mkdir(parents=True, exist_ok=True)
+    manifest = (out / "staffs.jsonl").open("w", encoding="utf-8")
+    prepare = staff_parsing.prepare_staff_image
+    page_rows: dict = {"rows": None, "page": 0}
+
+    held: dict = {}
+    ends = ("barline", "doublebarline", "bolddoublebarline", "repeatEnd", "repeatEndStart")
+
+    def traced_prepare(debug, index, staff, image, *args, **kwargs):
+        result = prepare(debug, index, staff, image, *args, **kwargs)
+        held["image"] = result[0]
+        return result
+
+    def traced_parse_image(debug, index, staff, *args, **kwargs):
+        held.pop("image", None)
+        symbols = parse_image(debug, index, staff, *args, **kwargs)
+        try:
+            row = slot = -1
+            for r, multi in enumerate(page_rows["rows"] or []):
+                for k, s in enumerate(multi.staffs):
+                    if s is staff:
+                        row, slot = r, k
+            # bars on this staff: what ends one, and what follows the last line if it has notes or rests
+            bars = 0
+            tail = False
+            for sym in symbols:
+                if sym.rhythm in ends:
+                    bars += 1
+                    tail = False
+                elif sym.rhythm.startswith(("note", "rest")):
+                    tail = True
+            bars += 1 if tail else 0
+            name = f"p{page_rows['page']:03d}_r{row:02d}_s{slot:02d}.png"
+            if "image" in held:
+                cv2.imwrite(str(out / name), held["image"])
+            manifest.write(json.dumps({"page": page_rows["page"], "row": row, "slot": slot, "file": name, "bars": bars,
+                                       "symbols": len(symbols), "grandstaff": bool(getattr(staff, "is_grandstaff", False))}) + "\n")
+            manifest.flush()
+        except Exception as exc:  # a picture not saved is a picture not trained on
+            trace["dump_error"] = repr(exc)
+        return symbols
+
+    parse_image = staff_parsing.parse_staff_image
+    staff_parsing.prepare_staff_image = traced_prepare
+    staff_parsing.parse_staff_image = traced_parse_image
+    # homr.main calls parse_staffs through its own name, which observe() may have wrapped: wrap the outermost
+    inner = homr_main.parse_staffs
+
+    def outer(debug, staffs, *args, **kwargs):
+        page_rows["page"] += 1
+        page_rows["rows"] = staffs
+        manifest.write(json.dumps({"page": page_rows["page"], "rows": [len(r.staffs) for r in staffs]}) + "\n")
+        manifest.flush()
+        return inner(debug, staffs, *args, **kwargs)
+
+    homr_main.parse_staffs = outer
+
+
+def lento_options() -> None:
+    import os
+
+    model = os.environ.get("LENTO_HOMR_MODEL", "")
+    if model:
+        try:
+            use_model(model)
+        except Exception as exc:  # the retrained model is broken or gone: homr's own reads, and the trace says why
+            trace["model_error"] = repr(exc)
+    dump = os.environ.get("LENTO_STAFF_DUMP", "")
+    if dump:
+        dump_staffs(dump)
+
+
+try:
+    lento_options()
+except Exception as exc:
+    trace["options_error"] = repr(exc)
+
 try:
     homr_main.main()
 finally:

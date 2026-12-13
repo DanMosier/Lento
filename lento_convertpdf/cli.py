@@ -90,6 +90,21 @@ def build_parser() -> argparse.ArgumentParser:
         "differently, and bars only the second engine found (a line of music left out). Takes about twice as long.",
     )
     parser.add_argument(
+        "--learned-fixes",
+        default="",
+        metavar="RULES.json|off",
+        help="Fixes for mistakes homr keeps making (a tenor clef read as alto, a dashed line read as a barline), "
+        "applied to homr's readings: the rules file the PC watcher keeps from your corrections, or off. Default: the "
+        "built-in fixes.",
+    )
+    parser.add_argument(
+        "--homr-model",
+        default="",
+        metavar="FOLDER",
+        help="Read with a homr model trained on your corrections (a folder made by `lento-library homr-train`) "
+        "instead of homr's own. Default: homr's own, or the one `homr-train promote` chose.",
+    )
+    parser.add_argument(
         "--only",
         default="",
         metavar="a.pdf,b.pdf",
@@ -305,6 +320,8 @@ def main(argv: list[str] | None = None) -> int:
         instrument=args.instrument,
         cleanup=args.cleanup,
         crosscheck=args.cross_check,
+        learned_fixes=args.learned_fixes,
+        homr_model=args.homr_model,
         # "page 2/5: name.pdf" lines let lento-library show how far a PDF has got
         on_page=lambda pdf, page, pages: print(f"      page {page}/{pages}: {pdf.name}", flush=True),
     )

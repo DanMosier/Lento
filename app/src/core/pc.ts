@@ -4,7 +4,7 @@
  * requests/_status.json, and this turns that into one plain sentence. No Drive calls here: callers fetch the status.
  */
 import { store } from "./app";
-import { pcOnline, type PcStatus } from "./library/model";
+import { pcOnline, type HomrLearning, type PcStatus } from "./library/model";
 
 /** "just now", "12 min ago", "3 h ago", or the date. */
 export function ago(iso: string, now = Date.now()): string {
@@ -17,6 +17,27 @@ export function ago(iso: string, now = Date.now()): string {
 }
 
 export type PcState = "none" | "on" | "busy" | "off";
+
+const CLEF_NAMES: Record<string, string> = { C4: "tenor", C3: "alto", F4: "bass", G2: "treble", C1: "soprano" };
+const clefName = (c: string): string => CLEF_NAMES[c] ?? c;
+
+/** A fix's id in words: "clef:cello:C3>C4" is "cello tenor clefs read as alto". */
+export function fixLabel(id: string): string {
+  if (id === "merge_bars") return "dashed lines read as barlines";
+  const m = /^clef:([^:]+):([A-Z]\d)>([A-Z]\d)$/.exec(id);
+  return m ? `${m[1]} ${clefName(m[3])} clefs read as ${clefName(m[2])}` : id;
+}
+
+/** What homr has learned from your corrections, for Settings > PDF conversion engines. Empty before there is any. */
+export function learningSummary(l: HomrLearning | undefined): string {
+  if (!l || !l.scores) return "";
+  const parts = [`From ${l.scores} homr reading${l.scores === 1 ? "" : "s"} you corrected or approved` +
+    (l.per_100_bars != null ? `: about ${l.per_100_bars} mistakes per 100 bars.` : ".")];
+  if (l.top.length) parts.push(`Most common: ${l.top.slice(0, 3).map((t) => `${t.label} (${t.count})`).join(", ")}.`);
+  if (l.fixes_on.length) parts.push(`Fixed automatically in new conversions: ${l.fixes_on.map(fixLabel).join("; ")}.`);
+  parts.push(`Retraining homr on your scores: ${l.staves} of about ${l.worth_from} staff lines collected.`);
+  return parts.join(" ");
+}
 
 /** One sentence about the PC for Settings, and its state for colouring. */
 export function pcSummary(s: PcStatus | null, now = Date.now()): { state: PcState; name: string; text: string } {
