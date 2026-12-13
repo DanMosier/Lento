@@ -175,9 +175,9 @@ async function showPdf(p: ExamplePiece): Promise<void> {
   const mine = ++shownPdf;
   try {
     const [m, data] = await Promise.all([pdfjs(), fetchFile(p.pdf)]);
-    const doc = await m.getDocument({ data: new Uint8Array(data), isEvalSupported: false }).promise;
+    const doc = await m.getDocument({ data: new Uint8Array(data) }).promise;
     if (mine !== shownPdf || !d.open) {
-      void doc.destroy();
+      void doc.loadingTask.destroy();
       return;
     }
     pdfDoc = doc;
@@ -213,7 +213,7 @@ function closePdf(): void {
   shownPdf++;
   pageWatch?.disconnect();
   pageWatch = null;
-  void pdfDoc?.destroy();
+  void pdfDoc?.loadingTask.destroy();
   pdfDoc = null;
   $("ex-pdf-pages").replaceChildren();
 }

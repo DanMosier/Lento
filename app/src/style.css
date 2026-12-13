@@ -581,11 +581,10 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .sp-page.sp-broken .sp-thumb { background: repeating-linear-gradient(45deg, #fff, #fff 6px, #eee 6px, #eee 12px); }
 .sp-num { display: block; margin-top: 2px; font-size: 0.8rem; color: var(--muted); text-align: center; }
 .sp-marks { position: absolute; inset: 0; pointer-events: none; }
-.sp-mark { position: absolute; bottom: 4px; left: 4px; z-index: 1; font-size: 0.7rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); white-space: nowrap; }
+.sp-mark { position: absolute; top: 4px; left: 4px; z-index: 1; font-size: 0.7rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); white-space: nowrap; }
 .sp-cutmark { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--accent); }
-.sp-cutmark .sp-mark { bottom: auto; top: 2px; padding: 0 5px; }
+.sp-cutmark .sp-mark { top: 2px; padding: 0 5px; }
 .sp-cutmark.sug { border-top-style: dashed; }
-.sp-open { position: absolute; right: 2px; bottom: 22px; z-index: 2; width: 34px; height: 34px; min-height: 0; min-width: 0; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: 1rem; line-height: 1; box-shadow: 0 1px 3px #0003; }
 /* the page view: one page, with its cuts */
 .sp-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sp-view[hidden] { display: none; }
@@ -619,7 +618,9 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 #sp-top { flex: 1; min-height: 44px; }
 #sp-top[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .sp-parts-box { flex: none; max-height: 30dvh; overflow: auto; border-top: 1px solid var(--line); padding: 0 max(10px, env(safe-area-inset-left)); }
-.sp-parts-box summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.sp-parts-box summary { min-height: 40px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; position: sticky; top: 0; z-index: 2; background: var(--bg); }
+.sp-parts-box:not([open]) { overflow: hidden; }
+.sp-fold { margin-left: auto; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-weight: 600; font-size: 0.9rem; color: var(--accent); }
 .sp-parts { margin: 0 0 8px; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .sp-parts li.off { opacity: 0.6; }
 .sp-row { display: flex; gap: 8px; align-items: center; }

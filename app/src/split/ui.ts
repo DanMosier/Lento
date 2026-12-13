@@ -1,6 +1,6 @@
 /**
- * The PDF splitter window: every page of the PDF as a small picture. Tap a page where a piece starts at its top, or
- * open a page (✂) to cut it between two lines of music; "Suggest splits" reads the pages and marks where it thinks
+ * The PDF splitter window: every page of the PDF as a small picture. Tap a page to open it large, then split at its
+ * top or between two lines of music; "Suggest splits" reads the pages and marks where it thinks
  * each piece starts (detect.ts), for you to check. Name the pieces, then save them to the library in Drive (or
  * download them). It works on a phone as well as the PC: everything runs in the browser, nothing goes to the PC.
  * Opened from the To split list in Convert PDF, or with a PDF from this device.
@@ -55,6 +55,7 @@ export interface SplitSource {
 }
 
 const MOVE_KEY = "split.moveOriginal"; // the "Move the original" tick, kept on this device (on unless unticked)
+const OPEN_KEY = "split.piecesOpen"; // the list of pieces open or folded down, kept on this device (open to begin with)
 
 const THUMB = 240; // CSS pixels the pages are drawn at; the grid shows them smaller or at this size
 
@@ -92,7 +93,7 @@ function build() {
   const suggest = el("button", { type: "button", id: "sp-suggest", textContent: "Suggest splits", title: "Read the pages and mark where each piece seems to start" });
   const hint = el("p", {
     className: "hint sp-hint",
-    textContent: "Tap a page where a piece starts. ✂ opens a page to cut it between lines of music.",
+    textContent: "Tap a page to open it, then split at its top or between two lines of music.",
   });
   const tools = el("div", { className: "sp-tools" }, suggest, hint);
   const grid = el("div", { id: "sp-grid", className: "sp-grid" });
@@ -113,7 +114,7 @@ function build() {
   const sheet = el("div", { id: "sp-sheet", className: "sp-sheet" }, sheetCanvas, lines);
   const viewBody = el("div", { className: "sp-view-body" }, sheet);
   watchWidth(viewBody);
-  const top = el("button", { type: "button", id: "sp-top", textContent: "A piece starts at the top of this page" });
+  const top = el("button", { type: "button", id: "sp-top", textContent: "Split at top of this page" });
   top.setAttribute("aria-pressed", "false");
   const view = el(
     "section",
@@ -125,8 +126,20 @@ function build() {
   );
 
   const list = el("ol", { id: "sp-parts", className: "sp-parts" });
-  const summary = el("summary", { id: "sp-parts-title", textContent: "Pieces" });
-  const partsBox = el("details", { className: "sp-parts-box", open: true }, summary, list);
+  // the list folds down to its title bar, to give the pages the room; kept folded or open on this device
+  const summaryText = el("span", { textContent: "Pieces" });
+  const fold = el("span", { className: "sp-fold" });
+  const summary = el("summary", { id: "sp-parts-title" }, summaryText, fold);
+  const partsBox = el("details", { className: "sp-parts-box", open: store.get<boolean>(OPEN_KEY) !== false }, summary, list);
+  const showFold = () => {
+    fold.textContent = partsBox.open ? "Hide ▾" : "Show ▴";
+    summary.title = partsBox.open ? "Fold the list down, to see more of the pages" : "Show the list of pieces";
+  };
+  showFold();
+  partsBox.addEventListener("toggle", () => {
+    store.set(OPEN_KEY, partsBox.open);
+    showFold();
+  });
   const download = el("button", { type: "button", id: "sp-download", textContent: "Download" });
   const save = el("button", { type: "button", id: "sp-save", className: "primary", textContent: "Save to library" });
   const moveBox = el("input", { type: "checkbox", id: "sp-move" });
@@ -183,11 +196,7 @@ function build() {
     const t = e.target as Element;
     const cell = t.closest<HTMLElement>(".sp-page");
     if (!cell || busy) return;
-    const page = Number(cell.dataset.page);
-    if (t.closest(".sp-open")) return void openView(page);
-    change(toggleTop(cuts, page, pages));
-    const i = parts.findIndex((p) => p.start === page && p.startY === 0);
-    status(i > 0 ? `Piece ${i + 1} starts at the top of page ${page}. Name the pieces below, then save.` : `${countText()}. Name them below, then save.`);
+    openView(Number(cell.dataset.page)); // the page large: split at its top, or between two lines of music
   });
 
   prev.addEventListener("click", () => showPage(viewing - 1));
@@ -195,7 +204,10 @@ function build() {
   done.addEventListener("click", () => closeView());
   top.addEventListener("click", () => {
     if (busy || viewing <= 1) return;
-    change(toggleTop(cuts, viewing, pages));
+    const page = viewing;
+    change(toggleTop(cuts, page, pages));
+    const i = parts.findIndex((p) => p.start === page && p.startY === 0);
+    status(i > 0 ? `Piece ${i + 1} starts at the top of page ${page}.` : `Split at the top of page ${page} removed: ${countText()}.`);
   });
   sheet.addEventListener("click", (e) => {
     if (busy || (e.target as Element).closest("button")) return;
@@ -238,7 +250,7 @@ function build() {
     collect.hidden = true;
     offered = null;
   });
-  return { move, moveBox, collect, collectName, collectAsk, dialog: d, name, sub, grid, list, summary, download, save, status: statusLine, size, suggest, tools, view, where, prev, next, sheet, sheetCanvas, lines, top };
+  return { move, moveBox, collect, collectName, collectAsk, dialog: d, name, sub, grid, list, summary: summaryText, partsBox, download, save, status: statusLine, size, suggest, tools, view, where, prev, next, sheet, sheetCanvas, lines, top };
 }
 
 const countText = () => {
@@ -273,7 +285,7 @@ function reset(): void {
   near.clear();
   reader?.destroy();
   reader = null;
-  void doc?.destroy();
+  void doc?.loadingTask.destroy();
   doc = null;
   viewing = 0;
   ui.view.hidden = true;
@@ -313,7 +325,7 @@ export async function openSplitter(source: SplitSource): Promise<void> {
       const [{ openPdf, bookmarks }, data] = await Promise.all([import("./pdf"), source.load()]);
       if (mine !== opened) return;
       const d = await openPdf(new Uint8Array(data));
-      if (mine !== opened) return void d.destroy();
+      if (mine !== opened) return void d.loadingTask.destroy();
       doc = d;
       pages = d.numPages;
       const marks = bookmarkCuts(await bookmarks(d), pages);
@@ -327,8 +339,8 @@ export async function openSplitter(source: SplitSource): Promise<void> {
         marks
           ? `${pages} pages. The PDF's bookmarks suggest ${parts.length} pieces: check where each starts, then save.`
           : found
-            ? `${pages} pages. Your PC's scan suggests ${parts.length} pieces: check where each starts (✂ opens a page), then save.`
-            : `${pages} pages. Tap the first page of each piece after the first, or press Suggest splits.`,
+            ? `${pages} pages. Your PC's scan suggests ${parts.length} pieces: check where each starts (tap a page to open it), then save.`
+            : `${pages} pages. Tap the first page of each piece after the first and press Split at top, or press Suggest splits.`,
       );
     });
   } catch (e) {
@@ -357,8 +369,8 @@ function fillGrid(): void {
       el("span", { className: "sp-thumb" }, canvas, el("span", { className: "sp-marks" })),
       el("span", { className: "sp-num", textContent: String(n) }),
     );
-    const open = el("button", { type: "button", className: "sp-open", textContent: "✂", ariaLabel: `Open page ${n} to cut it between lines`, title: "Cut inside this page" });
-    const cell = el("div", { className: "sp-page" }, pick, open);
+    pick.title = "Open this page to split it";
+    const cell = el("div", { className: "sp-page" }, pick);
     cell.dataset.page = String(n);
     cell.setAttribute("role", "listitem");
     cells.push(cell);
@@ -422,9 +434,8 @@ function refresh(): void {
       }),
     );
     const pick = cell.querySelector(".sp-pick")!;
-    const label = [`Page ${page}`, ...(atTop >= 0 ? [`piece ${atTop + 1} starts here`] : []), ...inside.map(({ k }) => `piece ${k + 1} starts partway down`)];
+    const label = [`Page ${page}`, ...(atTop >= 0 ? [`piece ${atTop + 1} starts here`] : []), ...inside.map(({ k }) => `piece ${k + 1} starts partway down`), "open to split"];
     pick.setAttribute("aria-label", label.join(", "));
-    pick.setAttribute("aria-pressed", String(atTop >= 0));
   }
   if (viewing) drawLines();
   ui.list.replaceChildren(
@@ -605,7 +616,7 @@ function drawLines(): void {
   const atTop = cuts.some((c) => c.page === page && c.y === 0);
   ui.top.setAttribute("aria-pressed", String(atTop));
   ui.top.disabled = page === 1;
-  ui.top.textContent = page === 1 ? "Piece 1 starts at the top of page 1" : atTop ? "✓ A piece starts at the top of this page" : "A piece starts at the top of this page";
+  ui.top.textContent = page === 1 ? "Piece 1 starts at the top of page 1" : atTop ? "✓ Split at top of this page" : "Split at top of this page";
 }
 
 /** Dragging a cut's ⠿ up or down its page. */
@@ -672,8 +683,8 @@ async function suggestSplits(): Promise<void> {
       const partly = layouts.length < pages ? ` Stopped after page ${layouts.length}.` : "";
       status(
         found.length
-          ? `Suggested ${found.length} split${found.length === 1 ? "" : "s"}${inside ? ` (${inside} inside a page)` : ""}: ${countText()}. Check each one (✂ opens the page), then save.${partly}`
-          : `No clear piece starts found${cuts.length > 1 || before > 1 ? " besides the ones marked" : ""}. Tap the pages where pieces start.${partly}`,
+          ? `Suggested ${found.length} split${found.length === 1 ? "" : "s"}${inside ? ` (${inside} inside a page)` : ""}: ${countText()}. Check each one (tap a page to open it), then save.${partly}`
+          : `No clear piece starts found${cuts.length > 1 || before > 1 ? " besides the ones marked" : ""}. Tap the pages where pieces start to split them.${partly}`,
       );
     });
   } catch (e) {
