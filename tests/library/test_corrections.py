@@ -153,3 +153,22 @@ def test_reconverting_moves_the_old_original_aside(tmp_path):
     assert not score.with_name(score.name + ".orig").exists()
     lib.put_back(moved)
     assert score.with_name(score.name + ".orig").read_text() == "old reading"
+
+
+def test_zipped_mxl_score_is_compared(tmp_path):
+    """A corrected .mxl (zipped MusicXML) is read like a plain score, not reported as unreadable."""
+    import zipfile
+
+    lib, folder = make_lib(tmp_path)
+    score = folder / f"{PID}__score.mxl"
+    with zipfile.ZipFile(score, "w") as z:
+        z.writestr("META-INF/container.xml",
+                   '<container><rootfiles><rootfile full-path="score.xml"/></rootfiles></container>')
+        z.writestr("score.xml", xml(note("C", 3) * 4))
+    (folder / f"{PID}__score.mxl.review.json").write_text(json.dumps({"status": "approved"}))
+    out = corrections.update(lib, None)
+    assert out["updated"] == 1
+    rec = json.loads((tmp_path / "corrections" / PID / f"{PID}__score.json").read_text())
+    assert rec["mistakes"] == 0 and rec["staves"] == 1 and rec["clefs"]
+    kept = tmp_path / "corrections" / PID / f"{PID}__score.corrected.musicxml"
+    assert ET.parse(kept).getroot().tag == "score-partwise"

@@ -28,10 +28,13 @@ import json
 import os
 import shutil
 import time
+import zipfile
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Callable
+
+from lento_convertpdf.musicxml_parser import _read_musicxml_root
 
 from lento_library.library import (
     ENGINE_SOFTWARE,
@@ -130,8 +133,8 @@ def _families(xml: Path) -> dict[str, list[str]]:
 
     out: dict[str, set[str]] = defaultdict(set)
     try:
-        root = ET.parse(xml).getroot()
-    except (OSError, ET.ParseError):
+        root = _read_musicxml_root(xml)
+    except (OSError, ValueError, zipfile.BadZipFile, ET.ParseError):
         return {}
     names = {sp.get("id"): (sp.findtext("part-name") or "").strip() for sp in root.iter("score-part")}
     for part in root.findall("part"):
@@ -165,8 +168,8 @@ def _reverted(fixes: list[dict[str, Any]], changes: list[dict[str, Any]]) -> tup
 def _systems(xml: Path) -> int:
     """Lines of music (systems) times parts: about how many staff pictures the score gives for training."""
     try:
-        root = ET.parse(xml).getroot()
-    except (OSError, ET.ParseError):
+        root = _read_musicxml_root(xml)
+    except (OSError, ValueError, zipfile.BadZipFile, ET.ParseError):
         return 0
     first = root.find("part")
     if first is None:
@@ -176,8 +179,12 @@ def _systems(xml: Path) -> int:
 
 
 def _copy(src: Path, dest: Path) -> None:
+    """Copy a score; a zipped .mxl is saved unzipped, so every kept copy is plain MusicXML."""
     tmp = dest.with_name(dest.name + ".part")
-    shutil.copyfile(src, tmp)
+    if src.suffix.lower() == ".mxl" or zipfile.is_zipfile(src):
+        tmp.write_bytes(ET.tostring(_read_musicxml_root(src), encoding="utf-8", xml_declaration=True))
+    else:
+        shutil.copyfile(src, tmp)
     os.replace(tmp, dest)
 
 

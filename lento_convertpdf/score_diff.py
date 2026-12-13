@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from .agreement import AGREE, MAX_BARS, align, similarity
+from .musicxml_parser import _read_musicxml_root
 
 GRID = 12  # onsets and durations on a 1/12-quarter grid, as agreement.py
 LINE_RUN = 3  # this many bars in a row homr left out: probably a whole line (system)
@@ -107,7 +108,8 @@ def _pitch(el: ET.Element) -> tuple[int, int] | None:
 
 def read_parts(path: Path | str | ET.Element) -> list[Part]:
     """Every part's bars, with the notes, the clef, key and time in force, and where the bar is on the page."""
-    root = path if isinstance(path, ET.Element) else ET.parse(path).getroot()
+    # .mxl scores are zipped: read them the same way as plain MusicXML.
+    root = path if isinstance(path, ET.Element) else _read_musicxml_root(Path(path))
     names = {sp.get("id"): (sp.findtext("part-name") or "").strip() for sp in root.iter("score-part")}
     parts: list[Part] = []
     for part_el in root.findall("part"):
