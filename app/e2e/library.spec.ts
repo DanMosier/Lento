@@ -101,6 +101,59 @@ test("Open in Drive opens the piece's folder, from its window and from Practice"
   await expectOpensDriveFolder(page, "#drive-btn", "bach_suite");
 });
 
+/** Catches what window.open is given, instead of leaving the test for YouTube. */
+const catchOpens = (page: import("@playwright/test").Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __opened: string[] };
+    w.__opened = [];
+    window.open = ((url: string) => (w.__opened.push(url), null)) as typeof window.open;
+  });
+const opened = (page: import("@playwright/test").Page) => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
+
+test("Hear it live opens the piece's YouTube recording at its start time, from its window and from Practice", async ({ page }) => {
+  await catchOpens(page);
+  await page.locator(".lib-body .lib-row", { hasText: "Elgar Salut" }).click();
+  await expect(page.locator("#lib-detail .lib-yt-btn")).toHaveCount(0); // no recording set
+  await page.locator("#lib-detail-close").click();
+  await page.locator(".lib-body .lib-row", { hasText: "Bach Suite" }).click();
+  const btn = page.locator("#lib-detail .lib-yt-btn");
+  await expect(btn).toHaveText("▶ Hear it live (from 1:30)");
+  await btn.click();
+  expect(await opened(page)).toEqual(["https://youtu.be/dQw4w9WgXcQ?t=90"]);
+  await page.locator('#lib-detail button:has-text("Practice")').click();
+  await scoreReady(page);
+  await expect(page.locator("#yt-btn")).toBeVisible();
+  await page.click("#yt-btn");
+  expect(await opened(page)).toEqual(["https://youtu.be/dQw4w9WgXcQ?t=90", "https://youtu.be/dQw4w9WgXcQ?t=90"]);
+});
+
+test("Edit saves a pasted YouTube link with its start time, and an empty link takes it off", async ({ page }) => {
+  await page.locator(".lib-body .lib-row", { hasText: "Elgar Salut" }).click();
+  await page.click("#lib-detail .lib-edit-btn");
+  const edit = page.locator("#lib-detail .lib-edit");
+  const link = edit.locator('[data-field="youtube"]');
+  await link.fill("not a link");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit.locator(".lib-edit-note")).toContainText("doesn't look like a YouTube link");
+  await link.fill("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1m5s");
+  await link.dispatchEvent("change");
+  await expect(edit.locator('[data-field="youtube-start"]')).toHaveValue("1:05");
+  await edit.locator('[data-field="youtube-start"]').fill("2:10");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit.locator(".lib-edit-note")).toContainText("Saved");
+  expect((await sent(page)).at(-1)).toMatchObject({ step: "lock", pieces: { elgar_salut: { youtube: "https://youtu.be/dQw4w9WgXcQ?t=130" } } });
+
+  await page.locator("#lib-detail-close").click();
+  await page.locator(".lib-body .lib-row", { hasText: "Bach Suite" }).click();
+  await page.click("#lib-detail .lib-edit-btn");
+  await expect(edit.locator('[data-field="youtube"]')).toHaveValue("https://youtu.be/dQw4w9WgXcQ?t=90");
+  await expect(edit.locator('[data-field="youtube-start"]')).toHaveValue("1:30");
+  await edit.locator('[data-field="youtube"]').fill("");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit.locator(".lib-edit-note")).toContainText("Saved");
+  expect((await sent(page)).at(-1)).toMatchObject({ step: "lock", pieces: { bach_suite: { youtube: "" } } });
+});
+
 test("Save as default tempo writes the slider's speed into the library score and resets the slider", async ({ page }) => {
   await page.locator(".lib-body .lib-row", { hasText: "Bach Suite" }).click();
   await page.locator('#lib-detail button:has-text("Practice")').click();

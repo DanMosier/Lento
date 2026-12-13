@@ -805,6 +805,7 @@ label.check input { width: 20px; height: 20px; margin: 0; flex: none; accent-col
 .org-field > span { font-size: 0.85rem; color: var(--muted); }
 .org-field input, .org-field select { width: 100%; min-height: 44px; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .org-field small { color: var(--muted); font-size: 0.8rem; }
+.lib-yt-row { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem; gap: 8px; align-items: start; }
 .org-edit-tools { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .org-edit-tools button { min-height: 44px; white-space: nowrap; }
 .det-edit .org-edit-tools .det-delete { margin-inline-start: auto; order: -1; } /* apart from Approve, so it is not tapped by mistake */

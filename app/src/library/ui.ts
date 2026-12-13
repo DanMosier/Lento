@@ -7,6 +7,7 @@ import { allTags, musicxmlOf, requestName, type LibraryFile, type LibraryIndex, 
 import { timed } from "../core/perf";
 import { cell, choices, COLUMNS, longDate, rows, shortDate, sizeOf, type ColumnId, type Filters, type Sort } from "./table";
 import { scoreSize } from "../core/score-size";
+import { hearLabel, openYouTube, parseYouTube } from "../core/library/youtube";
 import { addToSetlist, createSetlist, favoriteIds, isFavorite, markPlayed, setFavorite, setlists } from "../core/library/lists";
 import { changeLists, currentLists, onListsChanged, syncLists } from "../core/library/lists-store";
 import { closeSetlists, initSetlists, openSetlists } from "./sets-ui";
@@ -345,6 +346,8 @@ function listActions(p: Piece): HTMLElement {
   const s = button(fav ? "★ Favorite" : "☆ Favorite", "lib-fav-btn", () => toggleFavorite(p), fav ? "Remove from favorites" : "Add to favorites");
   s.setAttribute("aria-pressed", String(fav));
   row.append(s);
+  const yt = parseYouTube(p.youtube);
+  if (yt) row.append(button(hearLabel(yt), "lib-yt-btn", () => openYouTube(yt), "Open this piece's recording on YouTube (set it in Edit)"));
   row.append(
     button("Open in Drive", "lib-drive-btn", () => void openFolder(p), "Open this piece's folder in Google Drive, to change or add its files"),
     button("Edit", "lib-edit-btn", (b) => void toggleEdit(p, b), "Edit this piece's details, look it up online, or delete its files"),
@@ -489,7 +492,7 @@ async function openFile(p: Piece, f: LibraryFile, button: HTMLButtonElement): Pr
     if (openFrom) changeLists((l) => markPlayed(l, openFrom!));
     closeDetail(); // before render() below, which would otherwise show it again (hidden behind Practice, blocking every tap)
     closeSetlists(); // the Setlists button reopens it on the same setlist
-    requestOpenScore({ name: f.name, data: got.data!, pieceId: p.id });
+    requestOpenScore({ name: f.name, data: got.data!, pieceId: p.id, youtube: p.youtube });
     status(got.offline ? `${p.title}: opened the copy saved on this device (Drive not reachable).` : `${p.title}: opened in Practice.`);
     render();
   } catch (e) {

@@ -1,6 +1,7 @@
 /** The Practice tab: slowed playback, loops, metronome, recording and note-by-note feedback. */
 import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
 import { $, sharedAudio, store, takeOpenScore } from "../core/app";
+import { formatTime, openYouTube, parseYouTube, type YouTubeLink } from "../core/library/youtube";
 import { timed } from "../core/perf";
 import { LiveMic, type MicFrame } from "../core/live-pitch";
 import { defaultPart, listParts, midiName, parseScore, partXml, quickPartList, scoreText, withoutCheckMarks, type Score } from "../core/score";
@@ -69,6 +70,7 @@ const ui = {
   view: $("view-practice"),
   focusBtn: $<HTMLButtonElement>("focus-btn"),
   driveBtn: $<HTMLButtonElement>("drive-btn"),
+  ytBtn: $<HTMLButtonElement>("yt-btn"),
   scoreSize: $<HTMLSelectElement>("score-size"),
   fitBtn: $<HTMLButtonElement>("fit-btn"),
   miniFit: $<HTMLButtonElement>("mini-fit"),
@@ -83,6 +85,7 @@ let choice: PartChoice | null = null;
 const accompParts = new Map<string, Score>(); // the other heard parts, by id, each parsed the first time it plays
 let fileName = "";
 let pieceId: string | null = null; // the library piece the score came from, if any
+let liveVideo: YouTubeLink | null = null; // that piece's YouTube recording, for "Hear it live"
 let view: ScoreView = PLAIN_VIEW; // transposition and clef, saved per score
 let score: Score | null = null;
 let ctx: AudioContext | null = null;
@@ -315,7 +318,7 @@ function loadSounds(): void {
 }
 
 /** Opens a file the user just picked: for a score with several parts, asks which parts first. */
-async function openFile(name: string, text: string, from: string | null = null): Promise<void> {
+async function openFile(name: string, text: string, from: string | null = null, youtube?: string): Promise<void> {
   text = withoutCheckMarks(text); // the converter's notes for the Review window
   const parts = quickPartList(text);
   let picked: PartChoice | undefined;
@@ -330,6 +333,7 @@ async function openFile(name: string, text: string, from: string | null = null):
     picked = c;
   }
   pieceId = from;
+  liveVideo = parseYouTube(youtube);
   await openScore(name, text, picked);
   ui.accomp.checked = !!score && !!choice && heardOthers(score.parts, choice).length > 0; // as set in the picker
 }
@@ -376,6 +380,8 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   ui.partsBtn.hidden = s.parts.length < 2;
   ui.marksBtn.hidden = false;
   ui.driveBtn.hidden = !pieceId; // only a score from the library has a folder in Drive
+  ui.ytBtn.hidden = !liveVideo;
+  if (liveVideo) ui.ytBtn.title = `Hear this piece played on YouTube${liveVideo.start ? `, from ${formatTime(liveVideo.start)}` : ""} (set in Library › piece › Edit)`;
   ui.partsBtn.textContent = choiceLabel(s.parts, choice);
   ui.accompLabel.hidden = !heardOthers(s.parts, choice).length;
   const opts = () => s.measures.map((m, i) => new Option(m, String(i)));
@@ -409,13 +415,13 @@ ui.scoreFile.addEventListener("change", async () => {
   ui.scoreFile.value = "";
 });
 
-takeOpenScore(async ({ name, data, pieceId: from }) => {
+takeOpenScore(async ({ name, data, pieceId: from, youtube }) => {
   if (training()) stopTrainer();
   if (player?.playing) stopPlayback();
   if (waiting()) stopWait();
   try {
     status(`Opening ${name}…`);
-    await openFile(name, scoreText(name, data), from ?? null);
+    await openFile(name, scoreText(name, data), from ?? null, youtube);
   } catch (e) {
     status(`Could not open ${name}: ${(e as Error).message}`, "error");
   }
@@ -437,6 +443,8 @@ $("examples-btn").addEventListener("click", () => {
     }))
     .catch((e: unknown) => status(`Couldn't open Example pieces: ${(e as Error).message}`, "error"));
 });
+
+ui.ytBtn.addEventListener("click", () => liveVideo && openYouTube(liveVideo));
 
 ui.driveBtn.addEventListener("click", async () => {
   const lib = library();
@@ -1593,6 +1601,8 @@ export function closeScore(): void {
   ui.partsBtn.hidden = true;
   ui.marksBtn.hidden = true;
   ui.driveBtn.hidden = true;
+  ui.ytBtn.hidden = true;
+  liveVideo = null;
   setMarking(false);
   marks = null;
   pieceId = null;

@@ -1,5 +1,6 @@
 /**
- * Library › piece › Edit: change a piece's details (composer, title, year, style, instruments, level...), ask your PC
+ * Library › piece › Edit: change a piece's details (composer, title, year, style, instruments, level, a YouTube
+ * recording with where to start it...), ask your PC
  * to look it up online again ("Import data"), or delete its MusicXML or the whole piece. Loaded only when Edit is
  * pressed, so the Library opens as fast as before.
  *
@@ -11,6 +12,7 @@
 import { library } from "../core/library/connection";
 import { ANSWERS_FILE, current, EDIT_FIELDS, LABELS, newRequest, requestFile, toWrite, type Answers, type Check, type Details } from "../core/library/details";
 import type { Piece } from "../core/library/model";
+import { formatTime, linkFromForm, parseYouTube } from "../core/library/youtube";
 
 export interface EditHost {
   /** The library changed on the PC (after a save or delete): look for the new library.json. */
@@ -84,6 +86,37 @@ export function editPanel(p: Piece, host: EditHost): HTMLElement {
   }
   const values = (): Details => Object.fromEntries([...inputs].map(([f, i]) => [f, i.value]));
 
+  // A recording to hear it: the link as pasted from YouTube's Share button, and where to start (which also comes from
+  // a link with ?t= in it). Saved as a short youtu.be link; "Hear it live" opens it.
+  const had = parseYouTube(p.youtube);
+  const ytLab = el("label", "", "org-field lib-yt-field");
+  const ytInput = el("input");
+  ytInput.type = "url";
+  ytInput.inputMode = "url";
+  ytInput.placeholder = "Paste a YouTube link";
+  ytInput.value = p.youtube ?? "";
+  ytInput.spellcheck = false;
+  ytInput.autocomplete = "off";
+  ytInput.dataset.field = "youtube";
+  const startLab = el("label", "", "org-field lib-yt-start");
+  const startInput = el("input");
+  startInput.inputMode = "numeric";
+  startInput.placeholder = "0:00";
+  startInput.value = had?.start ? formatTime(had.start) : "";
+  startInput.autocomplete = "off";
+  startInput.dataset.field = "youtube-start";
+  const ytHint = el("small", "Opens YouTube at this time, to hear the piece played.");
+  ytLab.append(el("span", "YouTube recording"), ytInput, ytHint);
+  startLab.append(el("span", "Start at"), startInput);
+  ytInput.addEventListener("change", () => {
+    const v = parseYouTube(ytInput.value); // a pasted link with ?t= fills in Start at
+    if (v?.start) startInput.value = formatTime(v.start);
+    ytHint.textContent = !ytInput.value.trim() || v ? "Opens YouTube at this time, to hear the piece played." : "That doesn't look like a YouTube link.";
+  });
+  const ytRow = el("div", "", "lib-yt-row");
+  ytRow.append(ytLab, startLab);
+  box.append(ytRow);
+
   const tools = el("div", "", "org-edit-tools");
   const lookBtn = btn("Import data", () => void lookUp(), "", "Ask your PC to look this piece up on IMSLP (or MusicBrainz) now; nothing changes until you save");
   const saveBtn = btn("Save", () => void save(), "primary", "Save these details and lock them, so your PC's online check never changes them back");
@@ -99,6 +132,9 @@ export function editPanel(p: Piece, host: EditHost): HTMLElement {
     const l = lib();
     if (!l) return;
     const d = toWrite(p, values(), EDIT_FIELDS);
+    const yt = linkFromForm(ytInput.value, startInput.value);
+    if ("error" in yt) return say(yt.error, true);
+    if (yt.url !== (p.youtube ?? "")) d.youtube = yt.url;
     if (p.locked && !Object.keys(d).length) return say("Nothing changed.");
     saveBtn.disabled = true;
     try {
