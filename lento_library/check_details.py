@@ -40,7 +40,8 @@ REQ_PREFIX = "details__"
 ANSWERS = "_details.json"
 KEEP_ANSWERS = 20
 FIELDS = ("composer", "title", "catalog_no", "key", "year", "genre", "instrumentation")  # what the check suggests
-STEPS = {"lock", "unlock", "recheck", "save"}
+EDITABLE = (*FIELDS, "level")  # what the app may write (Library › piece › Edit has the level too)
+STEPS = {"lock", "unlock", "recheck", "save", "lookup"}
 SKIP_PREFIXES = ("exercises", "excerpts")  # made here, or bits of many works: nothing for IMSLP to name
 MB_API = "https://musicbrainz.org/ws/2/work"
 
@@ -305,30 +306,47 @@ def _check_all(lib, todo, data, pieces, sites, known, started, out, budget_s, li
             break
         if on_piece:
             on_piece(i + 1, len(todo), pid)
-        prefix = pid.split("_")[0]
-        surname = "" if prefix in org._KINDS_WITHOUT_COMPOSER else prefix
-        title = now["title"] or pid.split("_")[1].replace("-", " ")
-        cat = pid.split("_")[2] if len(pid.split("_")) > 2 else ""
-        if cat and not set(re.findall(r"\d+", cat)) <= set(re.findall(r"\d+", title)):
-            title += " " + cat.replace("-", " ")  # the catalogue part of the id (bwv1007) tells No.1 from No.2
         try:
-            s = suggest(title, surname, sites, known)
+            entry = look_up(pid, now, sites, known)
         except Exception as e:  # offline, or IMSLP down: carry on later
             out["failed"] += 1
             out["left"] = len(todo) - i
             print(f"check-details: {e}", flush=True)
             break
-        entry: dict = {"at": _now(), "was": {k: v for k, v in now.items() if v}}
-        if s:
-            entry.update(s)
-            if not any(s["found"].get(k) and s["found"][k] != now.get(k) for k in FIELDS):
-                entry["same"] = True  # nothing new: shown apart, to lock as it is
+        if entry.get("found"):
             out["found"] += 1
         pieces[pid] = entry
         out["checked"] += 1
         if time.monotonic() - last_save > 60:  # a long run from the terminal keeps its progress
             _save_progress(lib, data, total, locked)
             last_save = time.monotonic()
+
+
+def look_up(pid: str, now: dict[str, str], sites: Sites, known: set[str]) -> dict:
+    """One piece's check: what IMSLP (or MusicBrainz) says about it, as details-check.json keeps it. Raises when
+    offline."""
+    from lento_library import organize as org
+
+    prefix = pid.split("_")[0]
+    surname = "" if prefix in org._KINDS_WITHOUT_COMPOSER else prefix
+    title = now.get("title") or (pid.split("_")[1].replace("-", " ") if "_" in pid else pid)
+    cat = pid.split("_")[2] if len(pid.split("_")) > 2 else ""
+    if cat and not set(re.findall(r"\d+", cat)) <= set(re.findall(r"\d+", title)):
+        title += " " + cat.replace("-", " ")  # the catalogue part of the id (bwv1007) tells No.1 from No.2
+    s = suggest(title, surname, sites, known)
+    entry: dict = {"at": _now(), "was": {k: v for k, v in now.items() if v}}
+    if s:
+        entry.update(s)
+        if not any(s["found"].get(k) and s["found"][k] != now.get(k) for k in FIELDS):
+            entry["same"] = True  # nothing new: shown apart, to lock as it is
+    return entry
+
+
+def _known(lib: Library) -> set[str]:
+    from lento_library import organize as org
+
+    prefixes, _ = org._library_prefixes(lib)
+    return {lookup._norm(k.replace("-", "")) for k in org.COMPOSERS | set(prefixes)}
 
 
 def _save_progress(lib: Library, data: dict, total: int, locked: int) -> None:
@@ -348,7 +366,10 @@ def requests(lib: Library) -> list[Path]:
 def _clean(fields: object) -> dict[str, str]:
     if not isinstance(fields, dict):
         return {}
-    return {k: re.sub(r"[\r\n]+", " ", str(v)).strip()[:300] for k, v in fields.items() if k in FIELDS and v is not None}
+    return {k: re.sub(r"[\r\n]+", " ", str(v)).strip()[:300] for k, v in fields.items() if k in EDITABLE and v is not None}
+
+
+_lookup_sites: Sites | None = None  # kept between lookups, so IMSLP's pause between calls is kept too
 
 
 def handle_request(lib: Library, req: dict) -> dict:
@@ -390,16 +411,29 @@ def handle_request(lib: Library, req: dict) -> dict:
         elif step == "recheck":
             if not is_locked(rows or []):
                 data["pieces"].pop(pid, None)
+        elif step == "lookup":  # Library › piece › Edit › Import data: look it up now, locked or not, and say what
+            # was found; nothing is written to the catalog until Daniel saves
+            now = {f: next((r.get(f, "") for r in rows or [] if r.get(f)), "") for f in FIELDS}
+            try:
+                global _lookup_sites
+                _lookup_sites = _lookup_sites or Sites()
+                entry = look_up(pid, now, _lookup_sites, _known(lib))
+            except Exception as e:
+                out["problems"].append(f"{pid}: couldn't look it up ({e})")
+                continue
+            out.setdefault("results", {})[pid] = entry
+            if not is_locked(rows or []):
+                data["pieces"][pid] = entry  # PDF review shows it too
     if changed:
         lib.write_catalog(catalog)
         lib.write_index()
         out["rebuilt"] = True
     _, locked, total = pieces_to_check(lib)
     _save_progress(lib, data, total, len(locked))
-    verb = {"lock": "locked", "save": "saved", "unlock": "unlocked", "recheck": "will check again"}[step]
+    verb = {"lock": "locked", "save": "saved", "unlock": "unlocked", "recheck": "will check again", "lookup": "looked up"}[step]
     out["pieces"] = len(ids)
     out["message"] = f"{verb} {len(ids)} piece{'s' if len(ids) != 1 else ''}" if step != "recheck" else f"{verb}: {len(ids)} piece{'s' if len(ids) != 1 else ''}"
-    if out["problems"] and not ids:
+    if out["problems"] and (not ids or (step == "lookup" and not out.get("results"))):
         out["ok"] = False
     return out
 

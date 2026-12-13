@@ -118,3 +118,60 @@ test("Save as default tempo writes the slider's speed into the library score and
   expect(saved.xml).toContain('<sound tempo="54"/>');
   expect(saved.xml).toContain("<per-minute>54</per-minute>");
 });
+
+const sent = (page: import("@playwright/test").Page) => page.evaluate(() => (window as unknown as { __orgSent?: Record<string, unknown>[] }).__orgSent ?? []);
+
+test("Edit in a piece's window saves the details as a lock, so your PC's check never changes them back", async ({ page }) => {
+  await page.locator(".lib-body .lib-row", { hasText: "Bach Suite" }).click();
+  await page.click("#lib-detail .lib-edit-btn");
+  const edit = page.locator("#lib-detail .lib-edit");
+  await expect(edit.locator('[data-field="composer"]')).toHaveValue("Bach");
+  await expect(edit.locator('[data-field="level"]')).toHaveValue("Intermediate");
+  await edit.locator('[data-field="year"]').fill("1720");
+  await edit.locator('[data-field="level"]').fill("Advanced");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit.locator(".lib-edit-note")).toContainText("Saved");
+  const [req] = await sent(page);
+  expect(req).toMatchObject({ step: "lock", pieces: { bach_suite: { year: "1720", level: "Advanced" } } });
+  await page.click("#lib-detail .lib-edit-btn"); // closes it again
+  await expect(edit).toHaveCount(0);
+});
+
+test("Import data asks your PC to look the piece up, and what it found can be used", async ({ page }) => {
+  test.setTimeout(30_000);
+  await page.locator(".lib-body .lib-row", { hasText: "Bach Suite" }).click();
+  await page.click("#lib-detail .lib-edit-btn");
+  const edit = page.locator("#lib-detail .lib-edit");
+  await edit.getByRole("button", { name: "Import data" }).click();
+  const [req] = await sent(page);
+  expect(req).toMatchObject({ step: "lookup", pieces: { bach_suite: {} } });
+  await page.evaluate((id) => {
+    (window as unknown as { __detailsAnswers?: unknown }).__detailsAnswers = {
+      recent: [{ id, ok: true, step: "lookup", results: { bach_suite: { at: "x", source: "IMSLP", page: "Cello Suite No.1", sure: true, found: { title: "Cello Suite No.1, BWV 1007", composer: "Bach", year: "1720" } } } }],
+    };
+  }, req.id as string);
+  const title = edit.locator("label", { has: page.locator('[data-field="title"]') });
+  await expect(title).toContainText("Found: Cello Suite No.1, BWV 1007", { timeout: 15_000 });
+  await expect(edit.locator("label", { has: page.locator('[data-field="composer"]') }).locator("small")).toBeHidden(); // nothing new
+  await title.getByRole("button", { name: "Use" }).click();
+  await expect(edit.locator('[data-field="title"]')).toHaveValue("Cello Suite No.1, BWV 1007");
+});
+
+test("Edit can delete the MusicXML or the whole piece (recoverable, asks first, with Undo)", async ({ page }) => {
+  await page.locator(".lib-body .lib-row", { hasText: "Bach Suite" }).click();
+  await page.click("#lib-detail .lib-edit-btn");
+  const edit = page.locator("#lib-detail .lib-edit");
+  await edit.getByRole("button", { name: "Delete MusicXML…" }).click();
+  await expect(edit.locator(".lib-edit-ask")).toContainText("Are you sure");
+  await edit.getByRole("button", { name: "Cancel" }).click();
+  expect(await sent(page)).toHaveLength(0);
+  await edit.getByRole("button", { name: "Delete MusicXML…" }).click();
+  await edit.getByRole("button", { name: "Yes, delete" }).click();
+  expect((await sent(page))[0]).toMatchObject({ step: "delete", piece: "bach_suite", pdf: "bach_suite__x.musicxml" });
+  await edit.getByRole("button", { name: "Undo" }).click();
+  expect((await sent(page))[1]).toMatchObject({ step: "undelete", piece: "bach_suite", pdf: "bach_suite__x.musicxml" });
+  await edit.getByRole("button", { name: "Delete whole piece…" }).click();
+  await edit.getByRole("button", { name: "Yes, delete it all" }).click();
+  expect((await sent(page))[2]).toMatchObject({ step: "delete-piece", piece: "bach_suite" });
+  await expect(edit.locator(".lib-edit-note")).toContainText("Deleted");
+});

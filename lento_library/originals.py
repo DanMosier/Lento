@@ -17,7 +17,11 @@ The app asks with requests/original__<id>.json:
                                                                     is still in the library (a one-time tidy)
     {"step": "put-back", "piece": "<piece_id>", "pdf": "<file name>"}
     {"step": "delete" | "undelete", ...}                           Import › PDF review's Delete: the same move into
-                                                                    "Deleted (recoverable)" instead, and its undo
+                                                                    "Deleted (recoverable)" instead, and its undo.
+                                                                    "pdf" may name a MusicXML: then only it and its
+                                                                    own files go (x.musicxml.review.json...), not
+                                                                    the PDF beside it (Library › piece › Edit)
+    {"step": "delete-piece" | "undelete-piece", "piece": "<id>"}    the whole piece folder, the same way
 and the answers go to requests/_originals.json: {"recent": [{"id", "ok", "at", "step", "message", "moved": [...]}]}.
 From a terminal: `lento-library originals [list | move PIECE/PDF | move-split [--yes] | put-back PIECE/PDF]`.
 """
@@ -41,7 +45,8 @@ REQ_PREFIX = "original__"
 ANSWERS = "_originals.json"
 KEEP_ANSWERS = 20
 DELETED = "Deleted (recoverable)"  # Import › PDF review's Delete: same move, another folder, so a delete can be undone
-STEPS = {"move", "move-split", "put-back", "delete", "undelete"}
+STEPS = {"move", "move-split", "put-back", "delete", "undelete", "delete-piece", "undelete-piece"}
+WHOLE = "*"  # moved.csv's "pdf" for a whole piece folder
 
 
 def _now() -> str:
@@ -67,6 +72,13 @@ def companions(pdf: Path) -> list[Path]:
             continue
         out.append(p)
     return out
+
+
+def own_files(path: Path) -> list[Path]:
+    """A MusicXML (or any file that isn't a PDF) and the files made from it: same full name, then a dot
+    (x.musicxml.review.json, x.musicxml.fixed...). The PDF beside it stays."""
+    name = path.name.lower()
+    return [p for p in sorted(path.parent.iterdir()) if p.is_file() and (p == path or p.name.lower().startswith(name + "."))]
 
 
 def _dest_dir(lib: Library, pid: str, names: list[str], where: str = FOLDER) -> Path:
@@ -102,11 +114,18 @@ def move(lib: Library, pid: str, pdf_name: str, where: str = FOLDER) -> dict:
     if not pid or "/" in pid or "\\" in pid or pid in (".", "..") or not pdf_name or "/" in pdf_name or "\\" in pdf_name:
         return {"ok": False, "message": f"not a library PDF: {pid}/{pdf_name}", "moved": []}
     pdf = lib.pieces / pid / pdf_name
-    if not pdf.is_file():
+    whole = pdf_name == WHOLE
+    if not (pdf.parent.is_dir() if whole else pdf.is_file()):
         done = any(r["piece_id"] == pid and r["pdf"] == pdf_name for r in _read_csv(folder(lib, where) / MOVED))
-        return {"ok": done, "message": f"{pid}/{pdf_name} is already in {where}" if done
-                else f"{pid}/{pdf_name} isn't in the library", "moved": []}
-    files = companions(pdf)
+        what = pid if whole else f"{pid}/{pdf_name}"
+        return {"ok": done, "message": f"{what} is already in {where}" if done
+                else f"{what} isn't in the library", "moved": []}
+    if whole:  # the whole piece folder: every file in it
+        files = [p for p in sorted(pdf.parent.iterdir()) if p.is_file()]
+    elif pdf.suffix.lower() == ".pdf":
+        files = companions(pdf)
+    else:
+        files = own_files(pdf)
     dest = _dest_dir(lib, pid, [p.name for p in files], where)
     dest.mkdir(parents=True, exist_ok=True)
     moved: list[Path] = []
@@ -124,7 +143,7 @@ def move(lib: Library, pid: str, pdf_name: str, where: str = FOLDER) -> dict:
     # its catalog rows go with it, so the catalog doesn't list a file that isn't there
     names = {p.name for p in files}
     rows = lib.catalog()
-    mine = [r for r in rows if r["piece_id"] == pid and r["file"] in names]
+    mine = [r for r in rows if r["piece_id"] == pid and (whole or r["file"] in names)]
     if mine:
         lib.write_catalog([r for r in rows if r not in mine])
         _write_csv(folder(lib, where) / CATALOG, COLUMNS, [*_read_csv(folder(lib, where) / CATALOG), *mine])
@@ -159,7 +178,7 @@ def put_back(lib: Library, pid: str, pdf_name: str, where: str = FOLDER) -> dict
             shutil.move(str(src / n), str(home / n))
             back.append(f"pieces/{pid}/{n}")
     saved = _read_csv(folder(lib, where) / CATALOG)
-    mine = [r for r in saved if r.get("piece_id") == pid and r.get("file") in names]
+    mine = [r for r in saved if r.get("piece_id") == pid and (pdf_name == WHOLE or r.get("file") in names)]
     if mine:
         lib.append_catalog(mine)
         _write_csv(folder(lib, where) / CATALOG, COLUMNS, [r for r in saved if r not in mine])
@@ -216,6 +235,10 @@ def handle_request(lib: Library, req: dict) -> dict:
         return {"id": rid, "ok": False, "at": _now(), "step": step, "message": f"unknown step '{step}'", "moved": []}
     if step == "move-split":
         res = move_split(lib)
+    elif step in ("delete-piece", "undelete-piece"):
+        pid = str(req.get("piece") or "")
+        res = move(lib, pid, WHOLE, DELETED) if step == "delete-piece" else put_back(lib, pid, WHOLE, DELETED)
+        res.update(piece=pid, pdf="")
     else:
         pid, pdf = str(req.get("piece") or ""), str(req.get("pdf") or "")
         where = DELETED if step in ("delete", "undelete") else FOLDER

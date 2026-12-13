@@ -159,6 +159,7 @@ export async function useFakeLibrary(page: Page, library: object = LIBRARY): Pro
         (name === "_organize.json" ? (window as unknown as { __orgResult?: unknown }).__orgResult : null) ??
         (name === "_split_scan.json" ? (window as unknown as { __splitScan?: unknown }).__splitScan : null) ??
         (name === "_live.json" ? (window as unknown as { __live?: unknown }).__live : null) ??
+        (name === "_details.json" ? (window as unknown as { __detailsAnswers?: unknown }).__detailsAnswers : null) ??
         null;
       P.cachedRequestsJson = async () => null;
       P.fileAt = async (path: string) => ({ id: `id:${path}`, name: path.split("/").pop(), mimeType: "" });

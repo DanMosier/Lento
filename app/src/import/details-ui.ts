@@ -38,7 +38,7 @@ import {
   type Details,
   type Sent,
   type Step,
-} from "./details";
+} from "../core/library/details";
 import { cleanedPath, isApproved, sortStages, sourceLabel, toApprove, type StageLists } from "./stage";
 
 interface Host {

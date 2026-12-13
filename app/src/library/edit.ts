@@ -1,0 +1,213 @@
+/**
+ * Library › piece › Edit: change a piece's details (composer, title, year, style, instruments, level...), ask your PC
+ * to look it up online again ("Import data"), or delete its MusicXML or the whole piece. Loaded only when Edit is
+ * pressed, so the Library opens as fast as before.
+ *
+ * The app can't change the PC's files, so this sends the same requests as Import › PDF review: details go as a "lock"
+ * (requests/details__<id>.json), so the PC's online check never changes them back; a lookup is a "lookup" request
+ * whose answer (requests/_details.json) carries what was found; deletes are "Deleted (recoverable)" moves
+ * (requests/original__<id>.json), with Undo.
+ */
+import { library } from "../core/library/connection";
+import { ANSWERS_FILE, current, EDIT_FIELDS, LABELS, newRequest, requestFile, toWrite, type Answers, type Check, type Details } from "../core/library/details";
+import type { Piece } from "../core/library/model";
+
+export interface EditHost {
+  /** The library changed on the PC (after a save or delete): look for the new library.json. */
+  refresh(): void;
+}
+
+const POLL_MS = 5000;
+const WAIT_MS = 5 * 60_000;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = ""): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+function btn(text: string, fn: () => void, cls = "", title = ""): HTMLButtonElement {
+  const b = el("button", text, cls);
+  b.type = "button";
+  b.title = title;
+  b.addEventListener("click", fn);
+  return b;
+}
+
+/** Waits for the PC's answer to a request, every few seconds, for a few minutes at most. */
+async function answerTo(id: string, gone: () => boolean): Promise<NonNullable<Answers["recent"]>[number] | null> {
+  const end = Date.now() + WAIT_MS;
+  while (Date.now() < end && !gone()) {
+    await new Promise((r) => setTimeout(r, POLL_MS));
+    try {
+      const a = (await library()?.readRequestsJson(ANSWERS_FILE)) as Answers | null;
+      const mine = a?.recent?.find((r) => r.id === id);
+      if (mine) return mine;
+    } catch {
+      /* offline for a moment: try again */
+    }
+  }
+  return null;
+}
+
+/** MusicXML files of the piece, by name. */
+export const musicxmlNames = (p: Piece): string[] => [...new Set(p.files.flatMap((f) => (f.kind === "musicxml" ? [f.name] : f.musicxml ? [f.musicxml] : [])))];
+
+/** The Edit panel for a piece, drawn into its window. */
+export function editPanel(p: Piece, host: EditHost): HTMLElement {
+  const box = el("div", "", "org-edit lib-edit");
+  box.setAttribute("aria-label", "Edit details");
+  const note = el("p", "", "hint lib-edit-note");
+  note.setAttribute("role", "status");
+  const say = (t: string, error = false) => {
+    note.textContent = t;
+    note.dataset.kind = error ? "error" : "info";
+  };
+  const gone = () => !box.isConnected;
+  const now = current(p, EDIT_FIELDS);
+  const inputs = new Map<string, HTMLInputElement>();
+  const found = new Map<string, HTMLElement>();
+  for (const f of EDIT_FIELDS) {
+    const lab = el("label", "", "org-field");
+    const input = el("input");
+    input.value = now[f] ?? "";
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.dataset.field = f;
+    const hint = el("small");
+    hint.hidden = true;
+    lab.append(el("span", LABELS[f]), input, hint);
+    inputs.set(f, input);
+    found.set(f, hint);
+    box.append(lab);
+  }
+  const values = (): Details => Object.fromEntries([...inputs].map(([f, i]) => [f, i.value]));
+
+  const tools = el("div", "", "org-edit-tools");
+  const lookBtn = btn("Import data", () => void lookUp(), "", "Ask your PC to look this piece up on IMSLP (or MusicBrainz) now; nothing changes until you save");
+  const saveBtn = btn("Save", () => void save(), "primary", "Save these details and lock them, so your PC's online check never changes them back");
+  tools.append(lookBtn, saveBtn);
+
+  const lib = () => {
+    const l = library();
+    if (!l) say("Connect your library first (Settings).", true);
+    return l;
+  };
+
+  async function save(): Promise<void> {
+    const l = lib();
+    if (!l) return;
+    const d = toWrite(p, values(), EDIT_FIELDS);
+    if (p.locked && !Object.keys(d).length) return say("Nothing changed.");
+    saveBtn.disabled = true;
+    try {
+      const req = newRequest("lock", { [p.id]: d });
+      await l.sendRequest(requestFile(req), req);
+      say("Saved. Your PC writes it into your library (and locks it) next…");
+      const a = await answerTo(req.id, gone);
+      if (!a) return say("Sent. Your PC hasn't answered yet; it goes through when it's on.");
+      if (!a.ok || a.problems?.length) return say(`Your PC: ${[a.message, ...(a.problems ?? [])].filter(Boolean).join(" · ")}`, true);
+      say("Saved and locked.");
+      host.refresh();
+    } catch (e) {
+      say(`Couldn't save: ${(e as Error).message}`, true);
+    } finally {
+      saveBtn.disabled = false;
+    }
+  }
+
+  /** "Import data": the PC looks the piece up now; what it finds is offered beside each box. */
+  async function lookUp(): Promise<void> {
+    const l = lib();
+    if (!l) return;
+    lookBtn.disabled = true;
+    try {
+      const req = newRequest("lookup", { [p.id]: {} });
+      await l.sendRequest(requestFile(req), req);
+      say("Asked your PC to look it up online. This takes a few seconds once it sees the request…");
+      const a = await answerTo(req.id, gone);
+      if (!a) return say("Your PC hasn't answered yet. Is it on? Try again later.", true);
+      offer(a.results?.[p.id], a.problems?.[0]);
+    } catch (e) {
+      say(`Couldn't ask your PC: ${(e as Error).message}`, true);
+    } finally {
+      lookBtn.disabled = false;
+    }
+  }
+
+  function offer(c: Check | undefined, problem?: string): void {
+    if (!c?.found) return say(problem ? `Your PC: ${problem}` : "Your PC found nothing online for this piece.", !!problem);
+    let n = 0;
+    for (const [f, input] of inputs) {
+      const v = c.found[f as keyof Details]?.trim();
+      const hint = found.get(f)!;
+      hint.replaceChildren();
+      hint.hidden = !v || v === input.value.trim();
+      if (hint.hidden || !v) continue;
+      n++;
+      hint.append(`Found: ${v} `, btn("Use", () => {
+        input.value = v;
+        hint.hidden = true;
+      }, "link lib-use"));
+    }
+    say(n ? `${c.source ?? "Online"}${c.page ? `: ${c.page}` : ""}${c.sure ? "" : " (a likely match, check it)"}. Tap Use on what you want, then Save.` : "Found it online, with nothing new.");
+    if (n > 1) note.append(" ", btn("Use all", () => {
+      for (const [f, input] of inputs) {
+        const v = c.found?.[f as keyof Details]?.trim();
+        if (v) input.value = v;
+        found.get(f)!.hidden = true;
+      }
+    }, "link lib-use"));
+  }
+
+  // ---- deleting (recoverable) ----
+  const del = el("div", "", "org-edit-tools lib-edit-del");
+  const ask = el("div", "", "lib-edit-ask");
+  ask.hidden = true;
+  const xmls = musicxmlNames(p);
+  function confirm(text: string, yes: string, then: () => Promise<void>): void {
+    ask.replaceChildren(el("p", text), btn("Cancel", () => (ask.hidden = true)), btn(yes, () => {
+      ask.hidden = true;
+      void then();
+    }, "danger"));
+    ask.hidden = false;
+  }
+  async function move(step: "delete" | "delete-piece", what: string, file?: string): Promise<void> {
+    const l = lib();
+    if (!l) return;
+    try {
+      await l.originalRequest(step, p.id, file);
+      say(`Deleted ${what}. Your PC moves it to "Deleted (recoverable)" in your library folder within a minute or so. `);
+      note.append(btn("Undo", () => void undo(step, what, file), "link"));
+      del.hidden = true;
+      host.refresh();
+    } catch (e) {
+      say(`Couldn't delete ${what}: ${(e as Error).message}. Nothing changed.`, true);
+    }
+  }
+  async function undo(step: "delete" | "delete-piece", what: string, file?: string): Promise<void> {
+    const l = lib();
+    if (!l) return;
+    try {
+      await l.originalRequest(step === "delete" ? "undelete" : "undelete-piece", p.id, file);
+      say(`${what[0].toUpperCase()}${what.slice(1)} is back. If your PC had already moved it, it puts it back within a minute or so.`);
+      del.hidden = false;
+      host.refresh();
+    } catch (e) {
+      say(`Couldn't undo: ${(e as Error).message}`, true);
+    }
+  }
+  for (const x of xmls)
+    del.append(btn(xmls.length > 1 ? `Delete ${x}…` : "Delete MusicXML…", () =>
+      confirm(`Are you sure you want to delete the MusicXML${xmls.length > 1 ? ` ${x}` : ""} of "${p.title}"? The PDF stays. Your PC moves the MusicXML (with its review files) to "Deleted (recoverable)" in your library folder, so you can still get it back.`,
+        "Yes, delete", () => move("delete", xmls.length > 1 ? x : "the MusicXML", x)), "danger"));
+  del.append(btn("Delete whole piece…", () =>
+    confirm(`Are you sure you want to delete "${p.title}", with ${p.files.length === 1 ? "its file" : `all ${p.files.length} of its files`}? Your PC moves the whole folder to "Deleted (recoverable)" in your library folder, so you can still get it back.`,
+      "Yes, delete it all", async () => {
+        await move("delete-piece", `"${p.title}"`);
+      }), "danger"));
+
+  box.append(tools, note, el("hr"), del, ask);
+  return box;
+}
