@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { sheetPdf } from "../perf/fixtures.mjs";
+import { filterListPdf } from "./filter-list-pdf";
 import { croppedBox } from "../src/split/crop";
 import { bookmarks, cropToPart, extract, type PdfDoc } from "../src/split/pdf";
 import { fileName, fileNames, fromBookmarks, normalizeStarts, pageRange, partsFor, sanitize, splitFolder, toggleStart } from "../src/split/plan";
@@ -93,7 +94,7 @@ describe("naming the new PDFs like the PC's splitter", () => {
 });
 
 describe("splitting a real PDF file", () => {
-  const open = (bytes: Uint8Array) => pdfjs.getDocument({ data: bytes, isEvalSupported: false }).promise as unknown as Promise<PdfDoc>;
+  const open = (bytes: Uint8Array) => pdfjs.getDocument({ data: bytes }).promise as unknown as Promise<PdfDoc>;
   const text = async (doc: PdfDoc, n: number) =>
     ((await (await doc.getPage(n)).getTextContent()).items as { str: string }[]).map((i) => i.str).join(" ");
 
@@ -120,7 +121,7 @@ describe("splitting a real PDF file", () => {
 });
 
 describe("cutting a page partway down", () => {
-  const open = (bytes: Uint8Array) => pdfjs.getDocument({ data: bytes, isEvalSupported: false }).promise as unknown as Promise<PdfDoc>;
+  const open = (bytes: Uint8Array) => pdfjs.getDocument({ data: bytes }).promise as unknown as Promise<PdfDoc>;
   const words = async (doc: PdfDoc, n: number) => {
     const page = await doc.getPage(n);
     const [, y0, , y1] = page.view;
@@ -166,5 +167,25 @@ describe("cutting a page partway down", () => {
     const book = await open(new Uint8Array(sheetPdf(3)));
     const bytes = await extract(book, 1, 2);
     expect(await cropToPart(bytes, { start: 1, end: 2, startY: 0, endY: 1 }, open)).toBe(bytes);
+  });
+});
+
+describe("a PDF whose pages are compressed with a list of filters (many scanned books)", () => {
+  const open = (bytes: Uint8Array) => pdfjs.getDocument({ data: bytes }).promise as unknown as Promise<PdfDoc>;
+
+  it("copies its pages, and cuts inside one (the Orchestral Excerpts book failed on Save with a null error)", async () => {
+    const book = await open(filterListPdf(4));
+    const two = await open(await extract(book, 2, 3));
+    expect(two.numPages).toBe(2);
+    const text = ((await (await two.getPage(1)).getTextContent()).items as { str: string }[]).map((i) => i.str).join(" ");
+    expect(text).toContain("Page 2");
+    const cut = await open(await cropToPart(await extract(book, 4, 4), { start: 4, end: 4, startY: 0.3, endY: 1 }, open));
+    expect(cut.numPages).toBe(1);
+  });
+
+  it("says which pages it couldn't copy, instead of a null error, if pdf.js gives nothing back", async () => {
+    const doc = { extractPages: async () => null } as unknown as PdfDoc;
+    await expect(extract(doc, 7, 9)).rejects.toThrow("couldn't copy pages 7–9 out of this PDF");
+    await expect(extract(doc, 7, 7)).rejects.toThrow("couldn't copy page 7 out of this PDF");
   });
 });

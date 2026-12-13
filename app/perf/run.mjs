@@ -428,7 +428,9 @@ try {
   results["split-open-ms"] = (await measure("split-open"))[0];
   await page.waitForFunction(() => document.querySelectorAll(".sp-page").length === 80);
   await page.waitForTimeout(1500); // pages drawing
-  await page.click('.sp-page[data-page="5"]');
+  await page.click('.sp-page[data-page="5"]'); // opens it large: split at its top, then back to the pages
+  await page.click("#sp-top");
+  await page.click("#sp-view-done");
   await page.evaluate(async () => {
     const el = document.getElementById("sp-grid");
     for (let i = 1; i <= 40; i++) {

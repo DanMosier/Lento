@@ -40,12 +40,13 @@ with follow-up questions. Claude reads the report, not the recording. Each answe
 queue PDFs (one or a batch) for MusicXML conversion on your PC.
 Scores you've opened work offline. Setup: [docs/library.md](../docs/library.md).
 
-**Split a PDF** (in Import › PDF review › To split): a PDF holding several pieces opens as a grid of its pages; tap
-the page where each piece starts (the PDF's own bookmarks are suggested first), or press **Suggest splits** to have the
-pages read for where pieces start: an indented first line, a title block, a final barline before it, large text or a
-tempo word. Suggestions are dashed and say why; nothing is cut until you save. ✂ on a page opens it large, where a tap
-between two lines of music starts a piece partway down the page (it snaps to the gap), ⠿ drags a cut and ✕ removes it;
-✕ in the list of pieces joins a piece onto the one before. Name the pieces and save them to the library's `inbox/` in
+**Split a PDF** (in Import › PDF review › To split): a PDF holding several pieces opens as a grid of its pages (the PDF's
+own bookmarks are suggested first), or press **Suggest splits** to have the pages read for where pieces start: an
+indented first line, a title block, a final barline before it, large text or a tempo word. Suggestions are dashed and
+say why; nothing is cut until you save. Tapping a page opens it large: **Split at top of this page** starts a piece
+there, a tap between two lines of music starts one partway down the page (it snaps to the gap), ⠿ drags a cut and ✕
+removes it. Each piece's tag sits at the top of the page it starts on. ✕ in the list of pieces joins a piece onto the
+one before, and **Hide** folds the list down to give the pages more room (remembered on the device). Name the pieces and save them to the library's `inbox/` in
 Drive, named the way the PC's splitter names them. A piece that starts or ends partway down a page keeps that page cut
 to its part (the page's visible area is made smaller; the music isn't redrawn). It runs on the phone too: pdf.js reads
 and copies the pages in the browser, loaded only when the splitter opens, and the page reading for suggestions runs in

@@ -14,7 +14,7 @@ export { drawPage, type PdfDoc } from "../core/pdf";
 export async function openPdf(bytes: Uint8Array): Promise<PdfDoc> {
   const m = await pdfjs();
   try {
-    return await m.getDocument({ data: bytes, isEvalSupported: false }).promise;
+    return await m.getDocument({ data: bytes }).promise;
   } catch (e) {
     if ((e as { name?: string }).name === "PasswordException") throw new Error("This PDF needs a password to open, so it can't be split here.");
     throw new Error(`Couldn't read this PDF (${(e as Error).message}).`);
@@ -41,8 +41,12 @@ export async function bookmarks(doc: PdfDoc): Promise<Bookmark[]> {
 }
 
 /** A new PDF of pages `start` to `end` (from 1, inclusive). */
-export function extract(doc: PdfDoc, start: number, end: number): Promise<Uint8Array> {
-  return doc.extractPages([{ document: null, includePages: [[start - 1, end - 1]] }]);
+export async function extract(doc: PdfDoc, start: number, end: number): Promise<Uint8Array> {
+  // pdf.js answers null (not an error) when it couldn't copy the pages, e.g. pdf.js 5's editor failed on streams
+  // with a list of filters, which many scanned books have
+  const out: Uint8Array | null = await doc.extractPages([{ document: null, includePages: [[start - 1, end - 1]] }]);
+  if (!out) throw new Error(`couldn't copy ${start === end ? `page ${start}` : `pages ${start}–${end}`} out of this PDF`);
+  return out;
 }
 
 type Span = { start: number; end: number; startY: number; endY: number };
@@ -59,7 +63,7 @@ export async function extractPart(doc: PdfDoc, p: Span): Promise<Uint8Array> {
 export async function cropToPart(
   bytes: Uint8Array,
   p: Span,
-  open: (b: Uint8Array) => Promise<PdfDoc> = async (b) => (await pdfjs()).getDocument({ data: b, isEvalSupported: false }).promise,
+  open: (b: Uint8Array) => Promise<PdfDoc> = async (b) => (await pdfjs()).getDocument({ data: b }).promise,
 ): Promise<Uint8Array> {
   if (p.startY <= 0 && p.endY >= 1) return bytes;
   const [{ cropPages }, out] = await Promise.all([import("./crop"), open(bytes.slice())]);
@@ -74,6 +78,6 @@ export async function cropToPart(
     }
     return cropPages(bytes, crops);
   } finally {
-    await out.destroy();
+    await out.loadingTask.destroy();
   }
 }
