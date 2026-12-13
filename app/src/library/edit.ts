@@ -10,13 +10,41 @@
  * (requests/original__<id>.json), with Undo.
  */
 import { library } from "../core/library/connection";
-import { ANSWERS_FILE, current, EDIT_FIELDS, LABELS, newRequest, requestFile, toWrite, type Answers, type Check, type Details } from "../core/library/details";
+import { ANSWERS_FILE, current, EDIT_FIELDS, LABELS, newRequest, requestFile, toWrite, type Answers, type Check, type Details, type EditField } from "../core/library/details";
 import type { Piece } from "../core/library/model";
 import { formatTime, linkFromForm, parseYouTube } from "../core/library/youtube";
 
 export interface EditHost {
   /** The library changed on the PC (after a save or delete): look for the new library.json. */
   refresh(): void;
+  /** Every piece in the library, for suggestions while typing. */
+  pieces(): Piece[];
+}
+
+/** Fields that suggest what the library already has while typing (not titles: those are each piece's own). */
+const SUGGESTED: readonly EditField[] = ["composer", "catalog_no", "key", "year", "genre", "instrumentation", "level"];
+const MAX_SUGGESTIONS = 400;
+
+/** The values a field already has in the library, the most used first (so "Johann Sebastian Bach" comes up after
+ * "Joh"). */
+export function fieldValues(pieces: Piece[], field: EditField, max = MAX_SUGGESTIONS): string[] {
+  const n = new Map<string, number>();
+  for (const p of pieces) {
+    const v = (p as unknown as Record<string, unknown>)[field];
+    if (typeof v === "string" && v.trim()) n.set(v.trim(), (n.get(v.trim()) ?? 0) + 1);
+  }
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, max).map(([v]) => v);
+}
+
+/** Gives an input the library's values for its field as suggestions (the browser's own autocomplete list). */
+function suggest(input: HTMLInputElement, field: EditField, pieces: Piece[], owner: HTMLElement): void {
+  if (!SUGGESTED.includes(field)) return;
+  const id = `lib-dl-${field}-${Math.random().toString(36).slice(2, 7)}`;
+  const list = el("datalist");
+  list.id = id;
+  for (const v of fieldValues(pieces, field)) list.append(new Option(v));
+  owner.append(list);
+  input.setAttribute("list", id);
 }
 
 const POLL_MS = 5000;
@@ -68,6 +96,7 @@ export function editPanel(p: Piece, host: EditHost): HTMLElement {
   };
   const gone = () => !box.isConnected;
   const now = current(p, EDIT_FIELDS);
+  const all = host.pieces();
   const inputs = new Map<string, HTMLInputElement>();
   const found = new Map<string, HTMLElement>();
   for (const f of EDIT_FIELDS) {
@@ -77,6 +106,7 @@ export function editPanel(p: Piece, host: EditHost): HTMLElement {
     input.spellcheck = false;
     input.autocomplete = "off";
     input.dataset.field = f;
+    suggest(input, f, all, box);
     const hint = el("small");
     hint.hidden = true;
     lab.append(el("span", LABELS[f]), input, hint);
@@ -245,5 +275,94 @@ export function editPanel(p: Piece, host: EditHost): HTMLElement {
       }), "danger"));
 
   box.append(tools, note, el("hr"), del, ask);
+  return box;
+}
+
+/** The fields Edit details shows for several pieces at once (titles stay each piece's own). */
+const BATCH_FIELDS = EDIT_FIELDS.filter((f) => f !== "title");
+
+/** What the pieces share in each field ("" where they differ or none says). */
+export function shared(pieces: Piece[]): Partial<Record<EditField, string>> {
+  const out: Partial<Record<EditField, string>> = {};
+  for (const f of BATCH_FIELDS) {
+    const vals = new Set(pieces.map((p) => current(p, EDIT_FIELDS)[f] ?? ""));
+    if (vals.size === 1) out[f] = [...vals][0];
+  }
+  return out;
+}
+
+/** The lock request's pieces for a batch edit: for each piece, the changed fields that differ from what it has. */
+export function batchWrites(pieces: Piece[], changed: Details): Record<string, Details> {
+  const out: Record<string, Details> = {};
+  for (const p of pieces) {
+    const d = toWrite(p, changed, EDIT_FIELDS);
+    if (Object.keys(d).length) out[p.id] = d;
+  }
+  return out;
+}
+
+/** Edit details of several pieces at once (ticked in Select mode, or a work's movements): only the boxes you change
+ * are written, to every piece, and they are locked like a single Edit. */
+export function batchPanel(pieces: Piece[], host: EditHost): HTMLElement {
+  const box = el("div", "", "org-edit lib-edit lib-batch");
+  box.setAttribute("aria-label", "Edit details of several pieces");
+  box.append(el("h2", `Edit ${pieces.length} pieces`, "lib-work-h"));
+  const names = el("details", "", "lib-batch-names");
+  names.append(el("summary", pieces.slice(0, 3).map((p) => p.title).join(", ") + (pieces.length > 3 ? ` and ${pieces.length - 3} more` : "")));
+  const ul = el("ul");
+  for (const p of pieces) ul.append(el("li", [p.title, p.composer].filter(Boolean).join(" · ")));
+  names.append(ul);
+  box.append(names, el("p", "Change only what should be the same for all of them; boxes you leave alone keep each piece's own.", "hint"));
+  const same = shared(pieces);
+  const all = host.pieces();
+  const inputs = new Map<EditField, HTMLInputElement>();
+  for (const f of BATCH_FIELDS) {
+    const lab = el("label", "", "org-field");
+    const input = el("input");
+    input.value = same[f] ?? "";
+    if (same[f] === undefined) input.placeholder = "Mixed: each keeps its own";
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.dataset.field = f;
+    suggest(input, f, all, box);
+    lab.append(el("span", LABELS[f]), input);
+    inputs.set(f, input);
+    box.append(lab);
+  }
+  const note = el("p", "", "hint lib-edit-note");
+  note.setAttribute("role", "status");
+  const say = (t: string, error = false) => {
+    note.textContent = t;
+    note.dataset.kind = error ? "error" : "info";
+  };
+  const saveBtn = btn(`Save to all ${pieces.length}`, () => void save(), "primary", "Write these details into every ticked piece and lock them, so your PC's online check never changes them back");
+  const tools = el("div", "", "org-edit-tools");
+  tools.append(saveBtn);
+  box.append(tools, note);
+
+  async function save(): Promise<void> {
+    const changed: Details = {};
+    for (const [f, i] of inputs) if (i.value.trim() && i.value.trim() !== (same[f] ?? "")) changed[f] = i.value.trim();
+    const writes = batchWrites(pieces, changed);
+    if (!Object.keys(writes).length) return say("Nothing changed.");
+    const l = library();
+    if (!l) return say("Connect your library first (Settings).", true);
+    saveBtn.disabled = true;
+    try {
+      const req = newRequest("lock", writes);
+      await l.sendRequest(requestFile(req), req);
+      const n = Object.keys(writes).length;
+      say(`Saved ${n} ${n === 1 ? "piece" : "pieces"}. Your PC writes it into your library (and locks them) next…`);
+      const a = await answerTo(req.id, () => !box.isConnected);
+      if (!a) return say("Sent. Your PC hasn't answered yet; it goes through when it's on.");
+      if (!a.ok || a.problems?.length) return say(`Your PC: ${[a.message, ...(a.problems ?? [])].filter(Boolean).join(" · ")}`, true);
+      say(`Saved and locked ${n} ${n === 1 ? "piece" : "pieces"}.`);
+      host.refresh();
+    } catch (e) {
+      say(`Couldn't save: ${(e as Error).message}`, true);
+    } finally {
+      saveBtn.disabled = false;
+    }
+  }
   return box;
 }

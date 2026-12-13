@@ -5,12 +5,14 @@ import { fileKey, openPieceFolder, type DriveLibrary } from "../core/library/lib
 import { store } from "../core/app";
 import { allTags, musicxmlOf, requestName, type LibraryFile, type LibraryIndex, type Piece } from "../core/library/model";
 import { timed } from "../core/perf";
-import { cell, choices, COLUMNS, longDate, rows, shortDate, sizeOf, type ColumnId, type Filters, type Sort } from "./table";
+import { cell, choices, COLUMNS, libraryRows, longDate, shortDate, sizeOf, type ColumnId, type Filters, type Row, type Sort } from "./table";
 import { scoreSize } from "../core/score-size";
 import { hearLabel, openYouTube, parseYouTube } from "../core/library/youtube";
 import { addToSetlist, createSetlist, favoriteIds, isFavorite, markPlayed, setFavorite, setlists } from "../core/library/lists";
 import { changeLists, currentLists, onListsChanged, syncLists } from "../core/library/lists-store";
 import { closeSetlists, initSetlists, openSetlists } from "./sets-ui";
+import { addToWork, liveWorks, movementLabel, suggestionFor, WORK_KEY, workOfPiece, workViews, type WorkView } from "../core/library/works";
+import { changeWorks, currentWorks, onWorksChanged, syncWorks } from "../core/library/works-store";
 
 const ROW = 48; // px, matches --row in style.css
 const OVERSCAN = 8;
@@ -37,6 +39,14 @@ const ui = {
   tabFav: $<HTMLButtonElement>("lib-tab-fav"),
   favCount: $("lib-fav-count"),
   setsOpen: $<HTMLButtonElement>("lib-sets-open"),
+  select: $<HTMLButtonElement>("lib-select"),
+  selbar: $("lib-selbar"),
+  selCount: $("lib-sel-count"),
+  selEdit: $<HTMLButtonElement>("lib-sel-edit"),
+  selWork: $<HTMLButtonElement>("lib-sel-work"),
+  selFind: $<HTMLButtonElement>("lib-sel-find"),
+  selClear: $<HTMLButtonElement>("lib-sel-clear"),
+  selDone: $<HTMLButtonElement>("lib-sel-done"),
 };
 
 let index: LibraryIndex | null = null;
@@ -100,6 +110,7 @@ async function refresh(): Promise<void> {
   try {
     await loaded(await lib.loadIndex());
     void syncLists(true);
+    void syncWorks(true);
   } catch (e) {
     status((e as Error).message, "error");
   } finally {
@@ -136,7 +147,11 @@ ui.table.style.setProperty("--cols", COLUMNS.map((c, i) => (i ? `${c.width}px` :
 // a fixed row size lets the browser lay out each row on its own (see contain in style.css)
 ui.table.style.setProperty("--roww", `calc(min(${COLUMNS[0].width}px, 44vw) + ${COLUMNS.slice(1).reduce((s, c) => s + c.width, 0)}px)`);
 let sort: Sort = store.get<Sort>("library.sort") ?? { by: "composer", desc: false };
-let shown: Piece[] = [];
+let shown: Row[] = [];
+let views = new Map<string, WorkView>(); // live works with movements in the library, by work id
+let opened = new Map<string, boolean>(); // works opened or closed by hand
+let selecting = false;
+const selected = new Set<string>(); // piece ids ticked in Select mode
 let open: Piece | null = null; // the piece in the details window
 let openFrom: string | null = null; // the setlist it was opened from, if any
 let view: "all" | "fav" = store.get<"all" | "fav">("library.view") ?? "all";
@@ -157,6 +172,7 @@ function filters(): Filters {
 function menus(): void {
   if (!index) return;
   byId = new Map(index.pieces.map((p) => [p.id, p]));
+  views = workViews(currentWorks(), byId);
   tabs();
   fill(ui.genre, "Every genre / era", choices(index.pieces, "genre"));
   fill(ui.instr, "Any instrumentation", choices(index.pieces, "instrumentation"));
@@ -194,13 +210,13 @@ function render(): void {
 function renderNow(): void {
   if (!index) return;
   const f = filters();
-  const favs = favoriteIds(currentLists());
-  const base = view === "fav" ? index.pieces.filter((p) => favs.has(p.id)) : index.pieces;
-  shown = rows(base, f, sort);
+  const got = libraryRows(index.pieces, views, f, sort, { opened, favorites: view === "fav" ? favoriteIds(currentLists()) : undefined });
+  shown = got.rows;
   ui.clear.hidden = !(f.genre || f.instrumentation || f.level || f.tag || f.musicxml);
   const when = index.generated ? ` · updated ${new Date(index.generated).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "";
   const what = view === "fav" ? "favorites" : "pieces";
-  status(shown.length === base.length ? `${base.length} ${what}${view === "fav" ? "" : when}` : `${shown.length} of ${base.length} ${what}`);
+  const works = views.size && view === "all" ? ` (${views.size} ${views.size === 1 ? "work" : "works"} with movements)` : "";
+  status(got.count === got.total ? `${got.total} ${what}${works}${view === "fav" ? "" : when}` : `${got.count} of ${got.total} ${what}`);
   header();
   ui.table.setAttribute("aria-rowcount", String(shown.length + 1));
   ui.body.style.height = `${shown.length * ROW}px`;
@@ -208,7 +224,7 @@ function renderNow(): void {
   clearRows();
   if (!shown.length) {
     const empty =
-      view === "fav" && !base.length
+      view === "fav" && !got.total
         ? "No favorites yet. Tap the ☆ beside a title (or in a piece's window) to add one."
         : index.pieces.length
           ? "No pieces match. Try fewer words or clear the filters."
@@ -222,7 +238,7 @@ function renderNow(): void {
 function tabs(): void {
   ui.tabAll.setAttribute("aria-selected", String(view === "all"));
   ui.tabFav.setAttribute("aria-selected", String(view === "fav"));
-  const n = index ? index.pieces.reduce((k, p) => k + (isFavorite(currentLists(), p.id) ? 1 : 0), 0) : 0;
+  const n = index ? index.pieces.reduce((k, p) => k + (isFavorite(currentLists(), p.id) ? 1 : 0), 0) + [...views.keys()].filter((id) => isFavorite(currentLists(), WORK_KEY + id)).length : 0;
   ui.favCount.textContent = n ? String(n) : "";
 }
 
@@ -240,6 +256,29 @@ function star(b: HTMLElement, on: boolean): void {
   b.dataset.on = String(on);
   b.textContent = on ? "★" : "☆";
   b.setAttribute("aria-pressed", String(on));
+}
+
+/** The first cell's button: a star; on a work's row an arrow that opens it; in Select mode a tick box. */
+function mark(b: HTMLElement, r: Row): void {
+  if (selecting) {
+    const on = r.work ? r.work.movements.every((m) => selected.has(m.id)) : selected.has(r.p.id);
+    const t = on ? "☑" : "☐";
+    if (b.textContent !== t) b.textContent = t;
+    b.dataset.on = String(on);
+    b.setAttribute("aria-label", "Tick");
+    b.setAttribute("aria-pressed", String(on));
+    return;
+  }
+  if (r.work) {
+    b.textContent = r.open ? "▾" : "▸";
+    b.dataset.on = "false";
+    b.setAttribute("aria-label", r.open ? "Close the movements" : "Show the movements");
+    b.setAttribute("aria-pressed", String(!!r.open));
+    return;
+  }
+  b.setAttribute("aria-label", "Favorite");
+  if (b.textContent !== "★" && b.textContent !== "☆") b.dataset.on = "";
+  star(b, isFavorite(currentLists(), r.p.id));
 }
 
 function toggleFavorite(p: Piece): void {
@@ -297,18 +336,23 @@ function newRow(): HTMLElement {
   return r;
 }
 
-function fillRow(r: HTMLElement, p: Piece, i: number): void {
+function fillRow(r: HTMLElement, row: Row, i: number): void {
+  const p = row.p;
   r.setAttribute("aria-rowindex", String(i + 2));
+  r.classList.toggle("work", !!row.work);
+  r.classList.toggle("mvt", !!row.of);
+  if (row.work) r.setAttribute("aria-expanded", String(!!row.open));
+  else r.removeAttribute("aria-expanded");
   r.style.transform = `translateY(${i * ROW}px)`;
   r.dataset.i = String(i);
   COLUMNS.forEach((c, k) => {
-    const v = cell(p, c.id);
+    const v = k === 0 && row.label ? row.label : k === 0 && row.work ? `${p.title} · ${row.work.movements.length} movements` : cell(p, c.id);
     const d = (k === 0 ? r.children[0].lastElementChild : r.children[k]) as HTMLElement;
     if (d.textContent !== v) d.textContent = v;
     if (c.id === "musicxml") d.dataset.xml = v;
     if ((d.title !== "") !== v.length > 18) d.title = v.length > 18 ? v : "";
   });
-  star(r.children[0].firstElementChild as HTMLElement, isFavorite(currentLists(), p.id));
+  mark(r.children[0].firstElementChild as HTMLElement, row);
 }
 
 function fitTable(): void {
@@ -334,7 +378,7 @@ function showDetail(p: Piece, from: string | null = null): void {
   if (p.notes) facts.append(el("dt", "Notes"), el("dd", p.notes));
   if (p.discovered) facts.append(el("dt", "Found"), el("dd", longDate(p.discovered)));
   const it = item(p);
-  it.querySelector(".piece-head")?.after(listActions(p), facts);
+  it.querySelector(".piece-head")?.after(listActions(p), workLine(p), facts);
   ui.detailBody.replaceChildren(it);
   if (!ui.detail.open) ui.detail.showModal();
 }
@@ -395,6 +439,145 @@ function listActions(p: Piece): HTMLElement {
   return row;
 }
 
+/** In a piece's window: which work it is a movement of, or "Add to work…" (and a guess from its title). */
+function workLine(p: Piece): HTMLElement {
+  const box = el("div", undefined, "lib-work-line");
+  const w = workOfPiece(currentWorks()).get(p.id);
+  const v = w && views.get(w.id);
+  if (v) {
+    const i = v.movements.indexOf(p);
+    box.append(`Movement ${i + 1} of ${v.movements.length} in `, button(v.work.title, "link", () => void openWork(v), "Open the work: all its movements"));
+    return box;
+  }
+  const taken = new Set(workOfPiece(currentWorks()).keys());
+  const guess = index ? suggestionFor(p, index.pieces, taken) : null;
+  if (guess)
+    box.append(
+      `Looks like a movement of "${guess.title}" (with ${guess.pieces.length - 1} more). `,
+      button("Group them", "link", () => void groupAs(guess.title, guess.pieces), `Make these ${guess.pieces.length} pieces movements of one work`),
+    );
+  const works = liveWorks(currentWorks()).filter((x) => views.has(x.id));
+  if (works.length) {
+    const pick = el("select", undefined, "lib-add-work");
+    pick.setAttribute("aria-label", "Add to work");
+    pick.append(new Option("Add to work…", ""));
+    const mine = works.filter((x) => views.get(x.id)!.piece.composer === p.composer);
+    for (const x of [...mine, ...works.filter((x) => !mine.includes(x))]) pick.append(new Option(x.title, x.id));
+    pick.addEventListener("change", () => {
+      if (!pick.value) return;
+      const id = pick.value;
+      changeWorks((l) => addToWork(l, id, p.id));
+      status(`${p.title} is now a movement of ${currentWorks().works[id]?.title}.`);
+    });
+    box.append(pick);
+  }
+  return box;
+}
+
+async function groupAs(title: string, pieces: Piece[]): Promise<void> {
+  const { createWork } = await import("../core/library/works");
+  let id = "";
+  changeWorks((w) => {
+    const r = createWork(w, title, pieces.map((x) => x.id));
+    id = r.id;
+    return r.works;
+  });
+  status(`Made "${title}" with ${pieces.length} movements.`);
+  const v = views.get(id);
+  if (v) void openWork(v);
+}
+
+/** The host the lazily loaded works windows use. */
+function worksHost(v?: WorkView): import("./works-ui").WorksHost {
+  return {
+    item,
+    showPiece: (p) => showDetail(p),
+    showWork: (id) => {
+      const w = views.get(id);
+      if (w) void openWork(w);
+    },
+    editAll: (pieces) => void editMany(pieces),
+    isFavorite: () => !!v && isFavorite(currentLists(), WORK_KEY + v.work.id),
+    toggleFavorite: () => v && changeLists((l) => setFavorite(l, WORK_KEY + v.work.id, !isFavorite(l, WORK_KEY + v.work.id))),
+    say: (t) => status(t),
+    close: closeDetail,
+  };
+}
+
+let openWorkId: string | null = null; // the work in the details window
+
+/** A work's window: its movements, each ready to practise. */
+async function openWork(v: WorkView): Promise<void> {
+  const { workWindow } = await import("./works-ui");
+  open = null;
+  openWorkId = v.work.id;
+  ui.detailBody.replaceChildren(workWindow(v, worksHost(v)));
+  if (!ui.detail.open) ui.detail.showModal();
+}
+
+/** Opens any lazily made panel in the details window. */
+function panel(content: HTMLElement): void {
+  open = null;
+  openWorkId = null;
+  ui.detailBody.replaceChildren(content);
+  if (!ui.detail.open) ui.detail.showModal();
+}
+
+/** Edit details of several pieces together (Select mode, or a work's "Edit all movements"). */
+async function editMany(pieces: Piece[]): Promise<void> {
+  if (!pieces.length) return;
+  if (pieces.length === 1) return showDetail(pieces[0]);
+  const { batchPanel } = await import("./edit");
+  panel(batchPanel(pieces, { refresh: () => void checkForUpdate(), pieces: () => index?.pieces ?? [] }));
+}
+
+// ---- Select mode: tick pieces to edit them together or make them a work ----
+
+function tick(row: Row): void {
+  const ids = row.work ? row.work.movements.map((m) => m.id) : [row.p.id];
+  const on = !ids.every((id) => selected.has(id));
+  for (const id of ids) on ? selected.add(id) : selected.delete(id);
+  selectionChanged();
+}
+
+function selectionChanged(): void {
+  const n = selected.size;
+  ui.selCount.textContent = n ? `${n} ticked` : "Tap pieces to tick them";
+  ui.selEdit.disabled = n < 1;
+  ui.selWork.disabled = n < 2;
+  ui.selClear.hidden = !n;
+  for (const [i, r] of live) mark(r.children[0].firstElementChild as HTMLElement, shown[i]);
+}
+
+function setSelecting(on: boolean): void {
+  selecting = on;
+  ui.select.setAttribute("aria-pressed", String(on));
+  ui.selbar.hidden = !on;
+  ui.table.classList.toggle("selecting", on);
+  if (!on) selected.clear();
+  selectionChanged();
+  fitTable();
+}
+
+const ticked = (): Piece[] => [...selected].map((id) => byId.get(id)).filter((p): p is Piece => !!p);
+
+ui.select.addEventListener("click", () => setSelecting(!selecting));
+ui.selDone.addEventListener("click", () => setSelecting(false));
+ui.selClear.addEventListener("click", () => {
+  selected.clear();
+  selectionChanged();
+});
+ui.selEdit.addEventListener("click", () => void editMany(ticked()));
+ui.selWork.addEventListener("click", async () => {
+  const { makeWorkPanel } = await import("./works-ui");
+  panel(makeWorkPanel(ticked(), worksHost(), () => setSelecting(false)));
+});
+ui.selFind.addEventListener("click", async () => {
+  if (!index) return;
+  const { suggestionsPanel } = await import("./works-ui");
+  panel(suggestionsPanel(index.pieces, new Set(workOfPiece(currentWorks()).keys()), worksHost()));
+});
+
 /** Opens or closes the piece's Edit panel (its code loads the first time, so the Library itself stays as light). */
 async function toggleEdit(p: Piece, b: HTMLButtonElement): Promise<void> {
   const shown = ui.detailBody.querySelector(".lib-edit");
@@ -402,9 +585,9 @@ async function toggleEdit(p: Piece, b: HTMLButtonElement): Promise<void> {
   if (shown) return shown.remove();
   const { editPanel } = await import("./edit");
   if (open?.id !== p.id) return;
-  const panel = editPanel(p, { refresh: () => void checkForUpdate() });
-  ui.detailBody.querySelector(".lib-facts")?.after(panel);
-  panel.scrollIntoView({ block: "nearest" });
+  const box = editPanel(p, { refresh: () => void checkForUpdate(), pieces: () => index?.pieces ?? [] });
+  ui.detailBody.querySelector(".lib-facts")?.after(box);
+  box.scrollIntoView({ block: "nearest" });
 }
 
 async function openFolder(p: Piece): Promise<void> {
@@ -556,10 +739,21 @@ ui.table.addEventListener(
 const pick = (e: Event) => {
   const r = (e.target as HTMLElement).closest<HTMLElement>(".lib-body .lib-row");
   if (!r?.dataset.i) return;
-  const p = shown[Number(r.dataset.i)];
-  if ((e.target as HTMLElement).closest(".lib-star")) toggleFavorite(p);
-  else showDetail(p);
+  const row = shown[Number(r.dataset.i)];
+  if (selecting) return tick(row);
+  const onMark = !!(e.target as HTMLElement).closest(".lib-star");
+  if (row.work) {
+    if (onMark) return toggleWork(row.work.work.id, !row.open);
+    return void openWork(row.work);
+  }
+  if (onMark) toggleFavorite(row.p);
+  else showDetail(row.p);
 };
+
+function toggleWork(id: string, open: boolean): void {
+  opened.set(id, open);
+  render();
+}
 ui.body.addEventListener("click", pick);
 ui.body.addEventListener("keydown", (e) => {
   if (e.key === "Enter" || e.key === " ") {
@@ -567,13 +761,15 @@ ui.body.addEventListener("keydown", (e) => {
     pick(e);
   } else if (e.key === "f" || e.key === "F") {
     const r = (e.target as HTMLElement).closest<HTMLElement>(".lib-row");
-    if (r?.dataset.i) toggleFavorite(shown[Number(r.dataset.i)]);
+    const row = r?.dataset.i ? shown[Number(r.dataset.i)] : null;
+    if (row && !row.work) toggleFavorite(row.p);
   }
 });
 /** Closes the piece's window and forgets it at once (the dialog's own close event comes a moment later). */
 function closeDetail(): void {
   open = null;
   openFrom = null;
+  openWorkId = null;
   if (ui.detail.open) ui.detail.close();
 }
 ui.detailClose.addEventListener("click", closeDetail);
@@ -583,6 +779,7 @@ ui.detail.addEventListener("click", (e) => {
 ui.detail.addEventListener("close", () => {
   open = null;
   openFrom = null;
+  openWorkId = null;
 });
 ui.tabAll.addEventListener("click", () => showView("all"));
 ui.tabFav.addEventListener("click", () => showView("fav"));
@@ -596,8 +793,20 @@ onListsChanged(() => {
   tabs();
   if (!index) return;
   if (view === "fav") return render(); // the rows themselves change
-  for (const [i, r] of live) star(r.children[0].firstElementChild as HTMLElement, isFavorite(currentLists(), shown[i].id));
+  for (const [i, r] of live) mark(r.children[0].firstElementChild as HTMLElement, shown[i]);
   if (open && ui.detail.open) showDetail(open, openFrom);
+  else if (openWorkId && ui.detail.open && views.has(openWorkId)) void openWork(views.get(openWorkId)!);
+});
+onWorksChanged(() => {
+  if (!index) return;
+  views = workViews(currentWorks(), byId);
+  tabs();
+  render();
+  if (openWorkId && ui.detail.open) {
+    const v = views.get(openWorkId);
+    if (v) void openWork(v);
+    else closeDetail();
+  }
 });
 window.addEventListener("resize", fitTable, { passive: true });
 ui.refresh.addEventListener("click", () => void refresh());
@@ -624,7 +833,10 @@ let started = false;
 export async function enterLibrary(): Promise<void> {
   requestAnimationFrame(fitTable);
   // other devices' favorites and setlists, after the table is up (only if already signed in: no sign-in window)
-  window.setTimeout(() => void syncLists(false), 300);
+  window.setTimeout(() => {
+    void syncLists(false);
+    void syncWorks(false);
+  }, 300);
   if (started) return void checkForUpdate();
   started = true;
   const lib = setup();
