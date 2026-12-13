@@ -188,7 +188,7 @@ try {
   // volume. Hearing hidden parts must not slow opening, and changing what you hear must not lay the score out again.
   await page.setInputFiles("#score-file", join(tmp, "ensemble.musicxml"));
   await page.waitForSelector("#parts-dialog[open]");
-  for (const name of ["Violin", "Viola", "Piano"]) await page.click(`#parts-dialog [aria-label="Hear ${name}"]`);
+  // every part is heard by default, so the three hidden parts already play
   await page.click('#parts-dialog button[value="ok"]');
   await waitFor("open-score", 4);
   results["open-score-hearing-3-hidden-ms"] = (await measure("open-score"))[3];

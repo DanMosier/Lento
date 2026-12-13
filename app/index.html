@@ -243,12 +243,18 @@
       <dialog id="parts-dialog" class="parts-dialog" aria-labelledby="parts-heading">
         <form method="dialog">
           <h2 id="parts-heading">Choose parts</h2>
-          <p class="hint">Pick the part you practise, which others to show, and which to hear. A part can play along without being shown. Each shown part makes opening slower, most of all on a phone.</p>
+          <p class="hint">Pick the part you practise, which others to show, and which to hear. Every part plays at first; a part can play along without being shown. Each shown part makes opening slower, most of all on a phone.</p>
+          <div class="parts-bulk" role="group" aria-label="Change several parts at once">
+            <button type="button" id="parts-sel" class="button">Select all</button>
+            <span id="parts-sel-n" class="parts-sel-n" aria-live="polite">All parts</span>
+            <button type="button" id="parts-mute" class="button" title="Mute the selected parts (every part if none is selected)">Mute</button>
+            <button type="button" id="parts-unmute" class="button" title="Hear the selected parts (every part if none is selected)">Unmute</button>
+            <button type="button" id="parts-show" class="button" title="Show the selected parts (every part if none is selected)">Show</button>
+            <button type="button" id="parts-hide" class="button" title="Hide the selected parts; your own part always stays shown">Hide</button>
+          </div>
           <div class="parts-head" aria-hidden="true"><span>Part</span><span>Practise</span><span>Show</span><span>Hear</span></div>
           <div id="parts-list" class="parts-list"></div>
           <div class="parts-actions">
-            <button type="button" id="parts-none" class="button">Only my part</button>
-            <button type="button" id="parts-all" class="button">All parts</button>
             <span class="spacer"></span>
             <button value="cancel" class="button">Cancel</button>
             <button value="ok" class="button primary">Open</button>

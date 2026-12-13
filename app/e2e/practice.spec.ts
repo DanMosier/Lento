@@ -18,11 +18,36 @@ test("opens a score and plays it", async ({ page }) => {
 test("asks which part to practise in a score with several parts", async ({ page }) => {
   await openScoreFile(page, DUET_XML, "duet.musicxml");
   await expect(page.locator("#parts-dialog")).toBeVisible();
-  await page.click("#parts-all");
+  await expect(page.getByRole("button", { name: "Hear Piano" })).toHaveAttribute("aria-pressed", "true"); // every part plays at first
+  await page.click("#parts-show");
   await page.click('#parts-dialog button[value="ok"]');
   await scoreReady(page);
   await expect(page.locator("#parts-btn")).toBeVisible();
-  await expect(page.locator("#accomp-label")).toBeHidden(); // shown, but not turned on to hear
+  await expect(page.locator("#accomp")).toBeChecked();
+});
+
+test("mutes, unmutes, shows and hides several parts at once", async ({ page }) => {
+  await openScoreFile(page, DUET_XML, "duet.musicxml");
+  const dlg = page.locator("#parts-dialog");
+  await expect(dlg).toBeVisible();
+  const hear = (n: string) => dlg.getByRole("button", { name: `Hear ${n}` });
+  await page.click("#parts-mute"); // nothing selected: every part
+  await expect(hear("Piano")).toHaveAttribute("aria-pressed", "false");
+  await expect(hear("Violoncello")).toHaveAttribute("aria-pressed", "false");
+  await dlg.getByLabel("Select Piano").check();
+  await expect(page.locator("#parts-sel-n")).toHaveText("1 selected");
+  await page.click("#parts-unmute"); // only the selected part
+  await expect(hear("Piano")).toHaveAttribute("aria-pressed", "true");
+  await expect(hear("Violoncello")).toHaveAttribute("aria-pressed", "false");
+  await page.click("#parts-show");
+  await expect(dlg.getByLabel("Show Piano")).toBeChecked();
+  await page.click("#parts-sel"); // Select all
+  await expect(page.locator("#parts-sel")).toHaveText("Clear");
+  await page.click("#parts-hide");
+  await expect(dlg.getByLabel("Show Piano")).not.toBeChecked();
+  await expect(dlg.getByLabel("Show Violoncello")).toBeChecked(); // your own part stays shown
+  await page.click("#parts-sel"); // Clear
+  await expect(page.locator("#parts-sel-n")).toHaveText("All parts");
 });
 
 test("hears a part without showing it, with its own volume, saved for the score", async ({ page }) => {
@@ -30,8 +55,7 @@ test("hears a part without showing it, with its own volume, saved for the score"
   const dlg = page.locator("#parts-dialog");
   await expect(dlg).toBeVisible();
   const piano = dlg.locator(".parts-row", { hasText: "Piano" });
-  await expect(piano.getByRole("button", { name: "Hear Piano" })).toHaveAttribute("aria-pressed", "false");
-  await piano.getByRole("button", { name: "Hear Piano" }).click();
+  await expect(piano.getByRole("button", { name: "Hear Piano" })).toHaveAttribute("aria-pressed", "true");
   await piano.getByLabel("Piano volume").fill("60");
   await expect(piano.locator(".parts-pct")).toHaveText("60%");
   await page.click('#parts-dialog button[value="ok"]');

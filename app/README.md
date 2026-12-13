@@ -16,7 +16,9 @@ caesura (half that at a breath mark) by default; both are set in Settings. The c
 follow the same timing, and a score that writes its own slower tempo for a fermata plays as written.
 **Parts** (for a score with several) picks the part you practise, which others to show, and which to hear, each with
 a mute button and a volume slider. Hearing and showing are separate, so other parts can play along without being drawn
-(cheaper to open, too). It's saved for each score, and works with the built-in sounds, your own SoundFont and Send to
+(cheaper to open, too). Every part plays when you first open a score. Tick parts' names (or Select all) and use
+Mute, Unmute, Show or Hide at the top to change them together; with nothing ticked these act on every part. It's
+saved for each score, and works with the built-in sounds, your own SoundFont and Send to
 MIDI. The check of a recording only ever judges your part; use headphones so the other parts don't reach the mic.
 **Transpose** moves the score up or down by up to an octave (all parts together, respelled for the new key),
 and **Clef** shows your part in bass, tenor, alto or treble clef throughout. Both are saved for each score. They
