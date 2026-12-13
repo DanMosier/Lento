@@ -40,7 +40,9 @@ REQ_PREFIX = "details__"
 ANSWERS = "_details.json"
 KEEP_ANSWERS = 20
 FIELDS = ("composer", "title", "catalog_no", "key", "year", "genre", "instrumentation")  # what the check suggests
-EDITABLE = (*FIELDS, "level")  # what the app may write (Library › piece › Edit has the level too)
+EDITABLE = (*FIELDS, "level", "youtube")  # what the app may write (Library › piece › Edit has the level and recording too)
+CLEARABLE = {"youtube"}  # sent as "" to take it off (other blank fields keep what catalog.csv has)
+YOUTUBE_RE = re.compile(r"^https://youtu\.be/[A-Za-z0-9_-]{11}(\?t=\d{1,6})?$")  # as the app writes it
 STEPS = {"lock", "unlock", "recheck", "save", "lookup"}
 SKIP_PREFIXES = ("exercises", "excerpts")  # made here, or bits of many works: nothing for IMSLP to name
 MB_API = "https://musicbrainz.org/ws/2/work"
@@ -366,7 +368,10 @@ def requests(lib: Library) -> list[Path]:
 def _clean(fields: object) -> dict[str, str]:
     if not isinstance(fields, dict):
         return {}
-    return {k: re.sub(r"[\r\n]+", " ", str(v)).strip()[:300] for k, v in fields.items() if k in EDITABLE and v is not None}
+    out = {k: re.sub(r"[\r\n]+", " ", str(v)).strip()[:300] for k, v in fields.items() if k in EDITABLE and v is not None}
+    if out.get("youtube") and not YOUTUBE_RE.match(out["youtube"]):
+        del out["youtube"]  # only a plain YouTube link goes in the catalog
+    return out
 
 
 _lookup_sites: Sites | None = None  # kept between lookups, so IMSLP's pause between calls is kept too
@@ -396,7 +401,7 @@ def handle_request(lib: Library, req: dict) -> dict:
                 rows = [_new_row(lib, pid)]
                 catalog.append(rows[0])
                 by_id[pid] = rows
-            fields = {k: v for k, v in _clean(asked[pid]).items() if v}
+            fields = {k: v for k, v in _clean(asked[pid]).items() if v or k in CLEARABLE}
             for r in rows:
                 r.update(fields)
                 r["locked"] = "yes"

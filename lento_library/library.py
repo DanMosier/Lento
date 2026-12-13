@@ -32,12 +32,13 @@ ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*(_[a-z0-9]+(-[a-z0-9]+)*){1,2}$")
 VARIANT_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 COLUMNS = ["piece_id", "file", "variant", "composer", "title", "catalog_no",
            "edition", "source", "pages", "key", "clefs", "positions", "tags",
-           "added", "notes", "year", "genre", "instrumentation", "level", "locked"]
+           "added", "notes", "year", "genre", "instrumentation", "level", "locked", "youtube"]
 # added later, so an older catalog.csv may not have them yet (it gets them the next time a row is added)
-OPTIONAL = {"year", "genre", "instrumentation", "level", "locked"}
+OPTIONAL = {"year", "genre", "instrumentation", "level", "locked", "youtube"}
+# youtube: a recording to hear the piece, as https://youtu.be/<id>[?t=<seconds>] (Library > piece > Edit)
 # locked=yes: the piece's details were approved in the app (Library > Details), so the online check leaves it alone
 # piece metadata copied from a piece's first catalog row into library.json
-PIECE_FIELDS = ("catalog_no", "key", "clefs", "positions", "notes", "year", "genre", "instrumentation", "level")
+PIECE_FIELDS = ("catalog_no", "key", "clefs", "positions", "notes", "year", "genre", "instrumentation", "level", "youtube")
 KINDS = {".pdf": "pdf", ".musicxml": "musicxml", ".mxl": "musicxml", ".xml": "musicxml"}
 MUSESCORE = (".mscz", ".mscx")
 INDEX_NAME = "library.json"

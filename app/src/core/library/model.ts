@@ -121,6 +121,8 @@ export interface Piece {
   genre?: string;
   instrumentation?: string;
   level?: string;
+  /** A recording to hear the piece: https://youtu.be/<id>, with ?t=<seconds> when it starts later (core/library/youtube.ts). */
+  youtube?: string;
   tags?: string[];
   /** Its details were approved in Library > Details: the PC's online check leaves it alone until it is unlocked. */
   locked?: boolean;

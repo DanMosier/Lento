@@ -177,6 +177,15 @@ column like "J.S. Bach - Minuet in C"). It reads `Year Written`, `Genre / Era`, 
 left empty. The report lists every piece, what it matched and what was filled, so you can check before `--apply`.
 A piece you have locked in the app (see below) is never changed by `details`, even with `--overwrite`.
 
+## A recording to hear: YouTube link
+
+`catalog.csv`'s `youtube` column holds a recording of the piece, as `https://youtu.be/<video id>` with `?t=<seconds>`
+when it should start partway in. Set it in the app: Library → tap a piece → **Edit** → **YouTube recording** (paste
+any YouTube link, from the Share button or the address bar; a `t=` in it fills **Start at**, which you can change, as
+`1:30` or `90`). Save locks it like the other details; an empty box takes it off. The piece's window and Practice then
+show **▶ Hear it live**, which opens YouTube at that time (the YouTube app on a phone). Nothing is loaded from YouTube
+until you press it.
+
 ## Checking pieces' details online, and locking them
 
 Your PC looks every piece in the library up on [IMSLP](https://imslp.org) (and on

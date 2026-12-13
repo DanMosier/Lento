@@ -14,7 +14,8 @@ export const ANSWERS_FILE = "_details.json";
 
 export const FIELDS = ["title", "composer", "catalog_no", "key", "year", "genre", "instrumentation"] as const;
 export type Field = (typeof FIELDS)[number];
-export type Details = Partial<Record<EditField, string>>;
+/** youtube: Edit's recording link, sent as "" to take it off (see core/library/youtube.ts). */
+export type Details = Partial<Record<EditField | "youtube", string>>;
 
 /** What Library › piece › Edit shows: the checked fields and the level (the PC writes these, nothing else). */
 export const EDIT_FIELDS = ["composer", "title", "catalog_no", "key", "year", "genre", "instrumentation", "level"] as const;
@@ -205,7 +206,7 @@ export function settle(sent: Record<string, Sent>, answers: Answers | null, piec
       continue;
     }
     const p = byId.get(pid);
-    if (s.step === "lock" && p?.locked && Object.entries(s.details ?? {}).every(([f, v]) => current(p, EDIT_FIELDS)[f as EditField] === v)) continue;
+    if (s.step === "lock" && p?.locked && Object.entries(s.details ?? {}).every(([f, v]) => (f === "youtube" ? (p.youtube ?? "") : current(p, EDIT_FIELDS)[f as EditField]) === v)) continue;
     if (s.step === "unlock" && p && !p.locked) continue;
     if (s.step === "lookup") continue; // the Library's Edit waits for its own lookups
     left[pid] = s;

@@ -238,3 +238,23 @@ def test_save_writes_the_level_too(tmp_path: Path) -> None:
     assert request(lib, "lock", {"popper_hungarian-rhapsody": {"level": "Advanced", "genre": "Romantic"}})["ok"]
     [row] = lib.catalog()
     assert (row["level"], row["genre"], row["locked"]) == ("Advanced", "Romantic", "yes")
+
+
+def test_a_youtube_recording_is_saved_kept_and_taken_off(tmp_path: Path) -> None:
+    lib = make_lib(tmp_path, {"elgar_salut-damour": {"title": "Salut d'amour", "level": "4"}})
+    assert request(lib, "lock", {"elgar_salut-damour": {"youtube": "https://youtu.be/dQw4w9WgXcQ?t=90"}})["ok"]
+    [row] = lib.catalog()
+    assert (row["youtube"], row["level"], row["locked"]) == ("https://youtu.be/dQw4w9WgXcQ?t=90", "4", "yes")
+    piece = json.loads((tmp_path / "library.json").read_text(encoding="utf-8"))["pieces"][0]
+    assert piece["youtube"] == "https://youtu.be/dQw4w9WgXcQ?t=90"
+
+    # other saves leave it alone; something that isn't a plain YouTube link is never written
+    request(lib, "lock", {"elgar_salut-damour": {"year": "1888"}})
+    request(lib, "lock", {"elgar_salut-damour": {"youtube": "javascript:alert(1)"}})
+    assert lib.catalog()[0]["youtube"] == "https://youtu.be/dQw4w9WgXcQ?t=90"
+
+    # an empty link takes it off (the one field a blank clears)
+    request(lib, "lock", {"elgar_salut-damour": {"youtube": "", "title": ""}})
+    [row] = lib.catalog()
+    assert (row["youtube"], row["title"]) == ("", "Salut d'amour")
+    assert "youtube" not in json.loads((tmp_path / "library.json").read_text(encoding="utf-8"))["pieces"][0]
