@@ -454,6 +454,25 @@ def test_watcher_puts_new_split_pieces_in_the_plan_unasked(tmp_path: Path, monke
     assert {r["batch"] for r in rows} == {"inbox/Bach Suites (split)"}
 
 
+def test_plan_dates_each_file_for_newest_added(tmp_path: Path) -> None:
+    import os
+
+    messy(tmp_path)
+    os.utime(tmp_path / "Siklós, Albert" / "Etude.pdf", (1_700_000_000, 1_700_000_000))
+    lib = Library(tmp_path)
+    path, _ = org.plan(lib)
+    rows = {r["source"]: r for r in org.read_csv(path)}
+    assert rows["Siklós, Albert/Etude.pdf"]["added"] == "2023-11-14T22:13:20Z"
+    assert all(r["added"] for r in rows.values())
+    # a plan written before the column gets dated on the next run, keeping its edits
+    old = [{k: v for k, v in r.items() if k != "added"} | {"action": "skip"} for r in rows.values()]
+    org.write_csv(path, [c for c in org.PLAN_COLUMNS if c != "added"], old)
+    org.plan(lib)
+    again = {r["source"]: r for r in org.read_csv(path)}
+    assert again["Siklós, Albert/Etude.pdf"]["added"] == "2023-11-14T22:13:20Z"
+    assert again["Siklós, Albert/Etude.pdf"]["action"] == "skip"
+
+
 def test_filing_split_pieces_updates_their_work_and_undo_puts_it_back(tmp_path: Path) -> None:
     """A split saved as "movements of one work" (lento-works.json) gets the filed pieces' ids, in order."""
     _split(tmp_path)

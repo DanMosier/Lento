@@ -36,7 +36,7 @@ from lento_library.library import (
 
 PLAN = "organize-plan.csv"
 LOG = "organize-log.csv"
-PLAN_COLUMNS = ["batch", "source", "piece_id", "variant", "action", "composer", "title", "note"]
+PLAN_COLUMNS = ["batch", "source", "piece_id", "variant", "action", "composer", "title", "note", "added"]
 LOG_COLUMNS = ["batch", "source", "dest", "moved"]
 SCORE_EXT = set(KINDS) | set(MUSESCORE)
 SKIP_TOP = {"pieces", REQUESTS, CLEANED, "Originals (pre-split)", "Deleted (recoverable)"}  # _cleaned: copies made for Import; Originals: books already split (lento_library.originals)
@@ -562,6 +562,8 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
     for p in files:
         rel = p.relative_to(lib.root).as_posix()
         if rel in old:
+            if not old[rel].get("added"):  # a plan from before the column: date it now
+                old[rel]["added"] = _added(p)
             rows.append(old[rel])
             continue
         batch = batch_of(p.relative_to(lib.root).parts)
@@ -606,7 +608,7 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
             variant, n = f"{base}-{n}", n + 1
         taken.add((pid, variant, ext))
         rows.append({"batch": batch, "source": rel, "piece_id": pid, "variant": variant, "action": action,
-                     "composer": nm.composer, "title": nm.title, "note": note})
+                     "composer": nm.composer, "title": nm.title, "note": note, "added": _added(p)})
     rows.sort(key=lambda r: (r["batch"], r["source"]))
     write_csv(path, PLAN_COLUMNS, rows)
     return path, len(rows)
@@ -754,6 +756,15 @@ ORG_RESULT = "_organize.json"
 EDITABLE = ("piece_id", "variant", "action", "composer", "title")
 ACTIONS = {"move", "check", "skip"}
 STEPS = {"save", "plan", "apply", "undo"}
+
+
+def _added(p: Path) -> str:
+    """When a new file arrived (its modified time, which a download sets), UTC, for the app's "Newest added" sort."""
+    try:
+        t = p.stat().st_mtime
+    except OSError:
+        return ""
+    return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _now() -> str:

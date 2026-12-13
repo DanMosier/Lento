@@ -382,6 +382,7 @@
             <input id="lib-org-search" type="search" placeholder="Search file names and ids" aria-label="Search" />
             <button id="lib-org-all" type="button" hidden>Select all</button>
           </div>
+          <div class="imp-order"><label class="imp-sel">Sort <select id="lib-org-sort"><option value="az">A–Z</option><option value="za">Z–A</option><option value="new">Newest added</option><option value="old">Oldest added</option></select></label></div>
         </div>
         <p id="lib-org-hint" class="hint org-hint"></p>
         <ul id="lib-org-list" class="org-list"></ul>
@@ -407,6 +408,7 @@
         <section id="imp-checking" class="imp-checking" aria-labelledby="imp-checking-title">
           <h3 id="imp-checking-title" class="cv-h">Checking on your PC</h3>
           <p id="imp-checking-hint" class="hint"></p>
+          <div class="imp-order"><label class="imp-sel">Sort <select id="imp-checking-sort"><option value="worst">Wrong first</option><option value="az">A–Z</option><option value="za">Z–A</option><option value="new">Newest added</option><option value="old">Oldest added</option></select></label><label class="imp-sel">Scan <select id="imp-checking-check"><option value="all">All</option><option value="good">Good</option><option value="wrong">Likely wrong</option><option value="unchecked">Not checked yet</option></select></label></div>
           <ul id="imp-checking-list" class="cv-list imp-checking-list"></ul>
           <div class="tools"><button id="imp-checking-more" type="button" hidden>Show more</button><button id="imp-checking-skip" type="button" hidden>Review them now anyway</button></div>
         </section>
@@ -425,6 +427,7 @@
             <input id="lib-det-search" type="search" placeholder="Search titles and composers" aria-label="Search" />
             <button id="cv-split-open" type="button">To split</button>
           </div>
+          <div class="imp-order"><label class="imp-sel">Sort <select id="lib-det-sort"><option value="worst">Wrong first</option><option value="az">A–Z</option><option value="za">Z–A</option><option value="new">Newest added</option><option value="old">Oldest added</option></select></label><label class="imp-sel">Scan <select id="lib-det-check"><option value="all">All</option><option value="good">Good</option><option value="wrong">Likely wrong</option><option value="unchecked">Not checked yet</option></select></label></div>
         </div>
         <p id="lib-det-hint" class="hint org-hint"></p>
         <ul id="lib-det-list" class="org-list"></ul>
@@ -454,6 +457,7 @@
         </div>
         <div id="cv-pick" role="tabpanel" aria-labelledby="cv-tab-pick">
           <p id="cv-counts" class="hint"></p>
+          <div class="imp-order"><label class="imp-sel">Sort <select id="cv-sort"><option value="worst">Wrong first</option><option value="az">A–Z</option><option value="za">Z–A</option><option value="new">Newest added</option><option value="old">Oldest added</option></select></label><label class="imp-sel">Scan <select id="cv-check"><option value="all">All</option><option value="good">Good</option><option value="wrong">Likely wrong</option><option value="unchecked">Not checked yet</option></select></label></div>
           <div class="tools">
             <button id="cv-all" type="button">Select all shown</button>
             <button id="cv-none" type="button">Clear</button>
@@ -479,6 +483,7 @@
               <option value="rejected">Rejected</option>
               <option value="all">All conversions</option>
             </select>
+            <label class="imp-sel">Sort <select id="cv-rv-sort"><option value="worst">Wrong first</option><option value="az">A–Z</option><option value="za">Z–A</option><option value="new">Newest added</option><option value="old">Oldest added</option></select></label><label class="imp-sel">Check <select id="cv-rv-check"><option value="all">All</option><option value="good">Good</option><option value="wrong">Likely wrong</option><option value="unchecked">Not checked yet</option></select></label>
           </div>
           <div class="tools cv-rv-pick">
             <button id="cv-rv-all" type="button">Select all</button>
