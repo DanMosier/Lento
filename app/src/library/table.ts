@@ -4,6 +4,7 @@
  */
 import type { Piece } from "../core/library/model";
 import { matching, musicxmlOf } from "../core/library/model";
+import { movementLabel, WORK_KEY, type WorkView } from "../core/library/works";
 
 export type ColumnId =
   | "title" | "composer" | "genre" | "year" | "instrumentation" | "level" | "key" | "tags" | "instruments" | "bars" | "editions" | "musicxml" | "discovered";
@@ -121,15 +122,19 @@ function num(s: string): number {
   return m ? Number(m[0]) : Number.NaN;
 }
 
-/** Filters, then sorts; empty values always sort last, and ties fall back to composer, then title. */
-export function rows(pieces: Piece[], f: Filters, sort: Sort): Piece[] {
-  const found = matching(pieces, f.query, f.tag).filter(
+/** The pieces that pass the search and filters, in their order. */
+export function filtered(pieces: Piece[], f: Filters): Piece[] {
+  return matching(pieces, f.query, f.tag).filter(
     (p) =>
       (!f.genre || p.genre === f.genre) &&
       (!f.instrumentation || p.instrumentation === f.instrumentation) &&
       (!f.level || p.level === f.level) &&
       (!f.musicxml || (f.musicxml === "yes") === !!xmlState(p)),
   );
+}
+
+/** Sorts; empty values always sort last, and ties fall back to composer, then title. */
+export function sorted(found: Piece[], sort: Sort): Piece[] {
   const col = COLUMNS.find((c) => c.id === sort.by) ?? COLUMNS[0];
   const dir = sort.desc ? -1 : 1;
   // dates sort by their ISO time (which sorts as text), not by how they are shown
@@ -146,6 +151,75 @@ export function rows(pieces: Piece[], f: Filters, sort: Sort): Piece[] {
     return c * dir || collator.compare(a.p.composer, b.p.composer) || collator.compare(a.p.title, b.p.title);
   });
   return keyed.map((k) => k.p);
+}
+
+/** Filters, then sorts. */
+export function rows(pieces: Piece[], f: Filters, sort: Sort): Piece[] {
+  return sorted(filtered(pieces, f), sort);
+}
+
+/** One line of the Library table: a piece, a work (with its movements under it when open), or one of its movements. */
+export interface Row {
+  p: Piece;
+  /** A work's row. */
+  work?: WorkView;
+  open?: boolean;
+  /** A movement's row: its work, and what to call it there ("2. Molto vivace"). */
+  of?: WorkView;
+  label?: string;
+}
+
+export interface RowOptions {
+  /** Works opened (true) or closed (false) by hand; otherwise a work opens by itself only when the search found
+   * some of its movements but not the work itself. */
+  opened?: Map<string, boolean>;
+  /** Favorites view: only these piece ids (and "work:<id>" for a whole work). */
+  favorites?: Set<string>;
+}
+
+/**
+ * The Library's rows: pieces on their own, and each work as one row sorted among them (by what its movements say),
+ * its movements under it in their order when it is open. The search finds movements too: a work whose movements
+ * match shows with just those movements open under it.
+ */
+export function libraryRows(pieces: Piece[], works: Map<string, WorkView>, f: Filters, sort: Sort, o: RowOptions = {}): { rows: Row[]; count: number; total: number } {
+  const fav = o.favorites;
+  const inWork = new Set<string>();
+  for (const v of works.values()) for (const m of v.movements) inWork.add(m.id);
+  const hits = new Set(filtered(pieces, f));
+  const workHits = new Set(filtered([...works.values()].map((v) => v.piece), f));
+  const top: Piece[] = [];
+  const shownMovements = new Map<string, Piece[]>();
+  let total = 0;
+  for (const p of pieces) {
+    if (inWork.has(p.id)) continue;
+    if (!fav || fav.has(p.id)) total++;
+    if (hits.has(p) && (!fav || fav.has(p.id))) top.push(p);
+  }
+  for (const v of works.values()) {
+    const whole = !fav || fav.has(WORK_KEY + v.work.id);
+    const ms = v.movements.filter((m) => hits.has(m) && (whole || fav!.has(m.id)));
+    if (whole || ms.length) total++;
+    const self = whole && workHits.has(v.piece);
+    if (!self && !ms.length) continue;
+    top.push(v.piece);
+    shownMovements.set(v.piece.id, self ? v.movements : ms);
+  }
+  const byPiece = new Map([...works.values()].map((v) => [v.piece, v]));
+  const out: Row[] = [];
+  for (const p of sorted(top, sort)) {
+    const v = byPiece.get(p);
+    if (!v) {
+      out.push({ p });
+      continue;
+    }
+    const ms = shownMovements.get(p.id)!;
+    const self = ms === v.movements && (!fav || fav.has(WORK_KEY + v.work.id));
+    const open = o.opened?.get(v.work.id) ?? !self;
+    out.push({ p, work: v, open });
+    if (open) for (const m of ms) out.push({ p: m, of: v, label: movementLabel(v.work, m, v.movements.indexOf(m)) });
+  }
+  return { rows: out, count: top.length, total };
 }
 
 /** The distinct values of a column, for its filter menu, most common first and then alphabetical. */

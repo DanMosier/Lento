@@ -417,6 +417,33 @@ folder, and press Connect in Settings. After that, **Refresh** in the Library or
 - The app reads your Drive and can only create and change its own files, the request files and marks files (the
   `drive.file` permission does not let it open or change anything it did not create).
 
+## Works with movements, Select mode and batch edit
+
+A **work** is a larger piece made of movements, such as Beethoven's Symphony No. 9. The Library shows it as one row
+("Symphony No. 9 · 4 movements"). The ▸ arrow opens it in the list, and a tap on the row opens its window, where every
+movement has its own Practice and PDF buttons. Each movement is still its own piece, with its own folder, files and
+practice settings; a work only says which pieces belong together and in what order.
+
+- **Making a work:** press **Select**, tick the pieces, then **Make a work**. Or press **Find works**, which lists pieces
+  whose titles read as movements of one work ("Symphony No. 9 - Mvt 2", "Suite No. 1: IV. Sarabande"). A piece's own
+  window also offers "Group them" when its title matches others, and has **Add to work…** for an existing work.
+- **After splitting a PDF**, the splitter asks whether to keep the pieces together as *movements of one work* or as a
+  collection (setlist).
+- **In the work's window:** reorder (↑ ↓), Take out a movement, Rename, Ungroup (nothing is deleted), ☆ Favorite the
+  whole work, and **Edit all movements**.
+- **Search** finds movements by their own titles: the work shows with just those movements open under it.
+
+Works are saved in `lento-works.json` in the library folder (beside `lento-lists.json`), on each device first and in
+Drive a moment later, newest change winning. Movements still waiting in `inbox/` are kept as `inbox:<path>` until the
+PC files them; filing (and undo) swaps in the piece id, as it does for setlists.
+
+**Batch edit:** in Select mode tick several pieces (ticking a work ticks all its movements) and press **Edit details**.
+Boxes show what the pieces share; change only what should be the same for all of them, and the rest keep their own.
+Saving sends one lock request, so the PC writes the details into catalog.csv and locks them, like a single Edit.
+
+**Suggestions while typing:** composer, opus, key, year, style, instruments and level suggest the values already in
+your library (the most used first), in a piece's Edit and in batch edit.
+
 ## One-time setup: a Google client ID (about 5 minutes)
 
 The app runs entirely in your browser, so Google needs to know it is allowed to ask for your Drive.

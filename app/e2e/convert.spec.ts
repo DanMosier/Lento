@@ -349,7 +349,7 @@ test("after saving a split, it offers a collection of the pieces, named after th
   await expect(page.locator("#sp-collect-ask")).toContainText("these 2 pieces");
   await expect(page.locator("#sp-collect-name")).toHaveValue(title);
   await page.fill("#sp-collect-name", `${title} (all)`);
-  await page.click('#sp-collect button:has-text("Create collection")');
+  await page.click('#sp-collect button:has-text("Collection (setlist)")');
   await expect(page.locator("#sp-collect")).toBeHidden();
   await expect(page.locator("#sp-status")).toContainText(`Collection “${title} (all)” made`);
   await expect(page.locator("#sp-status a")).toHaveCount(1); // the link to the saved folder stays
@@ -359,6 +359,24 @@ test("after saving a split, it offers a collection of the pieces, named after th
   expect(made[0].name).toBe(`${title} (all)`);
   expect(made[0].pieces).toHaveLength(2);
   expect(made[0].pieces[0]).toMatch(/^inbox:inbox\/.+ \(split\)\/.+\.pdf$/);
+});
+
+test("after saving a split, it can make the pieces movements of one work instead", async ({ page }) => {
+  const title = await splitFlagged(page);
+  await page.locator("#sp .sp-page").nth(2).click();
+  await page.click("#sp-save");
+  await expect(page.locator("#sp-collect")).toBeVisible();
+  await page.click('#sp-collect button:has-text("Movements of one work")');
+  await expect(page.locator("#sp-collect")).toBeHidden();
+  await expect(page.locator("#sp-status")).toContainText(`Work “${title}” made`);
+  const works = await page.evaluate(() => JSON.parse(localStorage.getItem("lento.library.works") ?? "{}").works);
+  const made = Object.values(works as Record<string, { title: string; movements: string[] }>);
+  expect(made).toHaveLength(1);
+  expect(made[0].title).toBe(title);
+  expect(made[0].movements).toHaveLength(2);
+  expect(made[0].movements[0]).toMatch(/^inbox:inbox\/.+ \(split\)\/.+\.pdf$/);
+  const sets = await page.evaluate(() => JSON.parse(localStorage.getItem("lento.library.lists") ?? "{}").setlists ?? {});
+  expect(Object.keys(sets)).toHaveLength(0);
 });
 
 test("No thanks leaves the split without a collection", async ({ page }) => {

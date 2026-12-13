@@ -43,6 +43,7 @@ MUSESCORE = (".mscz", ".mscx")
 INDEX_NAME = "library.json"
 CONVERT_SETTINGS = "lento-convert.json"  # the app's PDF conversion engine order and fallback; see engine_args in cli.py
 LISTS_NAME = "lento-lists.json"  # the app's favorites and setlists (collections); see app/src/core/library/lists.ts
+WORKS_NAME = "lento-works.json"  # the app's works (movements grouped under one work); see app/src/core/library/works.ts
 REVIEW_SUFFIX = ".review.json"  # <score>.review.json: approved or rejected in the app's Review window
 SOURCE_SUFFIX = ".source.json"  # <score stem>.source.json: who made the MusicXML ({"by": "lento", "engine": "homr"}), see add_source
 RENDERED_SUFFIX = ".rendered.json"  # <pdf stem>.rendered.json: the PDF was made from its MusicXML on the PC (make_pdfs.py)
@@ -219,17 +220,23 @@ class Library:
         return self.swap_in_lists(entry, piece_id)
 
     def swap_in_lists(self, entry: str, new: str) -> int:
-        """Swaps one setlist entry for another in every setlist of lento-lists.json (a filed piece's id for its
-        inbox path, or back on undo). Returns how many setlists changed."""
-        path = self.root / LISTS_NAME
+        """Swaps one entry for another in every setlist of lento-lists.json and every work of lento-works.json (a
+        filed piece's id for its inbox path, or back on undo), keeping the order. Returns how many lists changed."""
+        return (self._swap_in(self.root / LISTS_NAME, "setlists", "pieces", entry, new)
+                + self._swap_in(self.root / WORKS_NAME, "works", "movements", entry, new))
+
+    @staticmethod
+    def _swap_in(path: Path, group: str, key: str, entry: str, new: str) -> int:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return 0
+        if not isinstance(data, dict):
+            return 0
         now = int(datetime.datetime.now().timestamp() * 1000)
         changed = 0
-        for s in (data.get("setlists") or {}).values():
-            pieces = s.get("pieces") if isinstance(s, dict) else None
+        for s in (data.get(group) or {}).values():
+            pieces = s.get(key) if isinstance(s, dict) else None
             if not isinstance(pieces, list) or entry not in pieces:
                 continue
             out: list[str] = []
@@ -237,7 +244,7 @@ class Library:
                 p = new if p == entry else p
                 if p not in out:
                     out.append(p)
-            s["pieces"] = out
+            s[key] = out
             s["updated"] = max(now, int(s.get("updated") or 0) + 1)  # newer, so the app's merge keeps this copy
             changed += 1
         if changed:
