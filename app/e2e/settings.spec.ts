@@ -102,6 +102,38 @@ test("Your PC shows the last lines of the watcher's log in a small box, with a l
   expect(await log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(4);
 });
 
+test("Your PC shows a live 'Ready, waiting for work' heartbeat, under its name and at the bottom of the log, counting up", async ({ page }) => {
+  await useFakeLibrary(page);
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    const w = window as unknown as { __beat: string; __watchLog: unknown };
+    w.__beat = new Date(Date.now() - 3000).toISOString();
+    (DriveLibrary.prototype as unknown as Record<string, unknown>).pcStatus = async () => ({
+      pc: "CELLO-PC", state: "idle", heartbeat: w.__beat, interval_s: 30, beat_s: 10, queue: [], current: null, results: [],
+    });
+    w.__watchLog = { text: "2026-12-13 19:20:00  library changed: library.json rebuilt (412 pieces)\n2026-12-13 19:20:01  Ready, waiting for work (looking every 30 s)\n", modifiedTime: new Date().toISOString(), cut: false };
+  });
+  await openScreen(page, "settings");
+  await page.locator("#set-pc-check").click();
+  const beat = page.locator("#set-pc-beat");
+  await expect(beat).toHaveText(/^Ready, waiting for work · last check \d+ s ago$/);
+  const live = page.locator("#set-log li.live");
+  await expect(live).toHaveText(/^Ready, waiting for work · last check \d+ s ago$/);
+  await expect(page.locator("#set-log li").last()).toHaveClass(/live/);
+  const first = Number(/(\d+) s ago/.exec((await beat.textContent())!)![1]);
+  await expect.poll(async () => Number(/(\d+) s ago/.exec((await beat.textContent())!)![1]), { timeout: 4000 }).toBeGreaterThan(first);
+  // a stopped watcher has no live line
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    (DriveLibrary.prototype as unknown as Record<string, unknown>).pcStatus = async () => ({
+      pc: "CELLO-PC", state: "stopped", heartbeat: new Date().toISOString(), interval_s: 30, queue: [], current: null, results: [],
+    });
+  });
+  await page.locator("#set-pc-check").click();
+  await expect(beat).toBeHidden();
+  await expect(live).toHaveCount(0);
+});
+
 test("Your PC says when there's no watcher log yet", async ({ page }) => {
   await useFakeLibrary(page);
   await openScreen(page, "settings");

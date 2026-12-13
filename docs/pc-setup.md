@@ -114,11 +114,17 @@ under the **^** arrow):
 
 | Icon | Meaning |
 | --- | --- |
-| Teal | Waiting for work |
+| Teal | Ready, waiting for work (hover: "last check 19:30:04", renewed every 10 seconds) |
 | Amber | Converting (hover to see the piece, the page and the time left) |
 | Grey | Waiting for Google Drive to start |
 
 Right-click it to open the library folder, the log, or the app, or to quit the watcher.
+
+**Is it really working?** While it waits for work the watcher checks in every 10 seconds. You can see it in three places:
+the tray icon's hover text ("Ready, waiting for work (last check 19:30:04)"), a console window if you started it by hand
+(one line that updates in place), and the app's **Settings > Your PC**, where a green line counts the seconds since
+the last check. The log file itself only gets a "Ready" line when the watcher goes quiet and one an hour after that,
+so it stays short.
 
 What the watcher does, every 30 seconds:
 

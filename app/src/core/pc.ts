@@ -16,6 +16,16 @@ export function ago(iso: string, now = Date.now()): string {
   return new Date(iso).toLocaleDateString();
 }
 
+/** "4 s ago" for the live heartbeat line, counting up every second; ago() past a minute and a half. */
+export function secondsAgo(iso: string, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  if (!Number.isFinite(s)) return "at an unknown time";
+  return s < 90 ? `${s} s ago` : ago(iso, now);
+}
+
+/** What the watcher says while there's nothing to do; it renews its heartbeat every `beat_s` (10) seconds. */
+export const READY = "Ready, waiting for work";
+
 export type PcState = "none" | "on" | "busy" | "off";
 
 const CLEF_NAMES: Record<string, string> = { C4: "tenor", C3: "alto", F4: "bass", G2: "treble", C1: "soprano" };
@@ -39,15 +49,24 @@ export function learningSummary(l: HomrLearning | undefined): string {
   return parts.join(" ");
 }
 
-/** One sentence about the PC for Settings, and its state for colouring. */
-export function pcSummary(s: PcStatus | null, now = Date.now()): { state: PcState; name: string; text: string } {
+/**
+ * One sentence about the PC for Settings, its state for colouring, and while it's on, `beat`: the live heartbeat line
+ * ("Ready, waiting for work · last check 4 s ago"), redrawn every second while Settings is open.
+ */
+export function pcSummary(s: PcStatus | null, now = Date.now()): { state: PcState; name: string; text: string; beat?: string } {
   if (!s) return { state: "none", name: "", text: "No PC has connected to this library yet. Features marked “Your PC” wait until one does." };
   const name = s.pc || "Your PC";
   if (!pcOnline(s, now)) return { state: "off", name, text: `${name} is off or its watcher isn't running (last seen ${ago(s.heartbeat, now)}). PC jobs wait until it's back.` };
   const busy = s.state === "converting" || s.state === "exporting" || s.state === "checking";
   const doing = s.state === "converting" ? "converting PDFs" : s.state === "exporting" ? "exporting MuseScore files" : "checking earlier conversions";
-  if (busy) return { state: "busy", name, text: `${name} is on and ${doing} (checked ${ago(s.heartbeat, now)}).` };
-  return { state: "on", name, text: `${name} is on and watching (checked ${ago(s.heartbeat, now)}). New jobs start within ${Math.round(s.interval_s || 30)} s.` };
+  if (busy) return { state: "busy", name, text: `${name} is on and ${doing}.`, beat: `Working · last heartbeat ${secondsAgo(s.heartbeat, now)}` };
+  if (s.state !== "idle") return { state: "busy", name, text: `${name} is on and working${s.current ? `: ${s.current}` : ""}.`, beat: `Working · last heartbeat ${secondsAgo(s.heartbeat, now)}` };
+  return {
+    state: "on",
+    name,
+    text: `${name} is on and watching. New jobs start within ${Math.round(s.interval_s || 30)} s.`,
+    beat: `${READY} · last check ${secondsAgo(s.heartbeat, now)}`,
+  };
 }
 
 /** The last status seen on this device, so Settings can show it at once (and offline) before checking again. */

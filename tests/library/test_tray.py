@@ -66,7 +66,7 @@ def test_describe_and_names(tmp_path: Path) -> None:
     assert tray.describe(busy, names) == ("busy", "Lento: converting Elegie, Fauré (piece 2 of 5), about 8 min left")
     paged = {**busy, "page": {"pdf": "faure_elegie__imslp.pdf", "page": 3, "pages": 4}}
     assert tray.describe(paged, names)[1] == "Lento: converting Elegie, Fauré, page 3 of 4 (piece 2 of 5), about 7 min left"
-    assert tray.describe({"state": "idle", "results": []}, names) == ("idle", "Lento: waiting for PDFs to convert")
+    assert tray.describe({"state": "idle", "results": []}, names) == ("idle", "Lento: ready, waiting for work")
     idle = {"state": "idle", "results": [{"pdf": "faure_elegie__imslp.pdf", "ok": True}]}
     assert tray.describe(idle, names)[1].endswith("Last: Elegie, Fauré")
     assert tray.describe({"state": "exporting", "current": "a.mscz"}, names)[0] == "busy"

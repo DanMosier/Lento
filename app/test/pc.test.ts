@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, FEATURES, fixLabel, learningSummary, LOG_LINES, logTail, pcSummary } from "../src/core/pc";
+import { ago, FEATURES, fixLabel, learningSummary, LOG_LINES, logTail, pcSummary, secondsAgo } from "../src/core/pc";
 import type { PcStatus } from "../src/core/library/model";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
@@ -14,7 +14,14 @@ describe("which PC runs the PC jobs", () => {
   it("names the PC and says it's on when the heartbeat is fresh", () => {
     const s = pcSummary(status(), NOW);
     expect(s).toMatchObject({ state: "on", name: "CELLO-PC" });
-    expect(s.text).toContain("CELLO-PC is on and watching (checked just now)");
+    expect(s.text).toContain("CELLO-PC is on and watching.");
+    expect(s.beat).toBe("Ready, waiting for work · last check 30 s ago");
+  });
+  it("counts the live heartbeat up in seconds, then minutes", () => {
+    expect(secondsAgo("2026-12-01T11:59:56Z", NOW)).toBe("4 s ago");
+    expect(secondsAgo("2026-12-01T11:55:00Z", NOW)).toBe("5 min ago");
+    expect(pcSummary(status({ state: "converting", batch: { total: 1, done: 0, started: "2026-12-01T11:58:00Z" } }), NOW).beat).toBe("Working · last heartbeat 30 s ago");
+    expect(pcSummary(status({ heartbeat: "2026-12-01T09:00:00Z" }), NOW).beat).toBeUndefined();
   });
   it("says it's busy while converting", () => {
     expect(pcSummary(status({ state: "converting", batch: { total: 2, done: 0, started: "2026-12-01T11:58:00Z" } }), NOW).state).toBe("busy");
