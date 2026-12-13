@@ -23,7 +23,7 @@ from .homr_runner import (
     run_homr,
     write_report,
 )
-from .flat_runner import check_flat, run_flat
+from .flat_runner import FlatOutOfCredits, check_flat, run_flat
 from .flat_runner import token as flat_token
 from .legato_runner import check_legato, discover_legato_python, run_legato
 from .models import VALID_ENGINES, PdfConversionItem
@@ -202,6 +202,19 @@ def available(config: OMRConfig, engine: str, known: dict[str, EngineAvailabilit
     return known[engine]
 
 
+def announce(engine: str, pdf_name: str) -> None:
+    """ "engine flat: name.pdf": lento-library's watcher shows which engine is reading a PDF (a Flat label in the
+    app's Queue)."""
+    print(f"      engine {engine}: {pdf_name}", flush=True)
+
+
+def flat_out_of_credits(exc: Exception, known: dict[str, EngineAvailability]) -> None:
+    """Flat said it can't be paid: skip it for the rest of this run (every later PDF would be refused too) and say
+    so in a line lento-library's watcher looks for, so it skips Flat in later runs as well until credits are bought."""
+    known["flat"] = EngineAvailability("flat", False, "", str(exc), "")
+    print(f"      flat: out of credits: {exc}", flush=True)
+
+
 def run_engine(
     engine: str, pdf_path: Path, target: Path, config: OMRConfig, status: EngineAvailability
 ) -> tuple[list[str], QualityReport]:
@@ -242,10 +255,16 @@ def convert_in_order(
                 print(f"      {why}: trying {engine_label(engine)} next", flush=True)
             out = Path(tmp) / engine / target.name
             try:
-                parts, report = run_engine(engine, source or item.pdf_path, out, config, available(config, engine, known))
+                status = available(config, engine, known)
+                if status.installed:
+                    announce(engine, item.pdf_path.name)
+                parts, report = run_engine(engine, source or item.pdf_path, out, config, status)
             except Exception as exc:
+                if isinstance(exc, FlatOutOfCredits):
+                    flat_out_of_credits(exc, known)
                 tried.append({"engine": engine, "error": str(exc)[:300]})
-                errors.append(f"{engine_label(engine)}: {exc}")
+                # "Flat is out of credits" says which engine already
+                errors.append(str(exc) if isinstance(exc, FlatOutOfCredits) else f"{engine_label(engine)}: {exc}")
                 continue
             tried.append({"engine": engine, "level": report.level, "estimate": round(report.estimate, 4)})
             if best is None or better(report, best[2]):
@@ -301,8 +320,10 @@ def convert_single_pdf(
                 if cleaned:
                     print(f"      {cleaned}", flush=True)
                 if len(order) == 1:
-                    item.detected_instruments, item.quality = run_engine(
-                        order[0], source, target, config, available(config, order[0], known))
+                    status = available(config, order[0], known)
+                    if status.installed:
+                        announce(order[0], item.pdf_path.name)
+                    item.detected_instruments, item.quality = run_engine(order[0], source, target, config, status)
                 else:
                     item.engine_used, item.detected_instruments, item.quality = convert_in_order(
                         item, target, config, order, known, source)
@@ -316,6 +337,8 @@ def convert_single_pdf(
         item.output_musicxml_path = target
         item.status = "converted"
     except Exception as exc:
+        if isinstance(exc, FlatOutOfCredits):
+            flat_out_of_credits(exc, known)
         item.status = "failed"
         item.output_musicxml_path = None
         item.error_message = str(exc)

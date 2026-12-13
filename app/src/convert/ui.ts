@@ -8,7 +8,7 @@ import { $, store } from "../core/app";
 import { library, libraryChanged, onLibraryChanged, reconvertHere, requestedHere, reviewedHere } from "../core/library/connection";
 import { timed } from "../core/perf";
 import type { LibraryFile, LibraryIndex, Piece } from "../core/library/model";
-import { fold, musicxmlOf, pcOnline, requestName, requestNameOf, type PcStatus } from "../core/library/model";
+import { flatOut, fold, isOutOfCredits, musicxmlOf, pcOnline, requestName, requestNameOf, type PcStatus } from "../core/library/model";
 import { applyPriority, buildQueue, duration, item, namesOf, tidyPriority, type Names, type QueueItem } from "./queue";
 import type { ReviewItem } from "./review";
 import { saveVerdict, type Verdict } from "./verdict";
@@ -75,6 +75,7 @@ const ui = {
   qPickupBox: $("cv-q-pickup-box"),
   qPickup: $<HTMLUListElement>("cv-q-pickup"),
   qRecent: $<HTMLUListElement>("cv-q-recent"),
+  qFlat: $("cv-q-flat"),
   qAll: $<HTMLButtonElement>("cv-q-all"),
   qNone: $<HTMLButtonElement>("cv-q-none"),
   qRemove: $<HTMLButtonElement>("cv-q-remove"),
@@ -269,6 +270,28 @@ function tidyReconvert(all: ReviewItem[]): Record<string, string> {
   return here;
 }
 
+/** Why the PC's latest try at this PDF failed, if it was Flat running out of credits (else ""). */
+function flatFailed(pdf: string): string {
+  const r = pc?.results ? [...pc.results].reverse().find((x) => x.pdf === pdf) : undefined;
+  return r && !r.ok && isOutOfCredits(r.error) ? (r.error ?? "") : "";
+}
+
+function flatBadge(why: string): HTMLSpanElement {
+  return Object.assign(document.createElement("span"), { className: "rv-badge flat-out", textContent: "Flat: out of credits", title: why });
+}
+
+/** The Queue's banner while Flat is out of credits on the PC. */
+function renderFlatFlag(): void {
+  const f = flatOut(pc);
+  ui.qFlat.hidden = !f;
+  if (!f) return;
+  const when = f.since ? ago(f.since) : "";
+  ui.qFlat.textContent =
+    `Flat is out of credits${when ? ` (ran out ${when}${f.pdf ? `, on ${item(f.pdf, names).title}` : ""})` : ""}. ` +
+    "Your PC skips Flat for now: PDFs go to the next engine in Settings, and anything sent to Flat fails at once instead of waiting. " +
+    "Buy a page pack at flat.io, then press Try Flat again in Settings › PDF conversion engines (your PC also notices new credits by itself within 10 minutes).";
+}
+
 function renderReviews(): void {
   const mine = reviewedHere.all();
   const all = conversions();
@@ -319,6 +342,8 @@ function drawReviews(all: ReviewItem[], mine: Record<string, string>, here: Reco
     const scan = scanBadge(it.pdf);
     if (scan && scan.grade !== "good")
       row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: `rv-badge scan-${scan.grade}`, textContent: scan.label, title: scan.note }));
+    const flatErr = !redo && it.pdf ? flatFailed(it.pdf.name) : "";
+    if (flatErr) row.firstElementChild?.append(flatBadge(flatErr));
     if (badge) {
       const b = Object.assign(document.createElement("span"), {
         className: `rv-badge ${badge}`,
@@ -889,12 +914,15 @@ function renderQueue(): void {
         time.className = "cv-now-time";
         row.append(bar, time);
         if (it.page && it.page.pages > 1) row.append(Object.assign(document.createElement("small"), { className: "cv-now-page", textContent: ` · page ${it.page.page} of ${it.page.pages}` }));
+        if (it.engine === "flat")
+          row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: "rv-badge eng-flat", textContent: "Flat", title: "Being read by Flat's online OMR (1 credit a page)" }));
         nowBars.push({ bar, time, base: it.elapsed_s, avg: it.left_s != null ? it.elapsed_s + it.left_s : null, at: t });
       } else row.append(Object.assign(document.createElement("small"), { textContent: "next, same folder" }));
       return row;
     }),
   );
   if (!v.now.length) ui.qNow.append(li(online ? "Nothing right now." : "Nothing: your PC is off or not watching."));
+  renderFlatFlag();
   tick();
   renderLive(pc, v.now[0] ?? null);
   ui.qNext.replaceChildren(...v.next.map((it, i) => pickRow(it, `${i + 1}. `, i > 0)));
@@ -913,6 +941,8 @@ function renderQueue(): void {
       mark.className = r.ok ? "cv-ok" : "cv-bad";
       mark.textContent = r.ok ? " ✓" : " failed";
       row.firstElementChild?.append(mark);
+      if (!r.ok && isOutOfCredits(r.error)) row.firstElementChild?.append(flatBadge(r.error ?? ""));
+      if (!r.ok && r.error) row.append(Object.assign(document.createElement("small"), { className: "cv-reason", textContent: r.error }));
       return row;
     }),
   );

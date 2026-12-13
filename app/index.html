@@ -500,6 +500,7 @@
           </div>
         </div>
         <div id="cv-queue" role="tabpanel" aria-labelledby="cv-tab-queue" hidden>
+          <p id="cv-q-flat" class="flat-flag" role="status" hidden></p>
           <div id="cv-q-batch" class="cv-batch" hidden>
             <div class="cv-bar-label"><span id="cv-q-batch-text"></span><span id="cv-q-eta"></span></div>
             <progress id="cv-q-batch-bar" max="1" value="0" aria-label="Batch progress"></progress>
@@ -695,6 +696,10 @@
         <h2 id="set-eng-head">PDF conversion engines</h2>
         <p class="hint">The programs your PC uses to read sheet music PDFs into MusicXML. The first one in the list reads every PDF. Your PC checks each result for bars that don't add up and other signs of a bad reading, the same checks behind the flags in Review.</p>
         <ol id="set-eng-list" class="eng-list" aria-labelledby="set-eng-head"></ol>
+        <div id="set-flat-flag" class="flat-flag" role="status" hidden>
+          <p id="set-flat-flag-text"></p>
+          <div class="tools"><a href="https://flat.io/settings/ai-credits" target="_blank" rel="noopener">Buy Flat credits</a><button id="set-flat-retry" type="button">Try Flat again</button></div>
+        </div>
         <label>If the first engine's result looks wrong
           <select id="set-eng-fallback">
             <option value="off">Keep it (no second engine)</option>

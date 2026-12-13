@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildQueue, duration, namesOf } from "../src/convert/queue";
-import { pcOnline, type LibraryIndex, type PcStatus } from "../src/core/library/model";
+import { flatOut, isOutOfCredits, pcOnline, type LibraryIndex, type PcStatus } from "../src/core/library/model";
 
 const pdf = (id: string, extra = {}) => ({ name: `${id}__imslp.pdf`, kind: "pdf" as const, variant: "imslp", ...extra });
 const INDEX: LibraryIndex = {
@@ -32,6 +32,20 @@ const status = (over: Partial<PcStatus> = {}): PcStatus => ({
 });
 
 describe("convert queue", () => {
+  it("says which engine reads the PDF converting now (a Flat label)", () => {
+    const v = buildQueue(status({ engine: { pdf: "a__imslp.pdf", engine: "flat" } }), INDEX, namesOf(INDEX), new Set(), NOW);
+    expect(v.now[0].engine).toBe("flat");
+    expect(buildQueue(status({ engine: { pdf: "other.pdf", engine: "flat" } }), INDEX, namesOf(INDEX), new Set(), NOW).now[0].engine).toBeUndefined();
+  });
+
+  it("knows when Flat is out of credits", () => {
+    expect(flatOut(status())).toBeNull();
+    expect(flatOut(status({ flat: { out_of_credits: true, since: "2026-11-25T11:00:00Z" } }))?.since).toBe("2026-11-25T11:00:00Z");
+    expect(isOutOfCredits("Flat is out of credits (2 left, this PDF needs 5): buy a page pack")).toBe(true);
+    expect(isOutOfCredits("homr could not read page 2")).toBe(false);
+    expect(isOutOfCredits(undefined)).toBe(false);
+  });
+
   it("passes on the page homr is on and why a PDF failed", () => {
     const s = status({
       page: { pdf: "a__imslp.pdf", page: 3, pages: 8 },

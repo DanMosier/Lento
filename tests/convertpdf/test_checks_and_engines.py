@@ -190,9 +190,11 @@ class Resp:
 class FakeFlat:
     """Answers like Flat's OMR jobs API: the job is processing once, then done."""
 
-    def __init__(self, start_status: int = 202, end: str = "done"):
+    def __init__(self, start_status: int = 202, end: str = "done", credits: int | None = None, job: dict | None = None,
+                 stuck: str = ""):
         self.calls: list[tuple[str, str]] = []
         self.start_status, self.end, self.polls = start_status, end, 0
+        self.credits, self.job, self.stuck = credits, job or {"result": {"error": "unreadable"}}, stuck
         self.body: dict = {}
 
     def post(self, url, json=None, headers=None, timeout=None):
@@ -203,11 +205,13 @@ class FakeFlat:
 
     def get(self, url, params=None, headers=None, timeout=None):
         self.calls.append(("GET", url))
+        if url.endswith("/omr/capabilities"):
+            return Resp(200, {"costPerPage": 1, **({"remainingCredits": self.credits} if self.credits is not None else {})})
         if url.endswith("/exports/musicxml"):
             return Resp(200, content=score(TUNE).encode())
         self.polls += 1
-        return Resp(200, {"id": "job1", "status": self.end if self.polls > 1 else "processing", "progress": {"percent": 50},
-                          "result": {"error": "unreadable"}})
+        status = self.stuck or (self.end if self.polls > 1 else "processing")
+        return Resp(200, {"id": "job1", "status": status, "progress": {"percent": 50}, **self.job})
 
     def delete(self, url, headers=None, timeout=None):
         self.calls.append(("DELETE", url))
@@ -228,8 +232,92 @@ def test_flat_reads_the_pdf_and_erases_its_copy(tmp_path: Path) -> None:
 def test_flat_out_of_credits_says_so(tmp_path: Path) -> None:
     pdf = tmp_path / "piece.pdf"
     pdf.write_bytes(b"%PDF")
-    with pytest.raises(flat_runner.FlatError, match="out of Flat credits"):
+    with pytest.raises(flat_runner.FlatOutOfCredits, match="Flat is out of credits"):
         flat_runner.run_flat(pdf, tmp_path / "x.musicxml", OMRConfig(flat_token="tok"), session=FakeFlat(402), sleep=lambda s: None)
+
+
+def test_flat_with_too_few_credits_stops_before_uploading(tmp_path: Path) -> None:
+    pdf = tmp_path / "piece.pdf"
+    pdf.write_bytes(b"%PDF")
+    fake = FakeFlat(credits=2)
+    with pytest.raises(flat_runner.FlatOutOfCredits, match="2 left, this PDF needs 5"):
+        flat_runner.run_flat(pdf, tmp_path / "x.musicxml", OMRConfig(flat_token="tok"), 5, session=fake, sleep=lambda s: None)
+    assert not [c for c in fake.calls if c[0] == "POST"]  # nothing uploaded, nothing charged
+    # enough credits: it goes ahead
+    fake = FakeFlat(credits=5)
+    flat_runner.run_flat(pdf, tmp_path / "x.musicxml", OMRConfig(flat_token="tok"), 5, session=fake, sleep=lambda s: None)
+    assert (tmp_path / "x.musicxml").is_file()
+
+
+def test_flat_job_failing_for_credits_is_out_of_credits(tmp_path: Path) -> None:
+    pdf = tmp_path / "piece.pdf"
+    pdf.write_bytes(b"%PDF")
+    fake = FakeFlat(end="error", job={"errorCode": "GENERIC", "errorMessage": "Insufficient credits for this job"})
+    with pytest.raises(flat_runner.FlatOutOfCredits, match="Insufficient credits"):
+        flat_runner.run_flat(pdf, tmp_path / "x.musicxml", OMRConfig(flat_token="tok"), session=fake, sleep=lambda s: None)
+    assert fake.calls[-1][0] == "DELETE"
+
+
+def test_flat_job_that_never_starts_does_not_hang(tmp_path: Path) -> None:
+    pdf = tmp_path / "piece.pdf"
+    pdf.write_bytes(b"%PDF")
+    fake = FakeFlat(stuck="draft", credits=None)
+    with pytest.raises(flat_runner.FlatError, match="never started"):
+        flat_runner.run_flat(pdf, tmp_path / "x.musicxml", OMRConfig(flat_token="tok"), session=fake, sleep=lambda s: None)
+    assert fake.polls == flat_runner.DRAFT_POLLS + 1
+    # and when the balance says none are left, it's the credits
+    fake = FakeFlat(stuck="draft", credits=None)
+    real = fake.get
+
+    def later_zero(url, **kw):
+        if url.endswith("/omr/capabilities") and fake.polls:
+            fake.credits = 0
+        return real(url, **kw)
+
+    fake.get = later_zero
+    with pytest.raises(flat_runner.FlatOutOfCredits):
+        flat_runner.run_flat(pdf, tmp_path / "x.musicxml", OMRConfig(flat_token="tok"), session=fake, sleep=lambda s: None)
+
+
+def test_out_of_credits_skips_flat_for_the_rest_of_the_batch(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Flat runs out on the first PDF: it is told once, the second PDF doesn't ask Flat again (straight to the next
+    engine, or failing at once with Flat alone), and the line the watcher looks for is printed."""
+    from lento_convertpdf.models import PdfConversionItem
+
+    calls: list[str] = []
+
+    def fake_run(engine, pdf, target, config, status):
+        if not status.installed:
+            raise RuntimeError(status.details)
+        calls.append(engine)
+        if engine == "flat":
+            raise flat_runner.out_of_credits()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(score(TUNE))
+        return [], QualityReport(estimate=1.0, level="good", measures=8)
+
+    monkeypatch.setattr(omr_engines, "run_engine", fake_run)
+    monkeypatch.setattr(omr_engines, "check_engine", lambda config, engine=None: EngineAvailability(engine or config.engine, True, "", "", ""))
+    monkeypatch.setattr(omr_engines.cleanup, "prepare", lambda pdf, tmp, mode: (pdf, None))
+    pdfs = []
+    for n in ("a", "b"):
+        (tmp_path / f"{n}.pdf").write_bytes(b"%PDF")
+        pdfs.append(PdfConversionItem(pdf_path=tmp_path / f"{n}.pdf", relative_path=f"{n}.pdf"))
+    cfg = OMRConfig(engines=("flat", "homr"), fallback="unreliable", engine="flat")
+    omr_engines.batch_convert_pdfs(pdfs, cfg)
+    assert calls == ["flat", "homr", "homr"]
+    assert all(p.status == "converted" for p in pdfs)
+    out = capsys.readouterr().out
+    assert out.count("flat: out of credits: Flat is out of credits") == 1
+    assert "engine flat: a.pdf" in out and "engine flat: b.pdf" not in out
+    # Flat alone: the first fails with the reason, the second fails at once without asking Flat
+    calls.clear()
+    for p in pdfs:
+        (tmp_path / f"{p.pdf_path.stem}.musicxml").unlink()
+    omr_engines.batch_convert_pdfs(pdfs, OMRConfig(engine="flat", overwrite_existing=True))
+    assert calls == ["flat"]
+    assert [p.status for p in pdfs] == ["failed", "failed"]
+    assert all(p.error_message.startswith("Flat is out of credits") for p in pdfs)
 
 
 def test_flat_failing_job_still_erases_and_reports(tmp_path: Path) -> None:

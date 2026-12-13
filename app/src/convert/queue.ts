@@ -18,6 +18,8 @@ export interface NowItem extends QueueItem {
   left_s: number | null;
   /** The page homr is on, when the PC says. */
   page?: { page: number; pages: number };
+  /** The engine reading it, once the PC says (e.g. "flat"). */
+  engine?: string;
 }
 
 export interface QueueView {
@@ -54,7 +56,8 @@ export function buildQueue(s: PcStatus | null, index: LibraryIndex | null, names
     // a folder's PDFs convert one after another; only the first is under way
     const e = i === 0 ? elapsed : 0;
     const p = s?.page && s.page.pdf === n && s.page.pages > 0 ? { page: s.page.page, pages: s.page.pages } : undefined;
-    return { ...item(n, names), elapsed_s: e, fraction: avg ? Math.min(0.95, e / avg) : null, left_s: avg ? Math.max(0, avg - e) : null, ...(p ? { page: p } : {}) };
+    const engine = s?.engine && s.engine.pdf === n ? s.engine.engine : undefined;
+    return { ...item(n, names), elapsed_s: e, fraction: avg ? Math.min(0.95, e / avg) : null, left_s: avg ? Math.max(0, avg - e) : null, ...(p ? { page: p } : {}), ...(engine ? { engine } : {}) };
   });
   const queue = (s?.state === "converting" ? s.queue : []).filter((n) => !removed.has(n));
   const inBatch = new Set([...busy, ...queue]);

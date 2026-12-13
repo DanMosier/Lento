@@ -23,6 +23,7 @@ import {
   type Fallback,
 } from "../core/convert-engines";
 import { lastPc } from "../core/pc";
+import { flatOut } from "../core/library/model";
 
 const ui = {
   list: $<HTMLOListElement>("set-eng-list"),
@@ -34,7 +35,14 @@ const ui = {
   flatSave: $<HTMLButtonElement>("set-flat-save"),
   flatClear: $<HTMLButtonElement>("set-flat-clear"),
   flatStatus: $("set-flat-status"),
+  flatFlag: $("set-flat-flag"),
+  flatFlagText: $("set-flat-flag-text"),
+  flatRetry: $<HTMLButtonElement>("set-flat-retry"),
 };
+
+/** In requests/: Try Flat again (lento_library/flat_state.py handle_retries). */
+export const flatRetryRequest = (id: string): string => `flat_retry__${id}.json`;
+let retriedAt = ""; // the flag's `since` when Try Flat again was pressed here: hidden until the PC has another
 
 /** In the library folder, for the PC's watcher only: {"flat_token": "..."} (lento_library/cli.py secret_env). */
 export const SECRETS_FILE = "lento-secrets.json";
@@ -74,6 +82,7 @@ function render(): void {
     label.append(box, info.name);
     name.append(label);
     if (have?.[id] === false) name.append(Object.assign(document.createElement("small"), { className: "where eng-missing", textContent: "Not installed on your PC" }));
+    else if (id === "flat" && flagShown()) name.append(Object.assign(document.createElement("small"), { className: "where eng-missing", textContent: "Out of credits: skipped" }));
     const moves = Object.assign(document.createElement("span"), { className: "eng-moves" });
     moves.append(
       button("↑", `Move ${info.name} up`, i === 0, () => change(moveEngine(current, id, -1), id, "up")),
@@ -84,6 +93,7 @@ function render(): void {
     frag.append(li);
   });
   ui.list.replaceChildren(frag);
+  renderFlatFlag();
   ui.fallback.value = current.fallback;
   ui.cleanup.checked = current.cleanup;
   ui.cross.checked = current.crosscheck;
@@ -136,6 +146,47 @@ function change(next: EngineSettings, focusId?: string, dir?: "up" | "down"): vo
 ui.fallback.addEventListener("change", () => change({ ...current, fallback: ui.fallback.value as Fallback }));
 ui.cleanup.addEventListener("change", () => change({ ...current, cleanup: ui.cleanup.checked }));
 ui.cross.addEventListener("change", () => change({ ...current, crosscheck: ui.cross.checked }));
+
+function flagShown() {
+  const f = flatOut(lastPc.get()?.status);
+  return f && f.since !== retriedAt ? f : null;
+}
+
+function when(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** The red box under the engine list while Flat is out of credits on the PC. */
+function renderFlatFlag(): void {
+  const f = flagShown();
+  ui.flatFlag.hidden = !f;
+  if (!f) return;
+  const balance = f.credits != null ? ` Flat said ${f.credits} credit${f.credits === 1 ? "" : "s"} left${f.checked ? ` at ${when(f.checked)}` : ""}.` : "";
+  ui.flatFlagText.textContent =
+    `Flat ran out of credits${f.since ? ` on ${when(f.since)}` : ""}${f.pdf ? ` (it stopped on ${f.pdf.replace(/\.pdf$/i, "")})` : ""}. ` +
+    "Your PC skips Flat until you buy more: PDFs go to the next engine, and Send to Flat fails at once with this reason instead of waiting in the queue." +
+    balance +
+    " Your PC checks Flat's balance every 10 minutes and turns Flat back on by itself; Try Flat again does it now.";
+}
+
+ui.flatRetry.addEventListener("click", async () => {
+  const lib = library();
+  const f = flatOut(lastPc.get()?.status);
+  if (!lib) return sayFlat("Connect your Google Drive library above first.", "error");
+  ui.flatRetry.disabled = true;
+  try {
+    const id = new Date().toISOString().replace(/[^0-9]/g, "").slice(0, 14);
+    await lib.sendRequest(flatRetryRequest(id), { id, asked: new Date().toISOString() });
+    retriedAt = f?.since ?? "";
+    render();
+    sayFlat("Asked your PC to use Flat again. If Flat still has no credits, the next PDF sent to it stops at once and this flag comes back.");
+  } catch {
+    sayFlat("Couldn't reach Google Drive. Try again.", "error");
+  } finally {
+    ui.flatRetry.disabled = false;
+  }
+});
 
 function sayFlat(text: string, kind: "info" | "error" = "info"): void {
   ui.flatStatus.textContent = text;

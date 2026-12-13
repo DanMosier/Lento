@@ -10,7 +10,8 @@ import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
 import { $, store } from "../core/app";
 import { library, libraryChanged, reconvertHere, reviewedHere } from "../core/library/connection";
 import { openPieceFolder } from "../core/library/library";
-import type { LibraryFile, Piece } from "../core/library/model";
+import { flatOut, type LibraryFile, type Piece } from "../core/library/model";
+import { lastPc } from "../core/pc";
 import { guardRenderer, skippedNote, takeSkipped } from "../core/osmd-safety";
 import { timed } from "../core/perf";
 import { beatAt, beatPlaces, type BeatPlace } from "../core/tap";
@@ -406,6 +407,15 @@ async function sendToFlat(): Promise<void> {
   if (flatArmed !== pdf.name) {
     flatArmed = pdf.name;
     const pages = pdf.pages ? `${pdf.pages} page${pdf.pages > 1 ? "s" : ""}, so about ${pdf.pages} Flat credit${pdf.pages > 1 ? "s" : ""}` : "one Flat credit a page";
+    const out = flatOut(lastPc.get()?.status);
+    if (out) {
+      ui.flat.textContent = "Try Flat anyway";
+      return status(
+        `Flat is out of credits${out.since ? ` (ran out ${new Date(out.since).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })})` : ""}, so your PC is skipping it. ` +
+          `Buy a page pack at flat.io first. Press again to try anyway (${pages}): if Flat still has no credits it fails at once with that reason, it won't wait in the queue.`,
+        "error",
+      );
+    }
     ui.flat.textContent = "Sure? Send to Flat";
     return status(`Your PC will send this PDF to Flat (${pages}) and replace this MusicXML with Flat's reading; this one is kept as a backup. Press again to send.`);
   }
