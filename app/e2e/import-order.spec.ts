@@ -87,3 +87,34 @@ test("Convert: To convert filters by scan, Review by the converter's check", asy
   await expect(rows.first()).toContainText("Saint-Saens");
   if (SHOTS) await page.screenshot({ path: shot("3-convert-review", info.project.name) });
 });
+
+test("Convert › Review: Hide possible splits hides PDFs that may hold several pieces, and is kept", async ({ page }, info) => {
+  // the PC's check counted 3 pieces in the Saint-Saens PDF
+  const lib = structuredClone(LIBRARY) as typeof LIBRARY;
+  const swan = lib.pieces.find((p) => p.id === "saint_swan")!;
+  (swan.files[0] as Record<string, unknown>).split_pieces = 3;
+  await useFakeLibrary(page, lib);
+  await openImport(page, "convert");
+  await page.click("#cv-tab-review");
+  await page.selectOption("#cv-rv-filter", "all");
+  const list = page.locator("#cv-rv-list");
+  await expect(list).toContainText("Saint-Saens");
+  await expect(list.locator(".rv-badge.split")).toHaveText("3 pieces?");
+  if (SHOTS) await page.screenshot({ path: shot("1-before", info.project.name) });
+  await page.check("#cv-rv-nosplit");
+  await expect(list).not.toContainText("Saint-Saens");
+  await expect(list).toContainText("Bach");
+  await expect(list).toContainText("1 possible split hidden.");
+  if (SHOTS) await page.screenshot({ path: shot("2-hidden", info.project.name) });
+  expect(await page.evaluate(() => localStorage.getItem("lento.import.nosplit.converted"))).toBe("true");
+  await page.uncheck("#cv-rv-nosplit");
+  await expect(list).toContainText("Saint-Saens");
+});
+
+test("Convert › Review: a saved Hide possible splits is ticked when Import opens", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("lento.import.nosplit.converted", "true"));
+  await useFakeLibrary(page);
+  await openImport(page, "convert");
+  await page.click("#cv-tab-review");
+  await expect(page.locator("#cv-rv-nosplit")).toBeChecked();
+});
