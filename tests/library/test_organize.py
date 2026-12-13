@@ -471,3 +471,22 @@ def test_plan_dates_each_file_for_newest_added(tmp_path: Path) -> None:
     again = {r["source"]: r for r in org.read_csv(path)}
     assert again["Siklós, Albert/Etude.pdf"]["added"] == "2023-11-14T22:13:20Z"
     assert again["Siklós, Albert/Etude.pdf"]["action"] == "skip"
+
+
+def test_filing_split_pieces_updates_their_work_and_undo_puts_it_back(tmp_path: Path) -> None:
+    """A split saved as "movements of one work" (lento-works.json) gets the filed pieces' ids, in order."""
+    _split(tmp_path)
+    (tmp_path / "lento-lists.json").unlink()
+    works = {"format": "lento-works", "version": 1, "works": {"w1": {"id": "w1", "title": "Bach Suites", "created": 1, "updated": 1, "movements": [
+        "inbox:inbox/Bach Suites (split)/01 - Bach - Cello Suite No. 1.pdf",
+        "inbox:inbox/Bach Suites (split)/02 - Bach - Cello Suite No. 2.pdf"]}}}
+    (tmp_path / "lento-works.json").write_text(json.dumps(works), encoding="utf-8")
+    lib = Library(tmp_path)
+    org.plan(lib)
+    org.apply(lib, "inbox/Bach Suites (split)")
+    work = json.loads((tmp_path / "lento-works.json").read_text(encoding="utf-8"))["works"]["w1"]
+    assert work["movements"] == ["bach_cello-suite-no-1", "bach_cello-suite-no-2"]
+    assert work["updated"] > 1  # newer, so the app's merge keeps the PC's copy
+    org.undo(lib, "inbox/Bach Suites (split)")
+    work = json.loads((tmp_path / "lento-works.json").read_text(encoding="utf-8"))["works"]["w1"]
+    assert work["movements"][0].startswith("inbox:inbox/Bach Suites (split)/01")

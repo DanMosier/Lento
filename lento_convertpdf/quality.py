@@ -48,6 +48,8 @@ class QualityReport:
     engines_tried: list[dict[str, Any]] = field(default_factory=list)
     # a second engine's reading compared bar by bar (--cross-check): {"engine", "agree", "bars", "missing_runs"}
     crosscheck: dict[str, Any] = field(default_factory=dict)
+    # mistakes homr keeps making that were put right (learned_fixes.py): [{"rule", "bars", "text", ...}]
+    learned_fixes: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def summary(self) -> str:
@@ -78,6 +80,7 @@ class QualityReport:
             "repairs": self.repairs,
             **({"engines_tried": self.engines_tried} if self.engines_tried else {}),
             **({"crosscheck": self.crosscheck} if self.crosscheck else {}),
+            **({"learned_fixes": self.learned_fixes} if self.learned_fixes else {}),
             "summary": self.summary,
         }
 

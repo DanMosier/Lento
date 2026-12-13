@@ -43,6 +43,7 @@ MUSESCORE = (".mscz", ".mscx")
 INDEX_NAME = "library.json"
 CONVERT_SETTINGS = "lento-convert.json"  # the app's PDF conversion engine order and fallback; see engine_args in cli.py
 LISTS_NAME = "lento-lists.json"  # the app's favorites and setlists (collections); see app/src/core/library/lists.ts
+WORKS_NAME = "lento-works.json"  # the app's works (movements grouped under one work); see app/src/core/library/works.ts
 REVIEW_SUFFIX = ".review.json"  # <score>.review.json: approved or rejected in the app's Review window
 SOURCE_SUFFIX = ".source.json"  # <score stem>.source.json: who made the MusicXML ({"by": "lento", "engine": "homr"}), see add_source
 RENDERED_SUFFIX = ".rendered.json"  # <pdf stem>.rendered.json: the PDF was made from its MusicXML on the PC (make_pdfs.py)
@@ -219,17 +220,23 @@ class Library:
         return self.swap_in_lists(entry, piece_id)
 
     def swap_in_lists(self, entry: str, new: str) -> int:
-        """Swaps one setlist entry for another in every setlist of lento-lists.json (a filed piece's id for its
-        inbox path, or back on undo). Returns how many setlists changed."""
-        path = self.root / LISTS_NAME
+        """Swaps one entry for another in every setlist of lento-lists.json and every work of lento-works.json (a
+        filed piece's id for its inbox path, or back on undo), keeping the order. Returns how many lists changed."""
+        return (self._swap_in(self.root / LISTS_NAME, "setlists", "pieces", entry, new)
+                + self._swap_in(self.root / WORKS_NAME, "works", "movements", entry, new))
+
+    @staticmethod
+    def _swap_in(path: Path, group: str, key: str, entry: str, new: str) -> int:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return 0
+        if not isinstance(data, dict):
+            return 0
         now = int(datetime.datetime.now().timestamp() * 1000)
         changed = 0
-        for s in (data.get("setlists") or {}).values():
-            pieces = s.get("pieces") if isinstance(s, dict) else None
+        for s in (data.get(group) or {}).values():
+            pieces = s.get(key) if isinstance(s, dict) else None
             if not isinstance(pieces, list) or entry not in pieces:
                 continue
             out: list[str] = []
@@ -237,7 +244,7 @@ class Library:
                 p = new if p == entry else p
                 if p not in out:
                     out.append(p)
-            s["pieces"] = out
+            s[key] = out
             s["updated"] = max(now, int(s.get("updated") or 0) + 1)  # newer, so the app's merge keeps this copy
             changed += 1
         if changed:
@@ -411,6 +418,7 @@ class Library:
         reviewed afresh. Returns the files set aside, for put_back. An older .prev is replaced."""
         names = [f"{pdf.stem}{ext}" for ext in (".musicxml", ".mxl", ".xml", ".quality.json", REVIEW_SUFFIX, SOURCE_SUFFIX)]
         names += [f"{n}.fixed" for n in names[:3]]
+        names += [f"{n}{ORIGINAL_SUFFIX}" for n in names[:3]]  # the old reading's own original goes with it
         moved = []
         for name in names:
             src = pdf.parent / name
@@ -493,8 +501,34 @@ class Library:
         out = []
         for folder in self.folders():
             if ID_RE.match(folder.name):
-                out += [p for p in sorted(folder.iterdir()) if p.is_file() and p.suffix.lower() in MUSESCORE and needs_export(p)]
+                out += [p for p in sorted(folder.iterdir()) if p.is_file() and p.suffix.lower() in MUSESCORE
+                        and needs_export(p, self.musescore_exports(p))]
         return out
+
+    def musescore_exports(self, src: Path) -> tuple[str, ...]:
+        """What to export from a MuseScore file. A .mscz saved over a converted score (Daniel opened the converter's
+        MusicXML in MuseScore and corrected it) gives only the MusicXML: the PDF of that name is the scan it was read
+        from, which must not be overwritten."""
+        from lento_library.musescore import EXPORTS
+
+        xml = src.with_suffix(".musicxml")
+        converted = xml.with_name(xml.name + ORIGINAL_SUFFIX).is_file() or (
+            xml.is_file() and (src.with_name(f"{src.stem}.quality.json").is_file()
+                               or read_source(src.with_name(f"{src.stem}{SOURCE_SUFFIX}")).get("by") in ("lento", "flat", "soundslice")))
+        if converted and src.with_suffix(".pdf").is_file() and not is_rendered(src.with_suffix(".pdf")):
+            return (".musicxml",)
+        return EXPORTS
+
+    def keep_reading(self, src: Path) -> None:
+        """Before MuseScore's export replaces a converted score, keep the converter's reading once as .orig, so the
+        correction can be learned from (lento_library/corrections.py)."""
+        xml = src.with_suffix(".musicxml")
+        original = xml.with_name(xml.name + ORIGINAL_SUFFIX)
+        if xml.is_file() and not original.exists() and self.musescore_exports(src) == (".musicxml",):
+            try:
+                shutil.copy2(xml, original)
+            except OSError:
+                pass
 
     def catalog_export(self, pdf: Path) -> None:
         """Adds a catalog row for a PDF exported from MuseScore, if it has none yet."""

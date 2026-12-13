@@ -241,7 +241,7 @@ try {
   results["change-clef-ms"] = views[1];
   if (!(await page.textContent("#status")).includes("up a whole step")) errors.push("transposing didn't say so in the status line");
 
-  // 6. The Library table with a library the size of Daniel's (2,251 pieces): draw, sort, search, scroll
+  // 6. The Library table with a library the size of Daniel's (2,251 pieces, 200 works among them): draw, sort, search, scroll
   const comps = ["Bach, Johann Sebastian", "Popper, David", "Fauré, Gabriel", "Saint-Saëns, Camille", "Lalo, Édouard", "Davidov, Karl", "Romberg, Bernhard"];
   const pieces = Array.from({ length: 2251 }, (_, i) => ({
     id: `p${i}_x`, title: `Piece ${i} in ${"CDGA"[i % 4]} major, Op. ${i % 90}`, composer: comps[i % 7], genre: ["Baroque", "Romantic", "Classical / Romantic"][i % 3],
@@ -257,6 +257,11 @@ try {
     for (let s = 0; s < 40; s++)
       setlists[`s${s}`] = { id: `s${s}`, name: `Setlist ${s}`, pieces: Array.from({ length: 25 }, (_, k) => `p${s * 25 + k}_x`), created: s, updated: s };
     localStorage.setItem("lento.library.lists", JSON.stringify({ format: "lento-lists", version: 1, favorites, setlists }));
+    // 200 works of 4 movements (800 of the pieces), so the table is measured with works to sort, search and open
+    const works = {};
+    for (let w = 0; w < 200; w++)
+      works[`w${w}`] = { id: `w${w}`, title: `Work ${w}`, movements: Array.from({ length: 4 }, (_, k) => `p${1000 + w * 4 + k}_x`), created: w, updated: w };
+    localStorage.setItem("lento.library.works", JSON.stringify({ format: "lento-works", version: 1, works }));
     await new Promise((res) => {
       const r = indexedDB.open("lento-library", 1);
       r.onupgradeneeded = () => r.result.createObjectStore("files");

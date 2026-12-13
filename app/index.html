@@ -268,6 +268,7 @@
           <button id="lib-tab-fav" type="button" role="tab" aria-selected="false">★ Favorites <span id="lib-fav-count" class="lib-count"></span></button>
         </div>
         <div class="lib-view-btns">
+        <button id="lib-select" type="button" aria-pressed="false" title="Tick several pieces to edit their details together or make them movements of one work">Select</button>
         <button id="lib-sets-open" type="button">Setlists</button>
         </div>
       </div>
@@ -285,6 +286,14 @@
       </div>
       <p id="lib-status" class="status" role="status" aria-live="polite"></p>
       <p id="lib-setup-hint" class="hint lib-setup-hint" hidden><button id="lib-connect" type="button" class="primary">Connect to Google Drive</button> Sign in and the app finds your library by itself (or choose a folder in <button type="button" class="link" data-go="settings">Settings</button>).</p>
+      <div id="lib-selbar" class="lib-selbar" role="toolbar" aria-label="Selected pieces" hidden>
+        <span id="lib-sel-count" class="lib-sel-count" role="status" aria-live="polite">Tap pieces to tick them</span>
+        <button id="lib-sel-edit" type="button" class="primary" disabled>Edit details</button>
+        <button id="lib-sel-work" type="button" disabled title="Make the ticked pieces movements of one work">Make a work</button>
+        <button id="lib-sel-find" type="button" title="Find pieces whose titles read as movements of the same work">Find works</button>
+        <button id="lib-sel-clear" type="button" class="link" hidden>Clear</button>
+        <button id="lib-sel-done" type="button">Done</button>
+      </div>
       <div id="lib-table" class="lib-table" role="table" aria-label="Pieces" aria-rowcount="0" tabindex="0">
         <div id="lib-head" class="lib-row lib-head" role="row"></div>
         <div id="lib-body" class="lib-body" role="rowgroup"></div>
@@ -701,6 +710,7 @@
           <p id="set-flat-status" class="status" role="status" aria-live="polite"></p>
         </details>
         <p id="set-eng-status" class="status" role="status" aria-live="polite"></p>
+        <p id="set-learn" class="hint" hidden></p>
         <p class="hint">When more than one engine reads a PDF, your PC keeps the reading that looks best: fewer flags first, then the higher share of bars that look right; on a tie, the engine higher in the list. Review says which engines were tried. Trying another engine adds its time to that PDF, so a slow engine second makes flagged PDFs take longer. Changes apply from your PC's next conversion.</p>
 
         <h2 id="set-fresh-head">Start fresh</h2>
