@@ -90,6 +90,12 @@
       KEY is c g d a e b f-sharp d-flat a-flat e-flat b-flat f, or all (the default). Pieces already there are
       kept unless --overwrite.
 
+  lento-library make-pdfs [PIECE_ID ...] [--engine auto|musescore|verovio] [--musescore EXE] [--dry-run] [--root FOLDER]
+      Makes a PDF for every MusicXML in the library that has none beside it, named like the MusicXML, with
+      MuseScore if it is installed, else Verovio printed by Edge or Chrome. Never replaces a PDF it didn't make; a
+      PDF it made is made again when its MusicXML changes. Those PDFs are marked (<name>.rendered.json beside
+      them) so they are never graded as scans or converted. The watcher does this on its own while idle.
+
 FOLDER defaults to the current folder.
 """
 
@@ -114,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lento-library", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
-                 "check-details", "split-scan", "scan-check", "start-fresh", "originals"):
+                 "check-details", "split-scan", "scan-check", "start-fresh", "originals", "make-pdfs"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -178,6 +184,12 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--key", nargs="+", default=["all"], help="major keys, e.g. c g f-sharp (default: all 12)")
             p.add_argument("--overwrite", action="store_true", help="write pieces again that are already there")
             p.add_argument("--musescore", help="the MuseScore program for the PDFs (default: found in the usual places)")
+        if name == "make-pdfs":
+            p.add_argument("piece_ids", nargs="*", help="only these pieces (default: the whole library)")
+            p.add_argument("--engine", default="auto", choices=["auto", "musescore", "verovio"],
+                           help="which program draws the PDFs (default: MuseScore if installed, else Verovio)")
+            p.add_argument("--musescore", help="the MuseScore program (default: found in the usual places)")
+            p.add_argument("--dry-run", action="store_true", help="list what would be made, make nothing")
         if name == "add":
             p.add_argument("file")
             p.add_argument("piece_id")
@@ -244,6 +256,8 @@ def main(argv: list[str] | None = None) -> int:
             path, n = lib.write_index()
             print(f"wrote {path} ({n} pieces)")
             return 0
+        if args.cmd == "make-pdfs":
+            return make_pdfs_cmd(lib, args)
         if args.cmd == "details":
             from lento_library import metadata
 
@@ -649,10 +663,17 @@ def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_fo
     on_removed(names) is told; a PDF given priority in the app (Prioritize in the Queue) goes next, even one queued
     after the batch began, and on_order(names) is told the new order. Setting `stop` ends it early, leaving the
     unfinished requests queued."""
-    remaining = sorted(pdfs, key=lambda p: (str(p.parent), p.name))
-    seen = {p.name for p in remaining}
+    from lento_library.library import is_rendered
+
     failed: list[str] = []
     reasons: dict[str, str] = {}  # PDF name -> why the converter said it failed
+    for pdf in [p for p in pdfs if is_rendered(p)]:  # drawn from its own MusicXML: nothing to read back
+        print(f"{pdf.parent.name}/{pdf.name}: not converted, it was made from its MusicXML", flush=True)
+        if requested_only:
+            lib.fail_request(pdf.stem, "This PDF was made from its MusicXML, so there is nothing to convert.")
+            failed.append(pdf.name)
+    remaining = sorted((p for p in pdfs if not is_rendered(p)), key=lambda p: (str(p.parent), p.name))
+    seen = {p.name for p in remaining}
 
     def line(name: str, state: str, seconds: float, detail: str) -> None:
         if state != "converted":
@@ -663,7 +684,7 @@ def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_fo
     i = 0
     while remaining:
         if requested_only:
-            for pdf in prioritized_new(lib, seen):  # Prioritize pressed for one queued after this batch began
+            for pdf in (p for p in prioritized_new(lib, seen) if not is_rendered(p)):  # Prioritize pressed for one queued after this batch began
                 remaining.append(pdf)
                 seen.add(pdf.name)
         folder = next_folder(lib, remaining) if requested_only else remaining[0].parent
@@ -782,6 +803,29 @@ def export_musescore(lib: Library, explicit: str | None = None, only: list[str] 
         if ok:
             lib.catalog_export(src.with_suffix(".pdf"))
     return [s.name for s, ok in done.items() if ok], [s.name for s, ok in done.items() if not ok], True
+
+
+def make_pdfs_cmd(lib: Library, args: argparse.Namespace) -> int:
+    """lento-library make-pdfs: a PDF for every MusicXML that has none (see lento_library/make_pdfs.py)."""
+    from lento_library import make_pdfs
+
+    if args.dry_run:
+        items = make_pdfs.todo(lib, args.piece_ids or None)
+        for xml, pdf, refresh in items:
+            print(f"{pdf.parent.name}/{pdf.name}" + ("  (again: its MusicXML changed)" if refresh else ""))
+        maker, how = make_pdfs.find_maker(args.musescore, args.engine)
+        print(f"{len(items)} PDF(s) to make" + (f", with {'MuseScore' if maker == 'musescore' else 'Verovio'} ({how})" if maker else f"; {how}"))
+        return 0
+    n = make_pdfs.run(lib, budget_s=None, musescore=args.musescore, engine=args.engine, only=args.piece_ids or None)
+    if n["why"]:
+        print(n["why"], file=sys.stderr)
+        return 1
+    if n["made"] or n["refreshed"] or n["adopted"]:
+        lib.write_index()
+    print(f"{n['made']} PDF(s) made, {n['refreshed']} made again, {n['failed']} failed"
+          + (f", {n['adopted']} exercise PDF(s) marked as made from MusicXML" if n["adopted"] else "")
+          + (f" (failures listed in requests/{make_pdfs.STATE_FILE})" if n["failed"] else ""))
+    return 1 if n["failed"] else 0
 
 
 def convert(lib: Library, args: argparse.Namespace) -> int:

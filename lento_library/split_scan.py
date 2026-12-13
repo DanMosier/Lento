@@ -181,7 +181,11 @@ def write_results(lib: Library, data: dict, pdfs: list[Path] | None = None) -> N
 
 
 def library_pdfs(lib: Library) -> list[Path]:
-    return [p for folder in lib.folders() for p in sorted(folder.iterdir()) if p.is_file() and p.suffix.lower() == ".pdf"]
+    """Every library PDF except those made from their MusicXML (make_pdfs.py): those aren't scans."""
+    from lento_library.library import is_rendered
+
+    return [p for folder in lib.folders() for p in sorted(folder.iterdir())
+            if p.is_file() and p.suffix.lower() == ".pdf" and not is_rendered(p)]
 
 
 def _stamp(p: Path) -> tuple[int, int]:

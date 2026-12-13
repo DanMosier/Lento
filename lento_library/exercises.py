@@ -299,13 +299,14 @@ def piece_id(key: str) -> str:
 def write_galamian_days(lib, keys: list[str], musescore: str | None = None, overwrite: bool = False,
                         say=print) -> list[str]:
     """Writes the practice day for each key into the library (pieces/<id>/<id>__score.musicxml), adds a catalog row
-    for any that has none, makes PDFs with MuseScore when it is installed, and rebuilds library.json.
+    for any that has none, makes PDFs (make_pdfs.py: MuseScore, else Verovio), and rebuilds library.json.
     Returns the piece ids written."""
     import datetime
 
-    from lento_library import musescore as ms
+    from lento_library import make_pdfs
     from lento_library.library import COLUMNS
 
+    make_pdfs.adopt_exercises(lib)  # PDFs made before they had a record, so --overwrite makes them again below
     written: list[str] = []
     known = {r["piece_id"] for r in lib.catalog()}
     rows = []
@@ -333,13 +334,9 @@ def write_galamian_days(lib, keys: list[str], musescore: str | None = None, over
             rows.append(row)
     lib.append_catalog(rows)
     if written:
-        exe = ms.find(musescore)
-        if exe:
-            say(f"making PDFs with MuseScore ({len(written)} file(s))...")
-            done = ms.export(exe, [lib.pieces / p / f"{p}__score.musicxml" for p in written], exts=(".pdf",))
-            for src, ok in done.items():
-                say(f"{src.stem}: {'PDF made' if ok else 'PDF FAILED'}")
-        else:
-            say("MuseScore not found, so no PDFs were made (the app plays and shows the MusicXML without one). "
-                "Install MuseScore, or give --musescore, and run again with --overwrite to add PDFs.")
+        say(f"making PDFs ({len(written)} file(s))...")
+        n = make_pdfs.run(lib, budget_s=None, musescore=musescore, only=written, say=say)
+        if n["why"]:
+            say(f"no PDFs were made ({n['why']}); the app plays and shows the MusicXML without one, and the "
+                "watcher makes them once one of those is installed.")
     return written

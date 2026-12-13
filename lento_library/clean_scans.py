@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from lento_library.library import CLEANED, IMPORT_SUFFIX, REQUESTS, Library, import_status
+from lento_library.library import CLEANED, IMPORT_SUFFIX, REQUESTS, Library, import_status, is_rendered
 
 RESULTS = "_cleaned.json"
 MAX_PAGES = 60  # bigger books are split first; cleaning hundreds of pages at 300 dpi takes too long to wait for
@@ -66,7 +66,7 @@ def to_clean(lib: Library, data: dict, grades: dict[str, dict]) -> list[Path]:
             g = grades.get(key(pdf))
             if not isinstance(g, dict) or g.get("grade") not in ("check", "poor"):
                 continue
-            if _has_musicxml(pdf) or import_status(pdf.with_name(f"{pdf.stem}{IMPORT_SUFFIX}")):
+            if _has_musicxml(pdf) or is_rendered(pdf) or import_status(pdf.with_name(f"{pdf.stem}{IMPORT_SUFFIX}")):
                 continue
             try:
                 st = pdf.stat()
