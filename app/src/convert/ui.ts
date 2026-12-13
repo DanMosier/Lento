@@ -8,7 +8,7 @@ import { $, store } from "../core/app";
 import { library, libraryChanged, onLibraryChanged, reconvertHere, requestedHere, reviewedHere } from "../core/library/connection";
 import { timed } from "../core/perf";
 import type { LibraryFile, LibraryIndex, Piece } from "../core/library/model";
-import { flatOut, fold, isOutOfCredits, musicxmlOf, pcOnline, requestName, requestNameOf, type PcStatus } from "../core/library/model";
+import { approvedWord, flatOut, fold, isOutOfCredits, musicxmlOf, pcOnline, requestName, requestNameOf, type PcStatus } from "../core/library/model";
 import { applyPriority, buildQueue, duration, item, namesOf, tidyPriority, type Names, type QueueItem } from "./queue";
 import type { ReviewItem } from "./review";
 import { saveVerdict, type Verdict } from "./verdict";
@@ -347,7 +347,7 @@ function drawReviews(all: ReviewItem[], mine: Record<string, string>, here: Reco
     if (badge) {
       const b = Object.assign(document.createElement("span"), {
         className: `rv-badge ${badge}`,
-        textContent: { approved: "Approved", rejected: "Rejected", unreliable: "Likely wrong", review: "Check", reconverting: "Reconverting" }[badge] ?? badge,
+        textContent: { approved: approvedWord(it.pdf ?? it.xml), rejected: "Rejected", unreliable: "Likely wrong", review: "Check", reconverting: "Reconverting" }[badge] ?? badge,
       });
       row.firstElementChild?.append(b);
     }
