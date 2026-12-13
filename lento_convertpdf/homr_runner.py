@@ -88,6 +88,12 @@ class OMRConfig:
     cleanup: str = "auto"
     # after the reading is kept, read it again with a second engine and flag the bars they disagree on (agreement.py)
     crosscheck: bool = False
+    # fixes for mistakes homr keeps making (learned_fixes.py): "" = the built-in ones, "off", or the rules file the
+    # PC watcher keeps from Daniel's corrections (corrections/rules.json in the library)
+    learned_fixes: str = ""
+    # a homr model trained on Daniel's corrections (lento_convertpdf/homr_training.py): a folder with its encoder and
+    # decoder, or "" for homr's own (or the promoted one named in LENTO_HOMR_MODEL)
+    homr_model: str = ""
     gpu: str = "force"  # homr and Legato: "force" (fail without CUDA) | "auto" | "no"
     review_below: float = REVIEW_BELOW  # flag exports whose quality estimate is lower
     # what one-staff parts are called when no instrument is printed beside them: "auto" takes the instrument the
@@ -146,9 +152,11 @@ def _run_in_homr_env(python: Path, args: list[str], cwd: Path, timeout: float) -
 _PAGE = re.compile(r"^LENTO_PAGE (\d+)/(\d+)\s*$")
 
 
-def _stream_in_homr_env(python: Path, args: list[str], cwd: Path, timeout: float, on_line: Callable[[str], None]) -> tuple[int, str]:
+def _stream_in_homr_env(python: Path, args: list[str], cwd: Path, timeout: float, on_line: Callable[[str], None],
+                        extra_env: dict[str, str] | None = None) -> tuple[int, str]:
     """Like _run_in_homr_env, but hands each output line to on_line as it comes. Returns (exit code, all output)."""
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV")}
+    env.update(extra_env or {})
     proc = subprocess.Popen(
         [str(python), "-I", "-X", "utf8", *args],
         cwd=str(cwd),
@@ -296,6 +304,28 @@ def _one_staff(root: ET.Element, part_id: str) -> bool:
     return part is not None and all((s.text or "1").strip() == "1" for s in part.iter("staves"))
 
 
+def model_env(config: OMRConfig) -> dict[str, str]:
+    """Which homr model the bridge reads with: --homr-model, else the promoted one the watcher names in
+    LENTO_HOMR_MODEL, else homr's own (an empty dict). A folder that has gone missing falls back to homr's own."""
+    if config.homr_model == "stock":  # homr's own, even when a retrained one was promoted
+        return {"LENTO_HOMR_MODEL": ""}
+    folder = config.homr_model or os.environ.get("LENTO_HOMR_MODEL", "")
+    if folder and (Path(folder) / "model.json").is_file():
+        return {"LENTO_HOMR_MODEL": str(Path(folder).resolve())}
+    return {"LENTO_HOMR_MODEL": ""} if folder else {}
+
+
+def _learned_fixes(produced: Path, rules: str) -> list[dict]:
+    """Put right mistakes homr keeps making (learned_fixes.py). Never stops a conversion: a fix that fails is skipped."""
+    from . import learned_fixes
+
+    try:
+        return learned_fixes.apply(produced, learned_fixes.load_rules(rules or os.environ.get("LENTO_LEARNED_FIXES") or None))
+    except Exception as exc:  # noqa: BLE001 - a broken fix must not cost the reading
+        print(f"learned fixes skipped: {exc!r}", file=sys.stderr)
+        return []
+
+
 def _read_trace(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -347,7 +377,9 @@ def run_homr(
 
         def attempt() -> tuple[int, str]:
             try:
-                code, text = _stream_in_homr_env(python, args, work, timeout, on_line)
+                extra = model_env(config)
+                code, text = (_stream_in_homr_env(python, args, work, timeout, on_line, extra) if extra
+                              else _stream_in_homr_env(python, args, work, timeout, on_line))
             except subprocess.TimeoutExpired as exc:
                 raise RuntimeError(f"homr did not finish within {timeout} seconds.") from exc
             if config.gpu == "force":
@@ -371,7 +403,13 @@ def run_homr(
         expand_multirests(produced)
         parts = check_output(produced)
         trace = _read_trace(trace_path)
+        fixed = _learned_fixes(produced, config.learned_fixes)
         report = check_score(produced, trace, config.review_below)
+        if trace and trace.get("model"):
+            report.problems.append(f"read with homr retrained on your corrections ({trace['model']})")
+        if fixed:
+            report.learned_fixes = fixed
+            report.problems.append("fixed homr's usual mistakes: " + "; ".join(f["text"] for f in fixed))
         missing = layout_check.check(source, trace)  # a whole line of music left out shows nowhere else
         if missing:
             report.problems.append(missing)

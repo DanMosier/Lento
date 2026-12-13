@@ -83,6 +83,17 @@ export interface PcStatus {
   avg_s?: number | null;
   /** Which OMR engines the PC has installed (watchers from the engine-order update on), e.g. { homr: true, legato: false }. */
   engines?: Record<string, boolean>;
+  /** What homr gets wrong in your corrections, and the fixes learned from them (lento_library/corrections.py). */
+  homr_learning?: HomrLearning;
+}
+
+export interface HomrLearning {
+  scores: number;
+  per_100_bars: number | null;
+  top: { label: string; count: number }[];
+  fixes_on: string[];
+  staves: number;
+  worth_from: number;
 }
 
 /** Is the watcher running? It writes a heartbeat on every look, so a stale one means the PC is off or it stopped. */

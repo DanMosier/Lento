@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, FEATURES, LOG_LINES, logTail, pcSummary } from "../src/core/pc";
+import { ago, FEATURES, fixLabel, learningSummary, LOG_LINES, logTail, pcSummary } from "../src/core/pc";
 import type { PcStatus } from "../src/core/library/model";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
@@ -67,5 +67,26 @@ describe("the PC watcher's log", () => {
   it("drops a partial first line when the text starts part-way into the file, and copes with old lines without a time", () => {
     expect(logTail("ed 3 PDFs\nlibrary folder found\n", 200, true)).toEqual([{ time: "", text: "library folder found", problem: false }]);
     expect(logTail("an old line\r\n")[0]).toEqual({ time: "", text: "an old line", problem: false });
+  });
+});
+
+describe("what homr has learned", () => {
+  it("is empty before any correction", () => {
+    expect(learningSummary(undefined)).toBe("");
+    expect(learningSummary({ scores: 0, per_100_bars: null, top: [], fixes_on: [], staves: 0, worth_from: 300 })).toBe("");
+  });
+  it("names the common mistakes and the fixes in words", () => {
+    const text = learningSummary({
+      scores: 12, per_100_bars: 3.1, top: [{ label: "wrong clef", count: 14 }, { label: "note in the wrong octave", count: 9 }],
+      fixes_on: ["clef:cello:C3>C4", "merge_bars"], staves: 180, worth_from: 300,
+    });
+    expect(text).toContain("From 12 homr readings");
+    expect(text).toContain("about 3.1 mistakes per 100 bars");
+    expect(text).toContain("wrong clef (14), note in the wrong octave (9)");
+    expect(text).toContain("cello tenor clefs read as alto; dashed lines read as barlines");
+    expect(text).toContain("180 of about 300 staff lines");
+  });
+  it("labels a learned clef fix", () => {
+    expect(fixLabel("clef:bassoon:G2>C4")).toBe("bassoon tenor clefs read as treble");
   });
 });
