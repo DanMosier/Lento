@@ -369,7 +369,10 @@
             <button type="button" role="tab" data-show="edited" aria-selected="false" hidden>Changed <span class="lib-count"></span></button>
             <button type="button" role="tab" data-show="problems" aria-selected="false" hidden>To fix <span class="lib-count"></span></button>
           </div>
-          <input id="lib-org-search" type="search" placeholder="Search file names and ids" aria-label="Search" />
+          <div class="imp-review-tools">
+            <input id="lib-org-search" type="search" placeholder="Search file names and ids" aria-label="Search" />
+            <button id="lib-org-all" type="button" hidden>Select all</button>
+          </div>
         </div>
         <p id="lib-org-hint" class="hint org-hint"></p>
         <ul id="lib-org-list" class="org-list"></ul>

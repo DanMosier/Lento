@@ -64,6 +64,7 @@ const ui = {
   fresh: $<HTMLButtonElement>("lib-org-fresh"),
   status: $("lib-org-status"),
   unstick: $<HTMLButtonElement>("lib-org-unstick"),
+  all: $<HTMLButtonElement>("lib-org-all"),
   confirm: $("lib-org-confirm"),
   confirmText: $("lib-org-confirm-text"),
   no: $<HTMLButtonElement>("lib-org-no"),
@@ -85,6 +86,7 @@ let rows: PlanRow[] | null = null;
 let edits: Edits = store.get<Edits>(EDITS_KEY) ?? {};
 let pending: Pending | null = store.get<Pending>(PENDING_KEY);
 let ticked = new Set<string>(store.get<string[]>(TICKED_KEY) ?? []); // files ticked to file first, by source
+let allTickable: string[] = []; // the files Select all ticks: those to import that the list shows
 let result: OrganizeResult | null = null;
 let pc: PcStatus | null = null;
 let batch = store.get<string>("library.organizeBatch") ?? "";
@@ -309,6 +311,13 @@ function draw(): void {
             : "Changed on this device. Save sends them to your PC.";
 
   const list = tickedFirst(visible(all, batch, show, query, edits, bad), ticked);
+  // Select all: every file to import that the search shows (Clear once they all are)
+  const canTick = list.filter((r) => r.action === "move");
+  allTickable = canTick.map((r) => r.source);
+  ui.all.hidden = show !== "move" || !canTick.length;
+  const allOn = canTick.length > 0 && canTick.every((r) => ticked.has(r.source));
+  ui.all.textContent = allOn ? "Clear ticks" : query ? `Select all ${canTick.length} shown` : "Select all";
+  ui.all.dataset.on = String(allOn);
   const frag = document.createDocumentFragment();
   for (const r of list.slice(0, limit)) frag.append(rowEl(r, bad.get(r.source)));
   if (list.length > limit) {
@@ -600,6 +609,13 @@ ui.fresh.addEventListener("click", () =>
     },
   ),
 );
+ui.all.addEventListener("click", () => {
+  const next = new Set(ticked);
+  if (ui.all.dataset.on === "true") for (const s of allTickable) next.delete(s);
+  else for (const s of allTickable) next.add(s);
+  saveTicked(next);
+  draw();
+});
 ui.unstick.addEventListener("click", () => {
   // the request stays in Drive: if the PC does it later, the list shows it next time
   setPending(null);

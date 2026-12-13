@@ -125,3 +125,24 @@ test("ticked files go to the top and only they are filed", async ({ page }) => {
   await page.click("#imp-tab-new");
   await expect(box("Gabriel's Oboe")).toBeChecked();
 });
+
+test("Select all ticks every file to import that the list shows, and Clear ticks undoes it", async ({ page }, info) => {
+  const all = page.locator("#lib-org-all");
+  await expect(all).toHaveText("Select all");
+  await all.click();
+  await expect(page.locator("#lib-org-list .org-tick input:checked")).toHaveCount(5);
+  await expect(page.locator("#lib-org-apply")).toHaveText("Import 5 ticked");
+  if (process.env.LENTO_SHOTS) await page.screenshot({ path: `${process.env.LENTO_SHOTS}/8-select-all-${info.project.name}.png` });
+  await expect(all).toHaveText("Clear ticks");
+  await all.click();
+  await expect(page.locator("#lib-org-list .org-tick input:checked")).toHaveCount(0);
+  await expect(page.locator("#lib-org-apply")).toHaveText("Import 5 files");
+  // with a search: only what it shows
+  await page.fill("#lib-org-search", "popper");
+  await expect(all).toHaveText("Select all 2 shown");
+  await all.click();
+  await expect(page.locator("#lib-org-apply")).toHaveText("Import 2 ticked");
+  // not on the other tabs, where nothing can be ticked
+  await page.click('#lib-org [data-show="check"]');
+  await expect(all).toBeHidden();
+});
