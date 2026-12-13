@@ -18,6 +18,9 @@ export interface LibraryFile {
   quality_note?: string;
   /** "musescore": the MusicXML and PDF were exported from a MuseScore file, so the notes are exact. */
   from?: "musescore" | string;
+  /** For a PDF: drawn from its MusicXML on the PC ("musescore", "verovio", or "earlier" for exercise PDFs made before
+   * this was recorded), so it isn't a scan: not graded, split or converted (lento_library/make_pdfs.py). */
+  rendered?: "musescore" | "verovio" | "earlier" | string;
   /** Checked against the PDF in Convert PDF's Review window (saved as <score>.review.json). */
   review?: "approved" | "rejected" | string;
   /** For a PDF with no MusicXML: conversion already asked for. */

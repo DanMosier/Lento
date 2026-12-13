@@ -93,6 +93,36 @@ for the PDF, and rebuild `library.json`. These exports are exact, so the app sho
 the usual install folder, or give `--musescore "C:\path\to\MuseScore4.exe"` (or set `LENTO_MUSESCORE`). If it isn't
 installed, the app's Import screen says so. All the files go in one MuseScore run, because it is slow to start.
 
+**PDFs made from MusicXML.** Any piece that has a MusicXML but no PDF beside it (a generated exercise, a MusicXML
+you downloaded or added by hand) gets one automatically: the watcher makes it while the PC is idle, a few files at a
+time, named like the MusicXML (`<piece_id>__<variant>.pdf`). It uses MuseScore if it is installed (best looking);
+otherwise **Verovio**, a free engraver that comes with Lento, draws the pages and Microsoft Edge (already on every
+Windows PC) or Chrome prints them to PDF, hidden. Nothing to set up.
+
+- It **never overwrites a PDF it didn't make**. If a PDF of that name is there, that MusicXML is skipped.
+- Each PDF it makes has a small record beside it, `<name>.rendered.json`. That is how Lento knows the PDF is a drawing
+  of the MusicXML and not a scan: it is never graded, read for splitting, cleaned or converted (a conversion asked for
+  anyway is set aside with "This PDF was made from its MusicXML"), and the app's PDF button says "Made on your PC from
+  the MusicXML" when you hover it.
+- If the MusicXML changes later (a fix from the Review window, an exercise written again), the PDF is made again, but
+  only if it is still exactly the PDF Lento made. Replace it with your own PDF and Lento leaves it alone from then on
+  (delete the `.rendered.json` too if you like).
+- Pieces with a MuseScore file are skipped: MuseScore's export makes their PDF.
+- A MusicXML that can't be drawn is listed in `requests/_make_pdfs.json` with the reason, and tried again only once it
+  changes. The watcher log (Settings) shows a `made PDF:` line for each PDF.
+
+By hand, in PowerShell in the library folder:
+
+```powershell
+lento-library make-pdfs --dry-run          # list what it would make, make nothing
+lento-library make-pdfs                    # make them all now
+lento-library make-pdfs bach_suite-1-g     # only these pieces
+lento-library make-pdfs --engine verovio   # use Verovio even if MuseScore is installed
+```
+
+The code is `lento_library/make_pdfs.py`; the tests are `tests/library/test_make_pdfs.py`
+(`python -m pytest tests/library/test_make_pdfs.py -v`).
+
 `convert` runs Lento_ConvertPDF (homr on the GPU) as a separate program, saves each MusicXML beside its PDF, keeps any
 MusicXML that already exists, clears the finished requests and rebuilds `library.json`. You can still use
 Lento_ConvertPDF's own window for a batch; run `lento-library build` afterwards so the app sees the results.
@@ -121,9 +151,10 @@ spiccato, dotted, reversed dotted and with a moving accent, then accelerating fr
 Feuillard's No. 19 fingering); five arpeggios (major, 6, 6/4, dominant 7th, diminished 7th); the parallel melodic
 minor with its arpeggio in three positions; a two-octave chromatic scale; and thirds, sixths and octaves.
 
-**PDFs.** If MuseScore is installed, a PDF is made beside each MusicXML (found in the usual install folder, or give
-`--musescore "C:\path\to\MuseScore4.exe"`). Without MuseScore you get no PDF, but the app still shows and plays the
-day from its MusicXML, and `lento-library check` only notes the missing PDF.
+**PDFs.** A PDF is made beside each MusicXML, with MuseScore if it is installed (found in the usual install folder, or
+give `--musescore "C:\path\to\MuseScore4.exe"`), otherwise with Verovio and Edge; see "PDFs made from MusicXML" above.
+`--overwrite` makes the PDF again too. If neither works you get no PDF, but the app still shows and plays the day from
+its MusicXML, and `lento-library check` only notes the missing PDF.
 
 The code is `lento_library/exercises.py`; the tests are `tests/library/test_exercises.py`
 (`python -m pytest tests/library/test_exercises.py`).

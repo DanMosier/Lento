@@ -443,7 +443,11 @@ function item(p: Piece): HTMLLIElement {
       }
       if (p.files.length > 1 && (xml.bars || xml.instruments)) row.append(el("span", scoreSize(xml.instruments, xml.bars), "edition-size"));
     }
-    if (f.kind === "pdf") row.append(button("PDF", undefined, (b) => void openFile(p, f, b)));
+    if (f.kind === "pdf") {
+      const b = button("PDF", undefined, (b) => void openFile(p, f, b));
+      if (f.rendered) b.title = "Made on your PC from the MusicXML (not a scan)";
+      row.append(b);
+    }
     if (p.files.length > 1 && f.discovered) {
       const d = el("span", `found ${shortDate(f.discovered)}`, "edition-size");
       d.title = [`Found ${longDate(f.discovered)}`, f.musicxml_discovered && `MusicXML ${longDate(f.musicxml_discovered)}`].filter(Boolean).join(" · ");

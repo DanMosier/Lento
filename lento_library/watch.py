@@ -453,6 +453,31 @@ def auto_split_scan(lib: Library, stop: threading.Event | None = None) -> bool:
     return scan_for_splits(lib, stop)
 
 
+_told_no_maker = [""]
+
+
+def make_pdfs(lib: Library, musescore: str | None = None, stop: threading.Event | None = None) -> dict:
+    """Makes PDFs for a few MusicXML scores that have none (lento_library/make_pdfs.py), giving way to anything
+    asked for in the app. Returns make_pdfs.run's counts."""
+    from lento_library import make_pdfs as mp
+
+    try:
+        n = mp.run(lib, budget_s=mp.BUDGET, musescore=musescore,
+                   stop=lambda: bool(stop and stop.is_set()) or bool(lib.requests()))
+    except Exception as e:  # never let it stop the watcher
+        print(f"making PDFs: {e}", flush=True)
+        return {"made": 0, "refreshed": 0, "failed": 0, "left": 0, "adopted": 0, "error": True}
+    if n["why"]:
+        said = f"making PDFs: {n['left']} MusicXML score(s) have no PDF, but {n['why']}"
+        if said != _told_no_maker[0]:  # once, not every few minutes
+            print(said, flush=True)
+            _told_no_maker[0] = said
+    elif n["made"] or n["refreshed"] or n["failed"]:
+        print(f"making PDFs: {n['made']} made, {n['refreshed']} made again, {n['failed']} failed"
+              + (f", {n['left']} to go" if n["left"] else ""), flush=True)
+    return n
+
+
 def originals_requests(lib: Library) -> list[Path]:
     from lento_library import originals
 
@@ -543,6 +568,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     next_scan_check = 0.0  # when to grade PDFs before conversion again
     next_split_auto = 0.0  # when to read new PDFs for splitting again
     next_clean = 0.0  # when to make cleaned copies of poor scans waiting in Import again
+    next_pdfs = 0.0  # when to look for MusicXML without a PDF again
     turn = 0  # which background job's turn it is, when several are due
     scans_since_index = 0  # PDFs graded since library.json was last written
     last_index = time.monotonic()
@@ -667,6 +693,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     ("scan_check", next_scan_check, True),
                     ("split_auto", next_split_auto, True),
                     ("clean", next_clean, True),
+                    ("pdfs", next_pdfs, True),
                 ) if ok and t >= when]
                 if due:
                     job = due[turn % len(due)]
@@ -695,6 +722,14 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         if n["checked"]:
                             lib.write_index()  # PDF review shows the cleaned copies
                             wrote = True
+                    elif job == "pdfs":
+                        n = make_pdfs(lib, musescore, stop)
+                        scan_left = scan_left or (n["left"] > 0 and not n.get("why"))
+                        next_pdfs = time.monotonic() + (LOOKUP_RETRY if n.get("error") or n.get("why") else
+                                                        0 if n["left"] else BACKGROUND_RELOOK)
+                        if n["made"] or n["refreshed"] or n["adopted"]:
+                            lib.write_index()  # the new PDFs show in the app
+                            wrote = True
             fixes = lib.apply_fixes()  # scores corrected in the app's Review window
             if fixes:
                 print(f"applied fixes from the app: {', '.join(fixes)}", flush=True)
@@ -704,7 +739,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             # rebuilt above after a conversion or export, so this only fires for changes made by hand
             fp = lib.fingerprint()
             if fp != built and built is not None:  # files added, moved or renamed: grade and read the new ones soon
-                next_scan_check = next_split_auto = next_clean = 0.0
+                next_scan_check = next_split_auto = next_clean = next_pdfs = 0.0
             if fp != built and not wrote:
                 _, n = lib.write_index()
                 print(f"library changed: library.json rebuilt ({n} pieces)", flush=True)

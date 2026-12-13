@@ -12,3 +12,12 @@ def no_online_details_check(monkeypatch: pytest.MonkeyPatch) -> None:
     """The watcher checks library pieces on IMSLP while idle; tests of the watcher must not go online for it.
     (tests/library/test_check_details.py tests the check itself, against a fake IMSLP.)"""
     monkeypatch.setattr(watch, "check_library_details", lambda lib: float("inf"))
+
+
+@pytest.fixture(autouse=True)
+def no_pdf_maker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Making PDFs from MusicXML runs MuseScore or a browser, which tests mustn't start unasked.
+    (tests/library/test_make_pdfs.py sets its own fake maker, or the real one when it's installed.)"""
+    from lento_library import make_pdfs
+
+    monkeypatch.setattr(make_pdfs, "find_maker", lambda *a, **k: (None, "no PDF maker in tests"))

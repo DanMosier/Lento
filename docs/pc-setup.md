@@ -18,7 +18,7 @@ This guide assumes no programming experience. Every command goes into **PowerShe
 | **Git** | Downloads Lento's code, and lets the watcher update itself | https://git-scm.com/download/win |
 | **uv** | Installs Python and Lento's Python packages | https://docs.astral.sh/uv/ (or run `winget install astral-sh.uv`) |
 | **Poetry** | Installs homr's own packages | `uv tool install poetry` |
-| MuseScore 4 (optional) | Only if you keep MuseScore files (`.mscz`) in the library | https://musescore.org/ |
+| MuseScore 4 (optional) | For MuseScore files (`.mscz`) in the library, and the nicest-looking PDFs made from MusicXML (without it, Lento uses Verovio and Edge) | https://musescore.org/ |
 
 After installing Git and uv, close PowerShell and open it again, so it finds them.
 

@@ -11,6 +11,7 @@ Layout (see docs/library.md):
       pieces/<piece_id>/<piece_id>__<variant>.pdf
                         <piece_id>__<variant>.musicxml   (same name as its PDF, right beside it)
                         <piece_id>__<variant>.mscz       (optional: a MuseScore file; MusicXML and PDF are exported from it)
+                        <piece_id>__<variant>.rendered.json  (beside a PDF made from the MusicXML: not a scan)
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ CONVERT_SETTINGS = "lento-convert.json"  # the app's PDF conversion engine order
 LISTS_NAME = "lento-lists.json"  # the app's favorites and setlists (collections); see app/src/core/library/lists.ts
 REVIEW_SUFFIX = ".review.json"  # <score>.review.json: approved or rejected in the app's Review window
 SOURCE_SUFFIX = ".source.json"  # <score stem>.source.json: who made the MusicXML ({"by": "lento", "engine": "homr"}), see add_source
+RENDERED_SUFFIX = ".rendered.json"  # <pdf stem>.rendered.json: the PDF was made from its MusicXML on the PC (make_pdfs.py)
 IMPORT_SUFFIX = ".import.json"  # <pdf stem>.import.json: the PDF itself approved in the app's Import > PDF review
 CLEANED = "_cleaned"  # <library>/_cleaned/<piece_id>/<pdf name>: cleaned copies of poor scans (lento_library/clean_scans.py)
 REQUESTS = "requests"
@@ -276,8 +278,12 @@ class Library:
                     continue
                 entry = file_entry(p, by_file.get(p.name))
                 found.note(p, entry, "discovered")
-                add_scan(entry, scans.get(f"{pid}/{p.name}"))
-                add_import(entry, folder / f"{p.stem}{IMPORT_SUFFIX}", splits.get(f"{pid}/{p.name}"), cleaned.get(f"{pid}/{p.name}"))
+                rendered = read_rendered(p)
+                if rendered:  # drawn from its MusicXML on the PC: not a scan, so no grade, split or cleanup
+                    entry["rendered"] = rendered["by"]
+                else:
+                    add_scan(entry, scans.get(f"{pid}/{p.name}"))
+                    add_import(entry, folder / f"{p.stem}{IMPORT_SUFFIX}", splits.get(f"{pid}/{p.name}"), cleaned.get(f"{pid}/{p.name}"))
                 xml = xml_by_stem.get(p.stem)
                 if xml:
                     paired.add(xml.name)
@@ -474,6 +480,8 @@ class Library:
             if not ID_RE.match(folder.name):
                 continue
             for pdf in sorted(folder.glob("*.pdf")):
+                if is_rendered(pdf):
+                    continue
                 if not any((folder / f"{pdf.stem}{ext}").is_file() for ext in (".musicxml", ".mxl", ".xml")):
                     out.append(pdf)
         return out
@@ -833,6 +841,20 @@ def review_status(path: Path) -> str:
 # MusicXML <software> names that mean one of Lento's own engines read it (older conversions have no .source.json)
 ENGINE_SOFTWARE = {"homr": "homr", "audiveris": "audiveris", "legato": "legato", "abc2xml": "legato"}
 INTERNAL_ENGINES = ("homr", "legato", "audiveris")  # Lento's own processing: Start fresh may delete these readings
+
+
+def read_rendered(pdf: Path) -> dict:
+    """The record beside a PDF made from its MusicXML (lento_library/make_pdfs.py), or {} for any other PDF."""
+    try:
+        data = json.loads(pdf.with_name(f"{pdf.stem}{RENDERED_SUFFIX}").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) and isinstance(data.get("by"), str) else {}
+
+
+def is_rendered(pdf: Path) -> bool:
+    """True for a PDF made from its MusicXML: there is nothing in it to grade, split, clean or convert."""
+    return pdf.with_name(f"{pdf.stem}{RENDERED_SUFFIX}").is_file()
 
 
 def read_source(path: Path) -> dict:
