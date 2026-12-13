@@ -17,7 +17,7 @@ import { clearProblems, problems } from "../core/diag";
 import { showAiSettings } from "./ai";
 import { engineStatusChanged, showEngineSettings } from "./engines";
 import "./fresh";
-import { FEATURES, LOG_LINES, WHERE_LABEL, ago, lastPc, logTail, pcSummary } from "../core/pc";
+import { FEATURES, LOG_LINES, WHERE_LABEL, ago, lastPc, learningSummary, logTail, pcSummary } from "../core/pc";
 import type { PcStatus } from "../core/library/model";
 
 const ui = {
@@ -66,6 +66,7 @@ const ui = {
   logWhen: $("set-log-when"),
   logRefresh: $<HTMLButtonElement>("set-log-refresh"),
   where: $("set-where"),
+  learn: $("set-learn"),
 };
 
 /** What runs where: one row per feature with its tags, built once. */
@@ -87,6 +88,9 @@ function showPcStatus(s: PcStatus | null): void {
   ui.pc.dataset.state = sum.state;
   ui.pcName.textContent = sum.name || "No PC yet";
   ui.pcText.textContent = sum.text;
+  const learned = learningSummary(s?.homr_learning);
+  ui.learn.textContent = learned;
+  ui.learn.hidden = !learned;
 }
 
 let pcChecking = false;

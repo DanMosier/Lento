@@ -216,3 +216,29 @@ test("Start fresh asks twice, then sends the PC one request to clear verdicts an
   const second = await page.evaluate(() => (window as unknown as { __reqs: { body: Record<string, unknown> }[] }).__reqs[1].body);
   expect(second).toMatchObject({ musicxml: false });
 });
+
+test("PDF conversion engines say what homr has learned from your corrections", async ({ page }, info) => {
+  await useFakeLibrary(page);
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    (DriveLibrary.prototype as unknown as Record<string, unknown>).pcStatus = async () => ({
+      pc: "CELLO-PC", state: "idle", heartbeat: new Date().toISOString(), interval_s: 30, queue: [], current: null, results: [],
+      homr_learning: {
+        scores: 14, per_100_bars: 2.4, staves: 120, worth_from: 300,
+        top: [{ label: "wrong clef", count: 6 }, { label: "note in the wrong octave", count: 5 }, { label: "a barline where there is none (often a dashed line)", count: 3 }],
+        fixes_on: ["clef:cello:C3>C4", "merge_bars"],
+      },
+    });
+  });
+  await openScreen(page, "settings");
+  await expect(page.locator("#set-learn")).toBeHidden();
+  await page.locator("#set-pc-check").click();
+  const learn = page.locator("#set-learn");
+  await expect(learn).toBeVisible();
+  await expect(learn).toContainText("From 14 homr readings you corrected or approved");
+  await expect(learn).toContainText("cello tenor clefs read as alto");
+  if (process.env.LENTO_SHOTS) {
+    await learn.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${process.env.LENTO_SHOTS}/settings-learned-${info.project.name}.png` });
+  }
+});
