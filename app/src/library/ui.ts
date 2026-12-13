@@ -347,6 +347,7 @@ function listActions(p: Piece): HTMLElement {
   row.append(s);
   row.append(
     button("Open in Drive", "lib-drive-btn", () => void openFolder(p), "Open this piece's folder in Google Drive, to change or add its files"),
+    button("Edit", "lib-edit-btn", (b) => void toggleEdit(p, b), "Edit this piece's details, look it up online, or delete its files"),
   );
   const sets = setlists(currentLists(), "name");
   const pick = el("select", undefined, "lib-add-set");
@@ -389,6 +390,18 @@ function listActions(p: Piece): HTMLElement {
   });
   row.append(pick, make);
   return row;
+}
+
+/** Opens or closes the piece's Edit panel (its code loads the first time, so the Library itself stays as light). */
+async function toggleEdit(p: Piece, b: HTMLButtonElement): Promise<void> {
+  const shown = ui.detailBody.querySelector(".lib-edit");
+  b.setAttribute("aria-expanded", String(!shown));
+  if (shown) return shown.remove();
+  const { editPanel } = await import("./edit");
+  if (open?.id !== p.id) return;
+  const panel = editPanel(p, { refresh: () => void checkForUpdate() });
+  ui.detailBody.querySelector(".lib-facts")?.after(panel);
+  panel.scrollIntoView({ block: "nearest" });
 }
 
 async function openFolder(p: Piece): Promise<void> {

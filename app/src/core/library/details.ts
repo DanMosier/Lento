@@ -2,21 +2,25 @@
  * Checking the details of pieces already in the library, as the app sees it: the PC's details-check.json (what IMSLP
  * or MusicBrainz said about each piece), the pieces' details now (library.json), and the request that asks the PC
  * to lock a piece with the details Daniel approved, unlock it, or check it again. Pure functions, tested on their
- * own; details-ui.ts draws them.
+ * own; Import › PDF review (import/details-ui.ts) and the Library piece window's Edit (library/edit.ts) draw them.
  *
  * Locked pieces (locked=yes in catalog.csv, `locked` in library.json) are never checked again until unlocked, so an
  * edit made after approving is never undone by a later check.
  */
-import type { Piece } from "../core/library/model";
+import type { Piece } from "./model";
 
 export const CHECK_FILE = "details-check.json";
 export const ANSWERS_FILE = "_details.json";
 
 export const FIELDS = ["title", "composer", "catalog_no", "key", "year", "genre", "instrumentation"] as const;
 export type Field = (typeof FIELDS)[number];
-export type Details = Partial<Record<Field, string>>;
+export type Details = Partial<Record<EditField, string>>;
 
-export const LABELS: Record<Field, string> = {
+/** What Library › piece › Edit shows: the checked fields and the level (the PC writes these, nothing else). */
+export const EDIT_FIELDS = ["composer", "title", "catalog_no", "key", "year", "genre", "instrumentation", "level"] as const;
+export type EditField = (typeof EDIT_FIELDS)[number];
+
+export const LABELS: Record<EditField, string> = {
   title: "Title",
   composer: "Composer",
   catalog_no: "Opus / catalogue no.",
@@ -24,6 +28,7 @@ export const LABELS: Record<Field, string> = {
   year: "Year",
   genre: "Style",
   instrumentation: "Instruments",
+  level: "Level",
 };
 
 /** One piece's last check, as the PC saved it. */
@@ -59,9 +64,9 @@ export function parseChecks(text: string): CheckFile {
 }
 
 /** The piece's details now, the fields the check knows about. */
-export function current(p: Piece): Details {
+export function current(p: Piece, fields: readonly EditField[] = FIELDS): Details {
   const out: Details = {};
-  for (const f of FIELDS) {
+  for (const f of fields) {
     const v = (p as unknown as Record<string, unknown>)[f];
     if (typeof v === "string" && v.trim()) out[f] = v.trim();
   }
@@ -148,7 +153,7 @@ export function progress(checks: CheckFile | null, secondsPerPiece = 5): string 
   return `Your PC has checked ${done.toLocaleString()} of ${total.toLocaleString()} pieces (${eta} of PC time to go, while it's on and idle).`;
 }
 
-export type Step = "lock" | "unlock" | "recheck" | "save";
+export type Step = "lock" | "unlock" | "recheck" | "save" | "lookup";
 
 export interface DetailsRequest {
   id: string;
@@ -171,10 +176,10 @@ export function suggested(p: Piece, c: Check | undefined): Details {
 }
 
 /** Only the fields that differ from the piece now (what a lock or save has to write). */
-export function toWrite(p: Piece, d: Details): Details {
-  const now = current(p);
+export function toWrite(p: Piece, d: Details, fields: readonly EditField[] = FIELDS): Details {
+  const now = current(p, fields);
   const out: Details = {};
-  for (const f of FIELDS) {
+  for (const f of fields) {
     const v = d[f]?.trim();
     if (v && v !== (now[f] ?? "")) out[f] = v;
   }
@@ -183,7 +188,7 @@ export function toWrite(p: Piece, d: Details): Details {
 
 /** What the PC answered (requests/_details.json). */
 export interface Answers {
-  recent?: { id: string; step?: string; ok: boolean; message?: string; problems?: string[]; at?: string }[];
+  recent?: { id: string; step?: string; ok: boolean; message?: string; problems?: string[]; at?: string; results?: Record<string, Check> }[];
 }
 
 /** Drops sent requests the PC has answered, or that library.json already shows done. Returns what is left and the
@@ -200,8 +205,9 @@ export function settle(sent: Record<string, Sent>, answers: Answers | null, piec
       continue;
     }
     const p = byId.get(pid);
-    if (s.step === "lock" && p?.locked && Object.entries(s.details ?? {}).every(([f, v]) => current(p)[f as Field] === v)) continue;
+    if (s.step === "lock" && p?.locked && Object.entries(s.details ?? {}).every(([f, v]) => current(p, EDIT_FIELDS)[f as EditField] === v)) continue;
     if (s.step === "unlock" && p && !p.locked) continue;
+    if (s.step === "lookup") continue; // the Library's Edit waits for its own lookups
     left[pid] = s;
   }
   return { left, answered: [...answered.values()] };

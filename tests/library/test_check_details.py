@@ -208,3 +208,33 @@ def test_a_piece_without_a_catalog_row_gets_one_when_locked(tmp_path: Path) -> N
     request(lib, "lock", {"elgar_salut-damour": {"title": "Salut d'amour, Op.12"}})
     [row] = lib.catalog()
     assert (row["file"], row["variant"], row["title"], row["locked"]) == ("elgar_salut-damour__cello.pdf", "cello", "Salut d'amour, Op.12", "yes")
+
+
+def test_lookup_looks_up_one_piece_now_even_when_locked_and_changes_nothing(tmp_path: Path, monkeypatch) -> None:
+    lib = make_lib(tmp_path, {"beethoven_cello-sonata-3": {"composer": "Beethoven", "title": "Cello Sonata 3", "locked": "yes"}})
+    monkeypatch.setattr(cd, "_lookup_sites", sites(Fake({"Cello Sonata No.3, Op.69 (Beethoven, Ludwig van)": BEETHOVEN})))
+    res = request(lib, "lookup", {"beethoven_cello-sonata-3": {}})
+    assert res["ok"], res
+    found = res["results"]["beethoven_cello-sonata-3"]["found"]
+    assert found["title"] == "Cello Sonata No.3 in A major, Op.69"
+    [row] = lib.catalog()
+    assert (row["title"], row["locked"]) == ("Cello Sonata 3", "yes")  # nothing written until saved
+    assert "beethoven_cello-sonata-3" not in cd.read_checks(lib)["pieces"]  # locked: PDF review doesn't list it
+
+
+def test_lookup_offline_says_so(tmp_path: Path, monkeypatch) -> None:
+    lib = make_lib(tmp_path, {"popper_hungarian-rhapsody": {}})
+
+    def down(url: str) -> dict:
+        raise OSError("no connection")
+
+    monkeypatch.setattr(cd, "_lookup_sites", cd.Sites(fetch=down, pause=0))
+    res = request(lib, "lookup", {"popper_hungarian-rhapsody": {}})
+    assert not res["ok"] and "couldn't look it up" in res["problems"][0]
+
+
+def test_save_writes_the_level_too(tmp_path: Path) -> None:
+    lib = make_lib(tmp_path, {"popper_hungarian-rhapsody": {"title": "Hungarian Rhapsody"}})
+    assert request(lib, "lock", {"popper_hungarian-rhapsody": {"level": "Advanced", "genre": "Romantic"}})["ok"]
+    [row] = lib.catalog()
+    assert (row["level"], row["genre"], row["locked"]) == ("Advanced", "Romantic", "yes")

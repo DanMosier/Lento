@@ -148,3 +148,43 @@ def test_delete_from_pdf_review_moves_to_a_recoverable_folder_and_undelete_puts_
     [res] = originals.handle_requests(lib)
     assert res["ok"] and (tmp_path / "pieces" / PID / PDF).is_file()
     assert any(r["file"] == PDF for r in lib.catalog())
+
+
+def test_deleting_a_musicxml_from_the_library_leaves_its_pdf(tmp_path: Path) -> None:
+    lib = setup(tmp_path)
+    xml = f"{PID}__barenreiter.musicxml"
+    (tmp_path / REQUESTS).mkdir(exist_ok=True)
+    (tmp_path / REQUESTS / "original__x1.json").write_text(json.dumps({"id": "x1", "step": "delete", "piece": PID, "pdf": xml}))
+    [res] = originals.handle_requests(lib)
+    assert res["ok"], res
+    bin_ = tmp_path / originals.DELETED / PID
+    assert sorted(p.name for p in bin_.iterdir()) == sorted([xml, f"{xml}.review.json"])
+    here = tmp_path / "pieces" / PID
+    assert (here / PDF).is_file() and (here / f"{PID}__barenreiter.cello.musicxml").is_file()
+    assert any(r["file"] == PDF for r in lib.catalog())  # the PDF's catalog row stays
+    (tmp_path / REQUESTS / "original__x2.json").write_text(json.dumps({"id": "x2", "step": "undelete", "piece": PID, "pdf": xml}))
+    [res] = originals.handle_requests(lib)
+    assert res["ok"] and (here / xml).is_file() and (here / f"{xml}.review.json").is_file()
+
+
+def test_deleting_a_whole_piece_moves_its_folder_and_catalog_rows_and_comes_back(tmp_path: Path) -> None:
+    lib = setup(tmp_path)
+    here = tmp_path / "pieces" / PID
+    names = sorted(p.name for p in here.iterdir())
+    (tmp_path / REQUESTS).mkdir(exist_ok=True)
+    (tmp_path / REQUESTS / "original__w1.json").write_text(json.dumps({"id": "w1", "step": "delete-piece", "piece": PID}))
+    [res] = originals.handle_requests(lib)
+    assert res["ok"] and res["step"] == "delete-piece", res
+    assert not here.exists()
+    assert sorted(p.name for p in (tmp_path / originals.DELETED / PID).iterdir()) == names
+    assert not any(r["piece_id"] == PID for r in lib.catalog())
+    assert all(p["id"] != PID for p in lib.index()["pieces"])
+    (tmp_path / REQUESTS / "original__w2.json").write_text(json.dumps({"id": "w2", "step": "undelete-piece", "piece": PID}))
+    [res] = originals.handle_requests(lib)
+    assert res["ok"] and sorted(p.name for p in here.iterdir()) == names
+    assert any(r["piece_id"] == PID for r in lib.catalog())
+
+
+def test_delete_piece_refuses_a_path(tmp_path: Path) -> None:
+    lib = setup(tmp_path)
+    assert not originals.handle_request(lib, {"id": "z", "step": "delete-piece", "piece": "../x"})["ok"]

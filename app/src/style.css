@@ -872,3 +872,15 @@ a.button { text-decoration: none; }
 .sp-collect-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .sp-collect-row input { flex: 1 1 200px; }
 #rv-flat, #rv-soundslice { white-space: nowrap; }
+/* Library › piece › Edit */
+.lib-edit { margin-top: 10px; padding: 12px 0 0; }
+.lib-edit .org-field small { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.lib-edit .lib-use { min-height: 32px; }
+.lib-edit-note:empty { display: none; }
+.lib-edit-note[data-kind="error"] { color: var(--rec); font-weight: 600; }
+.lib-edit .danger { border-color: var(--rec); color: var(--rec); }
+.lib-edit hr { border: none; border-top: 1px solid var(--line); width: 100%; margin: 4px 0; }
+.lib-edit-del { justify-content: flex-start; }
+.lib-edit-ask { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
+.lib-edit-ask p { grid-column: 1 / -1; margin: 0; }
+.lib-edit-ask button { min-height: 44px; }

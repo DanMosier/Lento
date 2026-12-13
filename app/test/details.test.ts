@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Piece } from "../src/core/library/model";
-import { changes, newRequest, scoreFiles, parseChecks, progress, requestFile, search, settle, sortOut, suggested, tabOf, toWrite, type CheckFile } from "../src/import/details";
+import { changes, newRequest, scoreFiles, parseChecks, progress, requestFile, search, settle, sortOut, suggested, tabOf, toWrite, type CheckFile } from "../src/core/library/details";
 
 const piece = (id: string, title: string, extra: Partial<Piece> = {}): Piece => ({ id, title, composer: "Beethoven", files: [], ...extra });
 
