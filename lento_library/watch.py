@@ -589,6 +589,24 @@ def make_pdfs(lib: Library, musescore: str | None = None, stop: threading.Event 
     return n
 
 
+def learn_from_corrections(lib: Library, status: "Status", stop: threading.Event | None = None) -> dict:
+    """Compare scores corrected or approved since last time with homr's readings (lento_library/corrections.py), for
+    at most corrections.BUDGET seconds, and keep the summary in the status for Settings > Your PC."""
+    from lento_library import corrections
+
+    try:
+        n = corrections.update(lib, corrections.BUDGET, stop=lambda: bool(stop and stop.is_set()))
+    except Exception as e:  # noqa: BLE001 - never let it stop the watcher
+        print(f"corrections: {e}", flush=True)
+        return {"checked": 0, "updated": 0, "left": 0}
+    if n["updated"]:
+        print(f"learned from {n['updated']} corrected or approved score(s)" + (f", {n['left']} to go" if n["left"] else ""), flush=True)
+    summary = n.get("summary") or corrections.read_summary(lib)
+    if summary:
+        status.data["homr_learning"] = corrections.status_line(summary)
+    return n
+
+
 def originals_requests(lib: Library) -> list[Path]:
     from lento_library import originals
 
@@ -683,6 +701,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     next_split_auto = 0.0  # when to read new PDFs for splitting again
     next_clean = 0.0  # when to make cleaned copies of poor scans waiting in Import again
     next_pdfs = 0.0  # when to look for MusicXML without a PDF again
+    next_learn = 0.0  # when to compare corrected scores with homr's readings again (corrections.py)
     turn = 0  # which background job's turn it is, when several are due
     scans_since_index = 0  # PDFs graded since library.json was last written
     last_index = time.monotonic()
@@ -702,6 +721,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             # MuseScore files are exported as soon as they appear (or change); a failed one is tried again only
             # after it changes, so a broken file doesn't run MuseScore every few seconds
             pending = [p for p in lib.musescore_files() if tried.get(p) != p.stat().st_mtime]
+            exported_now = False
             if pending:
                 status.write("exporting", [p.name for p in pending], ", ".join(p.name for p in pending))
                 exported, failed_ms, found = export_musescore(lib, musescore, None)
@@ -715,6 +735,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 if exported:
                     lib.write_index()
                     wrote = True
+                    exported_now = True
             if pdfs:
                 pdfs.sort(key=lambda p: (str(p.parent), p.name))  # the order convert_pdfs works in
                 print(f"{len(pdfs)} PDF(s) queued", flush=True)
@@ -808,6 +829,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     ("split_auto", next_split_auto, True),
                     ("clean", next_clean, True),
                     ("pdfs", next_pdfs, True),
+                    ("learn", next_learn, True),
                 ) if ok and t >= when]
                 if due:
                     job = due[turn % len(due)]
@@ -844,12 +866,18 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         if n["made"] or n["refreshed"] or n["adopted"]:
                             lib.write_index()  # the new PDFs show in the app
                             wrote = True
+                    elif job == "learn":
+                        n = learn_from_corrections(lib, status, stop)
+                        scan_left = scan_left or n["left"] > 0
+                        next_learn = time.monotonic() + (0 if n["left"] else BACKGROUND_RELOOK)
             fixes = lib.apply_fixes()  # scores corrected in the app's Review window
             if fixes:
                 print(f"applied fixes from the app: {', '.join(fixes)}", flush=True)
             outside = lib.apply_outside_readings()  # MusicXML exported from Soundslice and saved beside its PDF
             if outside:
                 print(f"put outside readings in place: {', '.join(outside)}", flush=True)
+            if fixes or outside or exported_now:
+                next_learn = 0.0  # a new correction to learn from
             # rebuilt above after a conversion or export, so this only fires for changes made by hand
             fp = lib.fingerprint()
             if fp != built and built is not None:  # files added, moved or renamed: grade and read the new ones soon

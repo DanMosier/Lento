@@ -120,7 +120,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lento-library", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
-                 "check-details", "split-scan", "scan-check", "start-fresh", "originals", "make-pdfs"):
+                 "check-details", "split-scan", "scan-check", "start-fresh", "originals", "make-pdfs", "corrections",
+                 "homr-train"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -190,6 +191,19 @@ def main(argv: list[str] | None = None) -> int:
                            help="which program draws the PDFs (default: MuseScore if installed, else Verovio)")
             p.add_argument("--musescore", help="the MuseScore program (default: found in the usual places)")
             p.add_argument("--dry-run", action="store_true", help="list what would be made, make nothing")
+        if name == "corrections":
+            p.add_argument("--again", action="store_true", help="compare every corrected score again, even those up to date")
+            p.add_argument("--fix", nargs=2, metavar=("RULE", "on|off|auto"),
+                           help="turn an automatic fix on or off by hand, or back to what your corrections say (auto)")
+        if name == "homr-train":
+            p.add_argument("step", choices=["status", "dataset", "train", "evaluate", "promote", "unpromote", "all"],
+                           help="status: what there is to learn from; dataset: staff pictures + right answers; train: "
+                           "retrain on the GPU; evaluate: old vs new on the held-out scores; promote: use the new one; all: "
+                           "dataset, train, evaluate, and promote if it is better")
+            p.add_argument("--run", help="evaluate/promote: the run folder (default: the newest)")
+            p.add_argument("--epochs", type=int, default=6, help="train: passes over the data (default 6)")
+            p.add_argument("--homr", help="homr's folder (default: found beside Lento, as for converting)")
+            p.add_argument("--force", action="store_true", help="train even with fewer staves than recommended")
         if name == "add":
             p.add_argument("file")
             p.add_argument("piece_id")
@@ -258,6 +272,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "make-pdfs":
             return make_pdfs_cmd(lib, args)
+        if args.cmd == "corrections":
+            return corrections_cmd(lib, args)
+        if args.cmd == "homr-train":
+            from lento_convertpdf import homr_training
+
+            return homr_training.cli(lib, args)
         if args.cmd == "details":
             from lento_library import metadata
 
@@ -285,6 +305,27 @@ def main(argv: list[str] | None = None) -> int:
         print("PROBLEM:", p)
     print(f"{len(rep.problems)} problem(s), {len(rep.notes)} note(s)")
     return 1 if rep.problems else 0
+
+
+def corrections_cmd(lib: Library, args: argparse.Namespace) -> int:
+    """lento-library corrections: compare corrected scores with homr's readings and show what homr gets wrong."""
+    from lento_library import corrections
+
+    if args.fix:
+        rule, how = args.fix
+        if how not in ("on", "off", "auto"):
+            print("error: say on, off or auto", file=sys.stderr)
+            return 2
+        corrections.set_override(lib, rule, None if how == "auto" else how == "on")
+    n = corrections.update(lib, None, force=args.again or bool(args.fix))
+    print(f"compared {n['checked']} corrected or approved score(s), {n['updated']} new or changed")
+    s = n.get("summary") or corrections.read_summary(lib)
+    if not s:
+        print("nothing to learn from yet: correct or approve a few homr readings in Review first")
+        return 0
+    print(corrections.summary_text(s))
+    print(f"(also in {corrections.folder(lib) / corrections.SUMMARY_MD})")
+    return 0
 
 
 def split_scan(lib: Library, again: bool, limit: int | None) -> int:
@@ -629,6 +670,26 @@ def engine_args(lib: Library) -> list[str]:
     return out
 
 
+def learning_env(lib: Library) -> dict[str, str]:
+    """What the converter has learned from Daniel's corrections: the automatic fixes that are on (corrections/rules.json,
+    see lento_library/corrections.py) and a retrained homr model, if one was promoted (lento_convertpdf/homr_training.py)."""
+    from lento_library import corrections
+
+    env = {}
+    rules = corrections.folder(lib) / corrections.RULES
+    if rules.is_file():
+        env["LENTO_LEARNED_FIXES"] = str(rules)
+    try:
+        from lento_convertpdf.homr_training import promoted_model
+
+        model = promoted_model()
+        if model:
+            env["LENTO_HOMR_MODEL"] = str(model)
+    except Exception:  # noqa: BLE001 - no retrained model: homr's own
+        pass
+    return env
+
+
 def secret_env(lib: Library) -> dict[str, str]:
     """Environment for the converter from lento-secrets.json: the Flat token, so it never shows on a command line."""
     try:
@@ -709,7 +770,7 @@ def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_fo
         aside = {pdf: lib.set_aside(pdf) for pdf in here if lib.reconvert_requested(pdf.stem)}
         print(f"[{i}/{n}] {folder.name}: converting…", flush=True)
         engines = engine_args(lib)
-        env = secret_env(lib)
+        env = {**secret_env(lib), **learning_env(lib)}
         if requested_only:  # the watcher: engines that read line by line show the bars so far in Watch live
             from lento_library import live
 
@@ -798,9 +859,15 @@ def export_musescore(lib: Library, explicit: str | None = None, only: list[str] 
         print(f"{len(files)} MuseScore file(s) to export, but MuseScore isn't installed (or give --musescore)", flush=True)
         return [], [p.name for p in files], False
     print(f"exporting {len(files)} MuseScore file(s) to MusicXML and PDF…", flush=True)
-    done = musescore.export(exe, files)
+    done: dict = {}
+    groups: dict[tuple[str, ...], list] = {}
+    for p in files:
+        lib.keep_reading(p)  # a correction of a converted score: keep the converter's reading to learn from
+        groups.setdefault(lib.musescore_exports(p), []).append(p)
+    for exts, group in groups.items():
+        done.update(musescore.export(exe, group, exts=exts))
     for src, ok in done.items():
-        if ok:
+        if ok and src.with_suffix(".pdf").is_file() and lib.musescore_exports(src) != (".musicxml",):
             lib.catalog_export(src.with_suffix(".pdf"))
     return [s.name for s, ok in done.items() if ok], [s.name for s, ok in done.items() if not ok], True
 

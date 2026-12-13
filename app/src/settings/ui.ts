@@ -17,7 +17,7 @@ import { clearProblems, problems } from "../core/diag";
 import { showAiSettings } from "./ai";
 import { engineStatusChanged, showEngineSettings } from "./engines";
 import "./fresh";
-import { FEATURES, LOG_LINES, WHERE_LABEL, ago, lastPc, logTail, pcSummary } from "../core/pc";
+import { FEATURES, LOG_LINES, WHERE_LABEL, ago, lastPc, learningSummary, logTail, pcSummary } from "../core/pc";
 import type { PcStatus } from "../core/library/model";
 
 const ui = {
@@ -67,6 +67,7 @@ const ui = {
   logWhen: $("set-log-when"),
   logRefresh: $<HTMLButtonElement>("set-log-refresh"),
   where: $("set-where"),
+  learn: $("set-learn"),
 };
 
 /** What runs where: one row per feature with its tags, built once. */
@@ -92,6 +93,9 @@ function showPcStatus(s: PcStatus | null): void {
   ui.pcName.textContent = sum.name || "No PC yet";
   if (ui.pcText.textContent !== sum.text) ui.pcText.textContent = sum.text; // the box is a live region: only real changes
   showBeat(sum.beat, sum.state === "busy");
+  const learned = learningSummary(s?.homr_learning);
+  if (ui.learn.textContent !== learned) ui.learn.textContent = learned; // redrawn every second with the heartbeat
+  ui.learn.hidden = !learned;
 }
 
 /**

@@ -59,6 +59,7 @@ flowchart LR
 | `system_reader.py`, `system_merge.py`, `instruments.py` | Reading orchestral scores one system at a time, using the instrument labels beside the staves |
 | `pages.py`, `rests.py`, `multirests.py` | Leaving out pages without staves (title pages, blank pages); putting back the bars of multi-bar rests |
 | `quality.py` | Rates each converted score OK, REVIEW or UNRELIABLE |
+| `learned_fixes.py`, `score_diff.py`, `homr_training.py` | Learning from your corrections: automatic fixes for homr's usual mistakes, and retraining homr ([homr-learning.md](homr-learning.md)) |
 | `musicxml_parser.py`, `audio_player.py`, `vst_catalog.py`, `models.py` | The window's MusicXML player and its instrument sounds |
 | `pdf_splitter.py`, `split_tool.py`, `split_window.py`, `staff_detection.py` | The PDF splitter (one PDF with several pieces into one PDF per piece) |
 | `build_exe.py` | Builds a standalone `Lento_ConvertPDF.exe` |
