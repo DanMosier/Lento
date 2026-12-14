@@ -632,6 +632,22 @@ def make_pdfs(lib: Library, musescore: str | None = None, stop: threading.Event 
     return n
 
 
+def sync_headers(lib: Library, stop: threading.Event | None = None) -> dict:
+    """Sets a few scores' title, composer and year to their catalog details (lento_library/headers.py), giving way
+    to anything asked for in the app. Returns headers.run's counts."""
+    from lento_library import headers
+
+    try:
+        n = headers.run(lib, budget_s=headers.BUDGET, stop=lambda: bool(stop and stop.is_set()) or bool(lib.requests()))
+    except Exception as e:  # noqa: BLE001 - never let it stop the watcher
+        print(f"score headers: {e}", flush=True)
+        return {"checked": 0, "changed": 0, "failed": 0, "left": 0, "error": True}
+    if n["changed"] or n["failed"]:
+        print(f"score headers: {n['changed']} set from the catalog" + (f", {n['failed']} couldn't be read" if n["failed"] else "")
+              + (f", {n['left']} to go" if n["left"] else ""), flush=True)
+    return n
+
+
 def learn_from_corrections(lib: Library, status: "Status", stop: threading.Event | None = None) -> dict:
     """Compare scores corrected or approved since last time with homr's readings (lento_library/corrections.py), for
     at most corrections.BUDGET seconds, and keep the summary in the status for Settings > Your PC."""
@@ -746,6 +762,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     next_split_auto = 0.0  # when to read new PDFs for splitting again
     next_clean = 0.0  # when to make cleaned copies of poor scans waiting in Import again
     next_pdfs = 0.0  # when to look for MusicXML without a PDF again
+    next_headers = 0.0  # when to set scores' titles and composers from the catalog again (headers.py)
     next_learn = 0.0  # when to compare corrected scores with homr's readings again (corrections.py)
     turn = 0  # which background job's turn it is, when several are due
     scans_since_index = 0  # PDFs graded since library.json was last written
@@ -889,6 +906,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     ("scan_check", next_scan_check, True),
                     ("split_auto", next_split_auto, True),
                     ("clean", next_clean, True),
+                    ("headers", next_headers, True),  # before the PDFs, so they are drawn with the new header
                     ("pdfs", next_pdfs, True),
                     ("learn", next_learn, True),
                 ) if ok and t >= when]
@@ -919,6 +937,12 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         if n["checked"]:
                             lib.write_index()  # PDF review shows the cleaned copies
                             wrote = True
+                    elif job == "headers":
+                        n = sync_headers(lib, stop)
+                        scan_left = scan_left or n["left"] > 0
+                        next_headers = time.monotonic() + (LOOKUP_RETRY if n.get("error") else 0 if n["left"] else BACKGROUND_RELOOK)
+                        if n["changed"]:
+                            next_pdfs = 0.0  # PDFs drawn from these scores are drawn again
                     elif job == "pdfs":
                         n = make_pdfs(lib, musescore, stop)
                         scan_left = scan_left or (n["left"] > 0 and not n.get("why"))
@@ -942,7 +966,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             # rebuilt above after a conversion or export, so this only fires for changes made by hand
             fp = lib.fingerprint()
             if fp != built and built is not None:  # files added, moved or renamed: grade and read the new ones soon
-                next_scan_check = next_split_auto = next_clean = next_pdfs = 0.0
+                next_scan_check = next_split_auto = next_clean = next_pdfs = next_headers = 0.0
             if fp != built and not wrote:
                 _, n = lib.write_index()
                 print(f"library changed: library.json rebuilt ({n} pieces)", flush=True)

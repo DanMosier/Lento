@@ -123,6 +123,31 @@ lento-library make-pdfs --engine verovio   # use Verovio even if MuseScore is in
 The code is `lento_library/make_pdfs.py`; the tests are `tests/library/test_make_pdfs.py`
 (`python -m pytest tests/library/test_make_pdfs.py -v`).
 
+**Score headers that match the library.** Each MusicXML's title, composer and year are set to the piece's details in
+`catalog.csv` (what Library > piece > Edit saves), so every score says the same as the library. The watcher does it
+while idle, and again whenever you edit a piece's details.
+
+- The title is printed centred at the top of the first page at **20 pt**, and "Composer (year)" on the right under it
+  at **11 pt** (MuseScore's own defaults are 22 and 11). Old title and composer text in the file goes, so it isn't
+  printed twice; other text (copyright, editor) stays.
+- Inside the file: `<work-title>` is the title (a `<movement-title>` is taken out, as the app would show it as a
+  second title), `<creator type="composer">` the composer, and the year goes in
+  `<miscellaneous-field name="year">`, since MusicXML has no field of its own for it.
+- Only what the catalog has is used: a piece with no title in the catalog keeps the title its MusicXML has.
+- Only the header changes; the notes are left byte for byte. It is not a correction, so there is no `.orig`, but the
+  header each file had before is kept in `requests/_headers.json`, and `lento-library headers --undo` puts it back.
+- PDFs Lento drew from the MusicXML are drawn again with the new header. (Verovio draws every header line at one size,
+  so Lento makes the title 1.5 times bigger on its pages, the size Verovio gives a title of its own.)
+
+```powershell
+lento-library headers --dry-run          # list what would change, change nothing
+lento-library headers                    # do them all now
+lento-library headers bach_suite-1-g     # only these pieces
+lento-library headers --undo             # put the old headers back (stop the watcher first, or it syncs them again)
+```
+
+The code is `lento_library/headers.py`; the tests are `tests/library/test_headers.py`.
+
 `convert` runs Lento_ConvertPDF (homr on the GPU) as a separate program, saves each MusicXML beside its PDF, keeps any
 MusicXML that already exists, clears the finished requests and rebuilds `library.json`. You can still use
 Lento_ConvertPDF's own window for a batch; run `lento-library build` afterwards so the app sees the results.

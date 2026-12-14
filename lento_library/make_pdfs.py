@@ -35,6 +35,7 @@ import hashlib
 import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -203,13 +204,53 @@ def verovio_pages(xml: Path) -> list[str]:
     """The score drawn by Verovio, one SVG per A4 page."""
     import verovio
 
+    from lento_library.headers import for_verovio, read_score
+
     tk = verovio.toolkit()
     tk.setOptions(VEROVIO_OPTIONS)
     data = xml.read_bytes()
+    if data[:2] == b"PK":
+        try:
+            data = read_score(xml)  # the score inside the .mxl, so its header can be drawn like any other
+        except (OSError, KeyError, ValueError):
+            pass
+    data, lento_header = for_verovio(data)
     ok = tk.loadZipDataBuffer(base64.b64encode(data).decode("ascii")) if data[:2] == b"PK" else tk.loadData(data.decode("utf-8", "replace"))
     if not ok or tk.getPageCount() < 1:
         raise ValueError("Verovio couldn't read this MusicXML")
-    return [tk.renderToSVG(i) for i in range(1, tk.getPageCount() + 1)]
+    pages = [tk.renderToSVG(i) for i in range(1, tk.getPageCount() + 1)]
+    if lento_header:
+        pages[0] = bigger_title(pages[0])
+    return pages
+
+
+_PG_HEAD = re.compile(r'class="pgHead[^"]*"')
+_ROW = re.compile(r'y="(\d+(?:\.\d+)?)"([^>]*>(?:\s*<[^>]*>)*?\s*<tspan font-size=")(\d+(?:\.\d+)?)px">')
+TITLE_SCALE = 1.5  # Verovio's own title (in a score without credits) is 1.5 times its other header text
+
+
+def bigger_title(svg: str) -> str:
+    """Verovio prints every credit at one size and leaves room for that. The first line of the page head (Lento's
+    title, see headers.for_verovio) is made TITLE_SCALE times bigger, the size Verovio gives a title of its own, and
+    the lines under it move down to make room."""
+    m = _PG_HEAD.search(svg)
+    if not m:
+        return svg
+    end = svg.find("</g>", m.end())
+    stop = end if end > 0 else len(svg)
+    head = svg[m.end(): stop]
+    rows = list(_ROW.finditer(head))
+    if not rows:
+        return svg
+    size = float(rows[0].group(3))
+    grow = size * (TITLE_SCALE - 1)
+    out, last = [], 0
+    for i, r in enumerate(rows):
+        y = float(r.group(1)) + grow * (0.8 if i == 0 else 1.0)
+        out.append(head[last: r.start()] + f'y="{round(y)}"' + r.group(2) + (f"{round(size * TITLE_SCALE)}" if i == 0 else r.group(3)) + 'px">')
+        last = r.end()
+    head = "".join(out) + head[last:]
+    return svg[: m.end()] + head + svg[stop:]
 
 
 def pages_html(pages: list[str], title: str) -> str:

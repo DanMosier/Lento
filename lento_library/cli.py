@@ -96,6 +96,12 @@
       PDF it made is made again when its MusicXML changes. Those PDFs are marked (<name>.rendered.json beside
       them) so they are never graded as scans or converted. The watcher does this on its own while idle.
 
+  lento-library headers [PIECE_ID ...] [--dry-run] [--undo] [--root FOLDER]
+      Sets each MusicXML's title, composer and year to the piece's details in catalog.csv, and prints them at the top
+      of the first page at a moderate size (title 20 pt, "Composer (year)" 11 pt). Only the header changes; the
+      header a file had before is kept in requests/_headers.json and --undo puts it back. The watcher does this on
+      its own while idle.
+
 FOLDER defaults to the current folder.
 """
 
@@ -121,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
                  "check-details", "split-scan", "scan-check", "start-fresh", "originals", "make-pdfs", "corrections",
-                 "homr-train"):
+                 "homr-train", "headers"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -191,6 +197,10 @@ def main(argv: list[str] | None = None) -> int:
                            help="which program draws the PDFs (default: MuseScore if installed, else Verovio)")
             p.add_argument("--musescore", help="the MuseScore program (default: found in the usual places)")
             p.add_argument("--dry-run", action="store_true", help="list what would be made, make nothing")
+        if name == "headers":
+            p.add_argument("piece_ids", nargs="*", help="only these pieces (default: the whole library)")
+            p.add_argument("--dry-run", action="store_true", help="list what would change, change nothing")
+            p.add_argument("--undo", action="store_true", help="put back the headers the files had before")
         if name == "corrections":
             p.add_argument("--again", action="store_true", help="compare every corrected score again, even those up to date")
             p.add_argument("--fix", nargs=2, metavar=("RULE", "on|off|auto"),
@@ -272,6 +282,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "make-pdfs":
             return make_pdfs_cmd(lib, args)
+        if args.cmd == "headers":
+            return headers_cmd(lib, args)
         if args.cmd == "corrections":
             return corrections_cmd(lib, args)
         if args.cmd == "homr-train":
@@ -942,6 +954,24 @@ def make_pdfs_cmd(lib: Library, args: argparse.Namespace) -> int:
     print(f"{n['made']} PDF(s) made, {n['refreshed']} made again, {n['failed']} failed"
           + (f", {n['adopted']} exercise PDF(s) marked as made from MusicXML" if n["adopted"] else "")
           + (f" (failures listed in requests/{make_pdfs.STATE_FILE})" if n["failed"] else ""))
+    return 1 if n["failed"] else 0
+
+
+def headers_cmd(lib: Library, args: argparse.Namespace) -> int:
+    """lento-library headers: MusicXML title, composer and year from catalog.csv (see lento_library/headers.py)."""
+    from lento_library import headers
+
+    only = args.piece_ids or None
+    if args.undo:
+        n = headers.undo(lib, only)
+        if n:
+            lib.write_index()
+        print(f"{n} score header(s) put back" + (" (the watcher syncs them again unless it is stopped)" if n else ""))
+        return 0
+    n = headers.run(lib, budget_s=None, only=only, dry_run=args.dry_run)
+    if n["changed"] and not args.dry_run:
+        lib.write_index()
+    print(f"{n['checked']} score(s) looked at, {n['changed']} {'would change' if args.dry_run else 'changed'}, {n['failed']} couldn't be read")
     return 1 if n["failed"] else 0
 
 
