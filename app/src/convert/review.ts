@@ -17,6 +17,7 @@ import { timed } from "../core/perf";
 import { beatAt, beatPlaces, type BeatPlace } from "../core/tap";
 import { DEFAULT_TEMPO, scoreText } from "../core/score";
 import { isFlagged, setSplit } from "./split-list";
+import { cropOf, openCrop } from "../import/crop";
 import { saveVerdict } from "./verdict";
 import { changeSplit, currentSplit, onSplitChanged } from "./split-store";
 import { barPage, CLEFS, INSTRUMENTS, KEYS, measureCount, measureNumber, pageXml, serialize, setClef, setInstrument, setKey, setTempo, setTime, staves, tempoAt, unknownParts, warnings, type Clef } from "./fixes";
@@ -62,6 +63,7 @@ const ui = {
   edit: $<HTMLButtonElement>("rv-edit"),
   drive: $<HTMLButtonElement>("rv-drive"),
   split: $<HTMLButtonElement>("rv-split"),
+  crop: $<HTMLButtonElement>("rv-crop"),
   flat: $<HTMLButtonElement>("rv-flat"),
   soundslice: $<HTMLButtonElement>("rv-soundslice"),
   reject: $<HTMLButtonElement>("rv-reject"),
@@ -374,7 +376,8 @@ function showSplit(): void {
   const it = items[at];
   const on = !!it?.pdf && isFlagged(currentSplit(), it.piece.id, it.pdf.name);
   ui.split.disabled = !it?.pdf;
-  ui.flat.disabled = ui.soundslice.disabled = !it?.pdf;
+  ui.flat.disabled = ui.soundslice.disabled = ui.crop.disabled = !it?.pdf;
+  ui.crop.textContent = it?.pdf && cropOf(it.pdf) ? "Crop score area ✓" : "Crop score area";
   if (flatArmed && flatArmed !== it?.pdf?.name) {
     flatArmed = "";
     ui.flat.textContent = "Send to Flat";
@@ -679,6 +682,14 @@ ui.approve.addEventListener("click", () => void decide("approved"));
 ui.reject.addEventListener("click", () => void decide("rejected"));
 ui.edit.addEventListener("click", () => void edit());
 ui.drive.addEventListener("click", () => void openDrive());
+ui.crop.addEventListener("click", () => {
+  const it = items[at];
+  if (!it?.pdf) return;
+  openCrop(it.piece, it.pdf, (said) => {
+    showSplit();
+    status(`${said} To convert it again ${said.startsWith("Crop saved") ? "with only that part" : "in full"}, tick it in the Review list and press Reconvert.`);
+  }).catch((e: Error) => status(`Couldn't open the crop window: ${e.message}`, "error"));
+});
 ui.split.addEventListener("click", toggleSplit);
 ui.flat.addEventListener("click", () => void sendToFlat());
 ui.soundslice.addEventListener("click", () => void toSoundslice());

@@ -40,6 +40,7 @@ import {
   type Step,
 } from "../core/library/details";
 import { bindOrder, order, pieceKeys } from "./order";
+import { clearCrop, cropOf, openCrop } from "./crop";
 import { cleanedPath, isApproved, sortStages, sourceLabel, toApprove, type StageLists } from "./stage";
 
 interface Host {
@@ -550,6 +551,26 @@ function details(p: Piece, c: Check | undefined): HTMLElement {
     if (p.locked) btn("Unlock", () => void send("unlock", { [p.id]: {} }).then(afterSend), "", "Have your PC look it up again (nothing changes until you approve)");
     else btn("Look it up again", () => void send("recheck", { [p.id]: {} }).then(afterSend));
     btn(p.locked ? "Save" : "Save and lock", () => void send(p.locked ? "save" : "lock", { [p.id]: toWrite(p, values_()) }).then(afterSend), "primary");
+  }
+  // Crop score area: which part of the PDF the PC converts, saved beside it (the PDF stays as it is)
+  const cropTarget = p.files.find((f) => f.kind === "pdf" && !f.musicxml && !f.rendered) ?? p.files.find((f) => f.kind === "pdf" && !f.rendered);
+  if (cropTarget) {
+    const said = (text: string) => {
+      status(text);
+      draw();
+    };
+    btn(cropOf(cropTarget) ? "Crop ✓" : "Crop…", () => void openCrop(p, cropTarget, said).catch((e: Error) => status(`Couldn't open the crop window: ${e.message}`, "error")),
+      "det-crop", "Crop score area: choose the part of the PDF to convert");
+    const c = cropOf(cropTarget);
+    if (c) {
+      const line = el("p", `Crop: your PC converts only ${c} of ${cropTarget.name}. The PDF itself isn't changed. `, "hint det-crop-note");
+      const clear = el("button", "Clear crop", "link");
+      clear.type = "button";
+      clear.addEventListener("click", () =>
+        void clearCrop(p, cropTarget).then(() => said(`Crop cleared for ${p.title}: your PC reads the whole PDF.`), (e: Error) => status(`Couldn't clear the crop: ${e.message}`, "error")));
+      line.append(clear);
+      box.append(line);
+    }
   }
   btn("Open in Drive", () => void openFolder(p), "det-drive", "Open the folder holding this PDF in Google Drive");
   const pdfNow = () => scoreFiles(p)[edition]?.pdf ?? p.files.find((f) => f.kind === "pdf")?.name;

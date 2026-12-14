@@ -145,6 +145,10 @@ body {
 .cv-failed { border-left: 4px solid var(--slightly_off); padding-left: 10px; }
 .cv-list .cv-reason { color: var(--slightly_off); }
 .cv-row small { grid-column: 2; }
+/* "Crop score area" beside a PDF waiting to convert */
+.cv-list li:has(> .cv-crop) { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; }
+.cv-crop { min-height: 40px; padding: 0 12px; }
+.cv-list small.cv-crop-note { color: var(--accent); }
 .cv-box summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-block: 10px; }
 .title { color: var(--muted); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -627,6 +631,10 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .sp-row input[type="checkbox"] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
 .sp-row input[type="text"] { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-height: 40px; }
 .sp-range { flex: none; min-height: 40px; white-space: nowrap; }
+.sp-sec { flex: 1; min-width: 0; font-weight: 600; min-height: 40px; display: flex; align-items: center; }
+.sp-row label.sp-sec { cursor: pointer; }
+/* crop mode: the sections left out are greyed and struck, so what the PC reads stands out */
+.sp.crop .sp-parts li.off .sp-sec { text-decoration: line-through; }
 .sp-file { display: block; margin: 2px 0 0 30px; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
 .sp-why { display: block; margin: 0 0 0 30px; color: var(--accent); font-size: 0.8rem; }
 .sp-join { flex: none; min-height: 40px; min-width: 40px; padding: 0 10px; }

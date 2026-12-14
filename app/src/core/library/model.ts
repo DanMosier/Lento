@@ -45,6 +45,9 @@ export interface LibraryFile {
   pdf_review?: "approved" | string;
   /** Which copy to convert, chosen in PDF review: "original" turns the converter's cleanup off. */
   pdf_use?: "original" | "cleaned" | string;
+  /** For a PDF: "Crop score area" is set (<pdf stem>.crop.json beside it): what the converter reads, in words
+   * ("pages 2-3 of 6 (part of page 2)"). The PDF itself isn't changed. */
+  crop?: string;
   /** For a PDF: the PC has read it for signs of several pieces (the split scan). */
   split_checked?: boolean;
   /** How many pieces it seems to hold, when two or more. */
