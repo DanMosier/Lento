@@ -128,6 +128,31 @@ test("batch edit: tick a whole work and change composer and opus for every movem
   await page.click("#lib-detail-close");
 });
 
+test("Shift+click ticks every piece between, and batch Delete asks first, then deletes the ticked pieces with Undo", async ({ page }, info) => {
+  await page.click("#lib-select");
+  await rows(page).nth(0).click();
+  await rows(page).nth(3).click({ modifiers: ["Shift"] });
+  await expect(page.locator("#lib-sel-count")).toHaveText("4 ticked");
+  await page.click("#lib-sel-edit");
+  const edit = page.locator("#lib-detail .lib-batch");
+  await edit.getByRole("button", { name: "Delete all 4 pieces…" }).click();
+  await expect(edit.locator(".lib-edit-ask")).toContainText("delete these 4 pieces");
+  await shot(page, "6-batch-delete-ask", info.project.name);
+  await edit.getByRole("button", { name: "Cancel" }).click();
+  expect(await sent(page)).toHaveLength(0); // nothing went before saying yes
+  await edit.getByRole("button", { name: "Delete all 4 pieces…" }).click();
+  await edit.getByRole("button", { name: "Yes, delete all 4" }).click();
+  await expect(edit.locator(".lib-edit-note")).toContainText("Deleted 4 pieces");
+  const req = (await sent(page)) as { step: string; piece: string }[];
+  expect(req.map((r) => r.step)).toEqual(Array(4).fill("delete-piece"));
+  expect(new Set(req.map((r) => r.piece)).size).toBe(4);
+  await edit.getByRole("button", { name: "Undo" }).click();
+  await expect(edit.locator(".lib-edit-note")).toContainText("All 4 are back");
+  const after = (await sent(page)) as { step: string; piece: string }[];
+  expect(after.slice(4).map((r) => r.step)).toEqual(Array(4).fill("undelete-piece"));
+  expect(after.slice(4).map((r) => r.piece)).toEqual(req.map((r) => r.piece));
+});
+
 test("Edit suggests what the library already has while typing (composer, style, level...)", async ({ page }) => {
   await rows(page).filter({ hasText: "Faure Elegie" }).click();
   await page.click("#lib-detail .lib-edit-btn");

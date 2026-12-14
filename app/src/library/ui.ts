@@ -5,7 +5,7 @@ import { fileKey, openPieceFolder, type DriveLibrary } from "../core/library/lib
 import { store } from "../core/app";
 import { allTags, approvedWord, musicxmlOf, requestName, type LibraryFile, type LibraryIndex, type Piece } from "../core/library/model";
 import { timed } from "../core/perf";
-import { cell, choices, COLUMNS, libraryRows, longDate, shortDate, sizeOf, type ColumnId, type Filters, type Row, type Sort } from "./table";
+import { cell, choices, COLUMNS, libraryRows, longDate, rangeIds, rowIds, rowKey, shortDate, sizeOf, type ColumnId, type Filters, type Row, type Sort } from "./table";
 import { scoreSize } from "../core/score-size";
 import { hearLabel, openYouTube, parseYouTube } from "../core/library/youtube";
 import { addToSetlist, createSetlist, favoriteIds, isFavorite, markPlayed, setFavorite, setlists } from "../core/library/lists";
@@ -533,10 +533,15 @@ async function editMany(pieces: Piece[]): Promise<void> {
 
 // ---- Select mode: tick pieces to edit them together or make them a work ----
 
-function tick(row: Row): void {
-  const ids = row.work ? row.work.movements.map((m) => m.id) : [row.p.id];
-  const on = !ids.every((id) => selected.has(id));
+let anchor = ""; // the row last ticked by hand, where a Shift+click range starts
+
+/** Ticks or unticks a row; with Shift, every row from the last one ticked to this one gets this row's new state. */
+function tick(row: Row, range = false): void {
+  const on = !rowIds(row).every((id) => selected.has(id));
+  const from = range && anchor ? shown.findIndex((r) => rowKey(r) === anchor) : -1;
+  const ids = from >= 0 ? rangeIds(shown, from, shown.indexOf(row)) : rowIds(row);
   for (const id of ids) on ? selected.add(id) : selected.delete(id);
+  anchor = rowKey(row);
   selectionChanged();
 }
 
@@ -555,6 +560,7 @@ function setSelecting(on: boolean): void {
   ui.selbar.hidden = !on;
   ui.table.classList.toggle("selecting", on);
   if (!on) selected.clear();
+  anchor = "";
   selectionChanged();
   fitTable();
 }
@@ -740,7 +746,11 @@ const pick = (e: Event) => {
   const r = (e.target as HTMLElement).closest<HTMLElement>(".lib-body .lib-row");
   if (!r?.dataset.i) return;
   const row = shown[Number(r.dataset.i)];
-  if (selecting) return tick(row);
+  if (selecting) {
+    const range = (e as MouseEvent).shiftKey === true;
+    if (range) window.getSelection()?.removeAllRanges(); // Shift+click would select the text in between
+    return tick(row, range);
+  }
   const onMark = !!(e.target as HTMLElement).closest(".lib-star");
   if (row.work) {
     if (onMark) return toggleWork(row.work.work.id, !row.open);
