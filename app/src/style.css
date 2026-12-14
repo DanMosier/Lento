@@ -146,8 +146,9 @@ body {
 .cv-list .cv-reason { color: var(--slightly_off); }
 .cv-row small { grid-column: 2; }
 /* "Crop score area" beside a PDF waiting to convert */
-.cv-list li:has(> .cv-crop) { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; }
-.cv-crop { min-height: 40px; padding: 0 12px; }
+.cv-list li:has(> .cv-row-acts) { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; }
+.cv-row-acts { display: flex; flex-direction: column; gap: 6px; }
+.cv-crop, .cv-split { min-height: 40px; padding: 0 12px; }
 .cv-list small.cv-crop-note { color: var(--accent); }
 .cv-box summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-block: 10px; }
