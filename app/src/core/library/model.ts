@@ -248,9 +248,12 @@ export function folderIdFromLink(text: string): string | null {
 export function musicxmlOf(f: LibraryFile): LibraryFile | null {
   if (f.kind === "musicxml") return f;
   return f.musicxml
-    ? { name: f.musicxml, kind: "musicxml", variant: f.variant, quality: f.quality, ...(f.quality_note ? { quality_note: f.quality_note } : {}), from: f.from, ...(f.review ? { review: f.review } : {}), instruments: f.instruments, bars: f.bars }
+    ? { name: f.musicxml, kind: "musicxml", variant: f.variant, quality: f.quality, ...(f.quality_note ? { quality_note: f.quality_note } : {}), from: f.from, ...(f.review ? { review: f.review } : {}), ...(f.made_by ? { made_by: f.made_by } : {}), instruments: f.instruments, bars: f.bars }
     : null;
 }
+
+/** The word for an approved score: a MusicXML put in the library by hand was imported, not approved after converting. */
+export const approvedWord = (f: LibraryFile | null | undefined): string => (f?.made_by === "added" ? "Imported" : "Approved");
 
 /** "convert__<pdf name without .pdf>.json", the file `lento-library convert` looks for. */
 export function requestName(f: LibraryFile): string {

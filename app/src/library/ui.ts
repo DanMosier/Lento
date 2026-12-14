@@ -3,7 +3,7 @@ import { $, requestOpenScore } from "../core/app";
 import { auth, cache, findLibrary, library as connect, libraryChanged, onLibraryChanged, requestedHere as requests } from "../core/library/connection";
 import { fileKey, openPieceFolder, type DriveLibrary } from "../core/library/library";
 import { store } from "../core/app";
-import { allTags, musicxmlOf, requestName, type LibraryFile, type LibraryIndex, type Piece } from "../core/library/model";
+import { allTags, approvedWord, musicxmlOf, requestName, type LibraryFile, type LibraryIndex, type Piece } from "../core/library/model";
 import { timed } from "../core/perf";
 import { cell, choices, COLUMNS, libraryRows, longDate, shortDate, sizeOf, type ColumnId, type Filters, type Row, type Sort } from "./table";
 import { scoreSize } from "../core/score-size";
@@ -619,8 +619,8 @@ function item(p: Piece): HTMLLIElement {
         q.title = "Exported from a MuseScore file, so the notes are exact";
         row.append(q);
       } else if (xml.review === "approved" || xml.review === "rejected") {
-        const q = el("span", xml.review === "approved" ? "approved" : "rejected", `rv-badge ${xml.review}`);
-        q.title = xml.review === "approved" ? "You checked this against the PDF and approved it" : "You rejected this conversion in Import › Convert › Review";
+        const q = el("span", xml.review === "approved" ? approvedWord(xml).toLowerCase() : "rejected", `rv-badge ${xml.review}`);
+        q.title = xml.review === "approved" ? xml.made_by === "added" ? "Added to the library by hand, not converted by Lento" : "You checked this against the PDF and approved it" : "You rejected this conversion in Import › Convert › Review";
         row.append(q);
       } else if (xml.quality && QUALITY[xml.quality]) {
         const q = el("span", xml.quality === "REVIEW" ? "check" : "unreliable", `quality ${xml.quality.toLowerCase()}`);
