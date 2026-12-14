@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildQueue, duration, namesOf } from "../src/convert/queue";
-import { flatOut, isOutOfCredits, pcOnline, type LibraryIndex, type PcStatus } from "../src/core/library/model";
+import { flatOut, isOutOfCredits, pcOnline, pcSeen, type LibraryIndex, type PcStatus } from "../src/core/library/model";
 
 const pdf = (id: string, extra = {}) => ({ name: `${id}__imslp.pdf`, kind: "pdf" as const, variant: "imslp", ...extra });
 const INDEX: LibraryIndex = {
@@ -100,10 +100,17 @@ describe("convert queue", () => {
     expect(v.now[1].elapsed_s).toBe(0);
   });
 
-  it("a newer watcher's heartbeat goes stale quickly even while converting; an older one gets an hour", () => {
+  it("a newer watcher's heartbeat goes late quickly even while converting, and off after 45 min; an older one gets an hour", () => {
     const later = NOW + 20 * 60_000;
-    expect(pcOnline(status(), later)).toBe(false);
-    expect(pcOnline(status({ batch: undefined }), later)).toBe(true);
+    expect(pcSeen(status(), NOW)).toBe("on");
+    expect(pcSeen(status(), later)).toBe("late");
+    expect(pcOnline(status(), later)).toBe(true); // late is most likely Google Drive behind, not a PC that's off
+    expect(pcSeen(status(), NOW + 50 * 60_000)).toBe("off");
+    expect(pcSeen(status({ batch: undefined }), later)).toBe("on");
+    expect(pcSeen(status({ batch: undefined }), NOW + 50 * 60_000)).toBe("on");
+    expect(pcSeen(status({ batch: undefined }), NOW + 61 * 60_000)).toBe("off");
+    expect(pcSeen(status({ state: "stopped" }), NOW)).toBe("off");
+    expect(pcSeen(status({ heartbeat: "garbage" }), NOW)).toBe("off");
   });
 
   it("formats durations", () => {

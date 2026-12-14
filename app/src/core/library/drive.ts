@@ -39,11 +39,14 @@ export class Drive {
     return res;
   }
 
-  /** The file or folder called `name` directly inside `folderId`, or null. */
-  async child(folderId: string, name: string): Promise<DriveFile | null> {
+  /**
+   * The file or folder called `name` directly inside `folderId`, or null. The most recently changed one if there are
+   * several. `fresh` skips the browser's HTTP cache (for files the PC rewrites every few seconds).
+   */
+  async child(folderId: string, name: string, fresh = false): Promise<DriveFile | null> {
     const q = `'${quote(folderId)}' in parents and name = '${quote(name)}' and trashed = false`;
-    const url = `${API}?${new URLSearchParams({ q, fields: `files(${FIELDS})`, pageSize: "10", supportsAllDrives: "true", includeItemsFromAllDrives: "true" })}`;
-    const { files } = (await (await this.request(url)).json()) as { files: DriveFile[] };
+    const url = `${API}?${new URLSearchParams({ q, fields: `files(${FIELDS})`, orderBy: "modifiedTime desc", pageSize: "10", supportsAllDrives: "true", includeItemsFromAllDrives: "true" })}`;
+    const { files } = (await (await this.request(url, fresh ? { cache: "no-store" } : {})).json()) as { files: DriveFile[] };
     return files[0] ?? null;
   }
 
@@ -158,8 +161,9 @@ export class Drive {
     });
   }
 
-  async download(id: string): Promise<ArrayBuffer> {
-    return (await this.request(`${API}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`)).arrayBuffer();
+  /** A file's bytes. `fresh` skips the browser's HTTP cache. */
+  async download(id: string, fresh = false): Promise<ArrayBuffer> {
+    return (await this.request(`${API}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`, fresh ? { cache: "no-store" } : {})).arrayBuffer();
   }
 
   /** A file's bytes from `from` to its end (the tail of a log), so a long file isn't fetched whole. */

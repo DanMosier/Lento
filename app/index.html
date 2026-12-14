@@ -690,7 +690,18 @@
           <span id="set-pc-text">Connect your Google Drive library above to see which PC works for it.</span>
           <span id="set-pc-beat" class="pc-beat" aria-hidden="true" hidden></span>
         </div>
-        <div class="tools"><button id="set-pc-check" type="button">Check now</button><a id="set-log-open" class="button" target="_blank" rel="noopener" hidden>Open log in Drive</a><a class="button" href="https://github.com/DanMosier/Lento/blob/main/docs/pc-setup.md" target="_blank" rel="noopener">PC setup guide</a></div>
+        <div class="tools"><button id="set-pc-check" type="button">Check now</button><button id="set-pc-restart" type="button">Restart PC watcher</button><a id="set-log-open" class="button" target="_blank" rel="noopener" hidden>Open log in Drive</a><a class="button" href="https://github.com/DanMosier/Lento/blob/main/docs/pc-setup.md" target="_blank" rel="noopener">PC setup guide</a></div>
+        <p id="set-pc-asked" class="hint" role="status"></p>
+        <details class="advanced pc-help">
+          <summary>PC looks off?</summary>
+          <p class="hint">Your PC reports in through Google Drive. When Drive for Desktop on the PC is busy uploading big files it can fall many minutes behind, so the app says “Waiting for Google Drive” instead of calling the PC off. It only counts as off after 45 minutes without a word.</p>
+          <ul class="hint">
+            <li><strong>Check now</strong> reads the newest status straight from Drive, and looks once more a few seconds later.</li>
+            <li><strong>Restart PC watcher</strong> asks a running watcher to start afresh and report in at once.</li>
+            <li>On the PC, click the Google Drive icon by the clock: if it says it's still syncing, the app catches up when it's done. Quitting and reopening Google Drive there gets a stuck upload going again.</li>
+            <li>No Lento icon by the clock means the watcher isn't running. Start it from PowerShell on the PC with:<br><code>Start-Process wscript.exe "`"$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\Lento library watcher.vbs`""</code></li>
+          </ul>
+        </details>
         <div class="pc-log">
           <div class="pc-log-head"><strong>Watcher log</strong><span id="set-log-when"></span><button id="set-log-refresh" type="button" class="small">Refresh</button></div>
           <ol id="set-log" class="pc-log-lines" tabindex="0" aria-label="The last 200 lines of your PC's watcher log, newest at the bottom"></ol>

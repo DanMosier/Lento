@@ -62,6 +62,9 @@ export interface LibraryFile {
   engine?: string;
 }
 
+/** requests/_restart.json: the app asks the PC's watcher to restart itself (lento_library/watch.py restart_asked). */
+export const PC_RESTART = "_restart.json";
+
 /** requests/_status.json, written by `lento-library watch` on the PC. */
 export interface PcStatus {
   pc: string;
@@ -122,13 +125,30 @@ export interface HomrLearning {
   worth_from: number;
 }
 
-/** Is the watcher running? It writes a heartbeat on every look, so a stale one means the PC is off or it stopped. */
-export function pcOnline(s: PcStatus, now = Date.now()): boolean {
-  if (s.state === "stopped") return false;
+/**
+ * How long a heartbeat may be missing before the PC counts as off. Google Drive for Desktop on the PC can fall well
+ * behind on uploading (20+ minutes seen while it was busy with big files), so the app's copy of _status.json can be old
+ * while the watcher is fine. Until this long, an old heartbeat only means "late": not heard from lately.
+ */
+export const PC_OFF_AFTER_MS = 45 * 60_000;
+
+/** on: heard from recently. late: not heard from for a while, most likely Google Drive behind. off: stopped, or silent too long. */
+export type PcSeen = "on" | "late" | "off";
+
+export function pcSeen(s: PcStatus, now = Date.now()): PcSeen {
+  if (s.state === "stopped") return "off";
   const age = now - Date.parse(s.heartbeat);
+  if (!Number.isFinite(age)) return "off";
   const looks = Math.max(3, 3 * (s.interval_s || 30)) * 1000 + 120_000;
   // newer watchers renew the heartbeat during a conversion; older ones hold it, so allow an hour for those
-  return age < (s.state === "converting" && !s.batch ? 3600_000 : looks);
+  const fresh = s.state === "converting" && !s.batch ? 3600_000 : looks;
+  if (age < fresh) return "on";
+  return age < Math.max(fresh, PC_OFF_AFTER_MS) ? "late" : "off";
+}
+
+/** Is the watcher (probably) running? "Late" counts: a slow Google Drive upload isn't a PC that's off. */
+export function pcOnline(s: PcStatus, now = Date.now()): boolean {
+  return pcSeen(s, now) !== "off";
 }
 
 export interface Piece {

@@ -8,7 +8,7 @@ import { $, store } from "../core/app";
 import { library, libraryChanged, onLibraryChanged, reconvertHere, requestedHere, reviewedHere } from "../core/library/connection";
 import { timed } from "../core/perf";
 import type { LibraryFile, LibraryIndex, Piece } from "../core/library/model";
-import { approvedWord, flatOut, fold, isOutOfCredits, musicxmlOf, pcOnline, requestName, requestNameOf, type PcStatus } from "../core/library/model";
+import { approvedWord, flatOut, fold, isOutOfCredits, musicxmlOf, pcOnline, pcSeen, requestName, requestNameOf, type PcStatus } from "../core/library/model";
 import { applyPriority, buildQueue, duration, item, namesOf, tidyPriority, type Names, type QueueItem } from "./queue";
 import type { ReviewItem } from "./review";
 import { saveVerdict, type Verdict } from "./verdict";
@@ -735,9 +735,10 @@ function showPc(s: PcStatus | null): void {
     line('To convert automatically whenever the PC is on, run "lento-library watch --install" once in the library folder.', "hint");
     return;
   }
-  const online = pcOnline(s);
-  ui.pc.dataset.state = online ? s.state : "offline";
-  if (!online) line(`${s.pc || "Your PC"} is off or not watching (last seen ${ago(s.heartbeat)}). Queued PDFs convert when it's back.`);
+  const seen = pcSeen(s);
+  ui.pc.dataset.state = seen === "on" ? s.state : seen === "late" ? "late" : "offline";
+  if (seen === "off") line(`${s.pc || "Your PC"} is off or not watching (last seen ${ago(s.heartbeat)}). Queued PDFs convert when it's back.`);
+  else if (seen === "late") line(`Haven't heard from ${s.pc || "your PC"} for ${ago(s.heartbeat).replace(" ago", "")}: Google Drive on it is most likely behind on uploading. Queued PDFs still convert.`);
   else if (s.state === "converting") {
     const now = (s.current_files ?? (s.current ? s.current.split(", ") : [])).map((n) => item(n, names).title).join(", ");
     line(`${s.pc || "Your PC"} is converting ${now}${s.queue.length ? `, ${s.queue.length} more after that` : ""}.`);

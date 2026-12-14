@@ -1,6 +1,6 @@
 /** A library folder in Google Drive: reads library.json and fetches files, keeping offline copies. */
 import { Drive, type DriveFile, type FileCache } from "./drive";
-import { parseIndex, requestName, requestNameOf, type LibraryFile, type LibraryIndex, type PcStatus, type Piece } from "./model";
+import { PC_RESTART, parseIndex, requestName, requestNameOf, type LibraryFile, type LibraryIndex, type PcStatus, type Piece } from "./model";
 
 export const INDEX_KEY = "library.json";
 /** The PC watcher's log, in requests/ (written by lento_library/watch.py). */
@@ -164,14 +164,28 @@ export class DriveLibrary {
     return { removed, failed };
   }
 
-  /** What the PC's watcher last reported, or null if it has never run. Always fetched fresh. */
+  /** What the PC's watcher last reported, or null if it has never run. Always fetched fresh, past any cache. */
   async pcStatus(): Promise<PcStatus | null> {
     const requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
     if (!requests) return null;
     this.ids.set("requests", requests);
-    const f = await this.drive.child(requests, "_status.json");
+    const f = await this.drive.child(requests, "_status.json", true);
     if (!f) return null;
-    return JSON.parse(new TextDecoder().decode(await this.drive.download(f.id))) as PcStatus;
+    return JSON.parse(new TextDecoder().decode(await this.drive.download(f.id, true))) as PcStatus;
+  }
+
+  /**
+   * Asks the PC's watcher to restart itself (requests/_restart.json). It looks for the request every 30 s or so once
+   * Google Drive has brought it over, then starts again and reports in at once. Nothing happens if it isn't running.
+   */
+  async askPcRestart(): Promise<void> {
+    let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+    if (!requests) requests = (await this.drive.create(this.rootId, "requests")).id;
+    this.ids.set("requests", requests);
+    const body = { asked: new Date().toISOString(), from: "app" };
+    const had = await this.drive.child(requests, PC_RESTART, true);
+    if (had) await this.drive.update(had.id, body);
+    else await this.drive.create(requests, PC_RESTART, body);
   }
 
   /**
