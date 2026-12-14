@@ -13,7 +13,7 @@ from typing import Callable
 
 from dataclasses import replace
 
-from . import agreement, cleanup
+from . import agreement, cleanup, crop
 from .audiveris_runner import check_audiveris, discover_audiveris, run_audiveris
 from .homr_runner import (
     EngineAvailability,
@@ -316,7 +316,11 @@ def convert_single_pdf(
     try:
         if config.overwrite_existing or not target.is_file():
             with tempfile.TemporaryDirectory(prefix="lento_clean_", ignore_cleanup_errors=True) as tmp:
-                source, cleaned = cleanup.prepare(item.pdf_path, Path(tmp), config.cleanup)
+                # "Crop score area" in the app: read a temporary copy of only the parts kept (crop.py)
+                cropped = crop.prepare(item.pdf_path, Path(tmp))
+                if cropped:
+                    print(f"      reading only the cropped area: {cropped.note}", flush=True)
+                source, cleaned = cleanup.prepare(cropped.path if cropped else item.pdf_path, Path(tmp), config.cleanup)
                 if cleaned:
                     print(f"      {cleaned}", flush=True)
                 if len(order) == 1:
@@ -333,6 +337,9 @@ def convert_single_pdf(
                     cross_check(item, source, target, config, known)
                 elif cleaned:
                     write_report(target, item.quality)
+                if cropped:
+                    note_crop(item.quality, cropped)
+                    write_report(target, item.quality)
                 write_source(target, item.engine_used)
         item.output_musicxml_path = target
         item.status = "converted"
@@ -346,6 +353,13 @@ def convert_single_pdf(
         item.duration_sec = time.perf_counter() - start_t
 
     return item
+
+
+def note_crop(report: QualityReport, cropped: crop.Cropped) -> None:
+    """Puts the page numbers in a reading of a cropped copy back to the original PDF's, and says what was read."""
+    report.problems = [crop.map_pages(p, cropped.pages) for p in report.problems]
+    report.problems.insert(0, f"read only the cropped area: {cropped.note}")
+    report.crop = {"pages": cropped.pages}
 
 
 def write_source(target: Path, engine: str) -> None:

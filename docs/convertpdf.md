@@ -223,6 +223,17 @@ Adding an engine later: its runner here, its name in `VALID_ENGINES` (`models.py
   readings are compared bar by bar. Bars they read differently get check marks, and a run of bars only one engine read
   means a line is probably missing. It takes about twice as long.
 
+## Crop score area (reading only part of a PDF)
+
+In the app, **Crop** beside a PDF in Import › Convert (also **Crop…** in PDF review, and **Crop score area** under
+More in the Review window) opens the PDF's pages the way the splitter does. Cut between lines of music, untick the
+sections to skip and press **Save crop**. That saves a small note beside the PDF, `<pdf stem>.crop.json`. When it
+converts the PDF, the converter (`crop.py`) reads a temporary copy holding only the ticked sections, cut the same way
+the splitter cuts a page (smaller page boxes, so nothing is redrawn). The PDF in the library is never changed. Page
+numbers in the quality report are put back to the original PDF's, and the report starts with "read only the cropped
+area: pages ...". Clear crop (or ticking every section) reads the whole PDF again. A crop on a PDF that already has
+MusicXML applies when you Reconvert it.
+
 ## Flat, the paid online engine
 
 Flat (flat.io) reads PDFs online; each page costs a Flat credit (about 10 to 33 cents). Put your Flat API token in

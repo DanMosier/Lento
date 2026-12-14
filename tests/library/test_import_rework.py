@@ -143,6 +143,17 @@ def test_index_reads_the_approval_and_checks(tmp_path: Path) -> None:
     assert "split_pieces" not in entry
 
 
+def test_index_shows_the_crop_note_until_it_is_cleared(tmp_path: Path) -> None:
+    f = folder(tmp_path)
+    note = f / f"{PID}__barenreiter.crop.json"
+    note.write_text(json.dumps({"status": "set", "pages": 6, "keep": [{"start": 2, "startY": 0.4, "end": 3, "endY": 1}]}))
+    entry = next(p for p in Library(tmp_path).index()["pieces"] if p["id"] == PID)["files"][0]
+    assert entry["crop"] == "pages 2-3 of 6 (part of page 2)"
+    note.write_text(json.dumps({"status": "cleared"}))
+    entry = next(p for p in Library(tmp_path).index()["pieces"] if p["id"] == PID)["files"][0]
+    assert "crop" not in entry
+
+
 # ---- Prioritize ----
 
 

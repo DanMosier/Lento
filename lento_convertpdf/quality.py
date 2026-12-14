@@ -50,6 +50,8 @@ class QualityReport:
     crosscheck: dict[str, Any] = field(default_factory=dict)
     # mistakes homr keeps making that were put right (learned_fixes.py): [{"rule", "bars", "text", ...}]
     learned_fixes: list[dict[str, Any]] = field(default_factory=list)
+    # read from a cropped copy ("Crop score area", crop.py): {"pages": the original page of each page read}
+    crop: dict[str, Any] = field(default_factory=dict)
 
     @property
     def summary(self) -> str:
@@ -81,6 +83,7 @@ class QualityReport:
             **({"engines_tried": self.engines_tried} if self.engines_tried else {}),
             **({"crosscheck": self.crosscheck} if self.crosscheck else {}),
             **({"learned_fixes": self.learned_fixes} if self.learned_fixes else {}),
+            **({"crop": self.crop} if self.crop else {}),
             "summary": self.summary,
         }
 

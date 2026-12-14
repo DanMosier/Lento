@@ -22,6 +22,7 @@ import { approvedHere, deletedHere } from "../import/approved";
 import { isApproved, sourceLabel, tidyApproved } from "../import/stage";
 import { renderLive } from "./live";
 import { bindOrder, fileKeys, order, qualityRank, qualityVerdict, type Keys } from "../import/order";
+import { cropLine, openCrop } from "../import/crop";
 
 const SHOWN = 200;
 const PDF_KEYS = fileKeys<{ piece: Piece; file: LibraryFile }>();
@@ -141,6 +142,8 @@ function checkRow(it: Item, sel: Map<string, Item>, sub: string, onChange: () =>
       row.append(Object.assign(document.createElement("small"), { className: "cv-scan-note", textContent: scan.note }));
   }
   if (warn) row.append(Object.assign(document.createElement("small"), { className: "cv-reason", textContent: warn }));
+  const cropped = cropLine(it.file);
+  if (cropped) row.append(Object.assign(document.createElement("small"), { className: "cv-crop-note", textContent: cropped }));
   const box = document.createElement("input");
   box.type = "checkbox";
   box.checked = sel.has(requestName(it.file));
@@ -153,8 +156,24 @@ function checkRow(it: Item, sel: Map<string, Item>, sub: string, onChange: () =>
   const lab = document.createElement("label");
   lab.className = "cv-row";
   lab.append(box, ...Array.from(row.childNodes));
-  row.replaceChildren(lab);
+  // choose which part of the PDF the PC converts (a temporary copy is read; the PDF stays as it is)
+  const crop = Object.assign(document.createElement("button"), { type: "button", className: "cv-crop", textContent: cropped ? "Crop ✓" : "Crop" });
+  crop.title = "Crop score area: choose the part of the PDF to convert";
+  crop.setAttribute("aria-label", `Crop score area of ${t}`);
+  crop.addEventListener("click", () => void cropFile(it));
+  row.replaceChildren(lab, crop);
   return row;
+}
+
+async function cropFile(it: Item): Promise<void> {
+  try {
+    await openCrop(it.piece, it.file, (said) => {
+      status(said);
+      render();
+    });
+  } catch (e) {
+    status(`Couldn't open the crop window: ${(e as Error).message}`, "error");
+  }
 }
 
 /** Keeps only the selected items still on offer, matched by file name (rows are rebuilt on every render). */
