@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from lento_library.instruments import MAX_LISTED, instrumentation, read_instruments
+
 ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*(_[a-z0-9]+(-[a-z0-9]+)*){1,2}$")
 VARIANT_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 COLUMNS = ["piece_id", "file", "variant", "composer", "title", "catalog_no",
@@ -280,6 +282,7 @@ class Library:
             from_musescore = {p.stem for p in folder.iterdir() if p.is_file() and p.suffix.lower() in MUSESCORE}
             xml_by_stem = {p.stem: p for p in on_disk if KINDS[p.suffix.lower()] == "musicxml"}
             files = []
+            scored: list[tuple[list[str], str]] = []  # each MusicXML's (instruments, ensemble)
             paired: set[str] = set()
             for p in on_disk:
                 if KINDS[p.suffix.lower()] != "pdf":
@@ -300,6 +303,7 @@ class Library:
                     found.note(xml, entry, "musicxml_discovered")
                     size = sizes.of(xml)
                     software = size.pop("software", "")
+                    scored.append((size.pop("names", []), size.pop("ensemble", "")))
                     entry.update(size)
                     add_source(entry, folder / f"{xml.stem}{SOURCE_SUFFIX}", software, p.stem in from_musescore,
                                folder / f"{xml.stem}.quality.json", has_pdf=True)
@@ -329,6 +333,7 @@ class Library:
                     found.note(x, entry, "discovered")
                     size = sizes.of(x)
                     software = size.pop("software", "")
+                    scored.append((size.pop("names", []), size.pop("ensemble", "")))
                     entry.update(size)
                     add_source(entry, folder / f"{x.stem}{SOURCE_SUFFIX}", software, x.stem in from_musescore,
                                folder / f"{x.stem}.quality.json", has_pdf=False)
@@ -359,7 +364,12 @@ class Library:
                     piece[k] = v
             if tags:
                 piece["tags"] = tags
-            if not piece.get("instrumentation"):  # not in the catalog yet: what the PDFs' own words name, marked a guess
+            if not piece.get("instrumentation"):  # not in the catalog yet: what its MusicXML names, marked as read
+                read = piece_instrumentation(scored)
+                if read:
+                    piece["instrumentation"] = read
+                    piece["instrumentation_from_musicxml"] = True
+            if not piece.get("instrumentation"):  # nor in a MusicXML: what the PDFs' own words name, marked a guess
                 named = [n for f in files for n in f.get("scan_instruments", [])]
                 if named:
                     piece["instrumentation"] = ", ".join(dict.fromkeys(named))
@@ -708,8 +718,9 @@ _MEASURE = re.compile(rb"<measure[\s>/]([^>]*)")
 _SOFTWARE = re.compile(rb"<software>([^<]*)</software>")
 
 
-def score_size(path: Path) -> dict[str, int]:
-    """{"instruments": parts in the score, "bars": bars in its first part (a pickup bar not counted)}, or {} if
+def score_size(path: Path) -> dict:
+    """{"instruments": parts in the score, "bars": bars in its first part (a pickup bar not counted), "software",
+    "names": its instruments in score order (up to MAX_LISTED + 1, enough to know it is "Multiple"), "ensemble"}, or {} if
     the file can't be read. Counted from the raw text, which is much faster than parsing a big orchestral score."""
     import zipfile
 
@@ -734,7 +745,21 @@ def score_size(path: Path) -> dict[str, int]:
     first = data[start.end(): end if end > 0 else len(data)]
     bars = sum(1 for m in _MEASURE.finditer(first) if b'implicit="yes"' not in m.group(1))
     soft = _SOFTWARE.search(data[:8000])
-    return {"instruments": parts, "bars": bars, "software": soft.group(1).decode("utf-8", "replace").strip()[:60] if soft else ""}
+    software = soft.group(1).decode("utf-8", "replace").strip()[:60] if soft else ""
+    names, ensemble = read_instruments(data, software)
+    return {"instruments": parts, "bars": bars, "software": software, "names": names[:MAX_LISTED + 1], "ensemble": ensemble}
+
+
+def piece_instrumentation(scored: list[tuple[list[str], str]]) -> str:
+    """One piece's instrumentation from all its MusicXML files (a cello part and a piano score, say): the first
+    ensemble any of them names; else the instruments in score order when one file holds them all, or A-Z when
+    they come from separate files, which give no order between them."""
+    ensemble = next((e for _, e in scored if e), "")
+    names = list(dict.fromkeys(n for ns, _ in scored for n in ns))
+    whole = any(set(names) <= set(ns) for ns, _ in scored)
+    if whole:
+        names = next(ns for ns, _ in scored if set(names) <= set(ns))
+    return instrumentation(names, ensemble, ordered=whole)
 
 
 class SizeCache:
@@ -757,9 +782,9 @@ class SizeCache:
         key = f"{p.parent.name}/{p.name}"
         stamp = [st.st_size, st.st_mtime_ns]
         hit = self.old.get(key)
-        if isinstance(hit, dict) and hit.get("stamp") == stamp and isinstance(hit.get("software"), str):
+        if isinstance(hit, dict) and hit.get("stamp") == stamp and isinstance(hit.get("software"), str) and isinstance(hit.get("names"), list):
             size = {k: hit[k] for k in ("instruments", "bars") if isinstance(hit.get(k), int)}
-            size["software"] = hit["software"]
+            size.update(software=hit["software"], names=[str(n) for n in hit["names"]], ensemble=str(hit.get("ensemble") or ""))
         else:
             size = score_size(p)
         self.new[key] = {"stamp": stamp, **size}
