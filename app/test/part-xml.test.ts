@@ -42,6 +42,6 @@ describe("part choice", () => {
   it("cleans a saved choice against the score", () => {
     expect(cleanChoice(parts, { practise: "P2", shown: ["P3", "P9"] })).toEqual({ practise: "P2", shown: ["P2", "P3"] });
     expect(cleanChoice(parts, { practise: "P9", shown: [] })).toBeNull();
-    expect(choiceLabel(parts, { practise: "P2", shown: ["P2", "P3"] })).toBe("Cello + 1");
+    expect(choiceLabel(parts, { practise: "P2", shown: ["P2", "P3"] })).toBe(`Cello + ${parts.length - 1}`); // every part is heard by default
   });
 });

@@ -186,7 +186,17 @@ input[type="number"] { width: 5.5em; padding: 6px 8px; min-height: 36px; }
 .parts-head, .parts-row { display: grid; grid-template-columns: 1fr 64px 48px 48px; align-items: center; column-gap: 4px; }
 .parts-head { color: var(--muted); font-size: 0.85rem; padding: 0 4px; }
 .parts-head span:not(:first-child), .parts-row input, .parts-row .parts-hear { justify-self: center; }
-.parts-row .parts-name { padding: 6px 0; overflow-wrap: anywhere; }
+.parts-row .parts-name { padding: 6px 0; overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.parts-bulk { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; align-items: center; }
+.parts-bulk .button { min-height: 40px; padding: 0 6px; }
+#parts-sel { grid-column: 1 / 3; }
+.parts-sel-n { grid-column: 3 / 5; color: var(--muted); font-size: 0.9rem; text-align: center; }
+@media (max-height: 500px) {
+  /* phone on its side: one row of bulk buttons and no hint, so the parts list keeps room */
+  .parts-dialog .hint { display: none; }
+  .parts-bulk { grid-template-columns: auto auto repeat(4, 1fr); }
+  #parts-sel, .parts-sel-n { grid-column: auto; }
+}
 .parts-hear { width: 44px; height: 40px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--accent); cursor: pointer; }
 .parts-hear .off, .parts-hear[aria-pressed="false"] .on { display: none; }
 .parts-hear[aria-pressed="false"] { color: var(--muted); }

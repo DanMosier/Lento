@@ -9,12 +9,12 @@ const parts = [
 ] as unknown as Parameters<typeof cleanChoice>[0];
 
 describe("part mute and volume", () => {
-  it("hears the practised and shown parts by default, as before", () => {
+  it("hears every part by default, shown or not", () => {
     const c: PartChoice = { practise: "P2", shown: ["P1", "P2"] };
     expect(heard(c, "P2")).toBe(true);
     expect(heard(c, "P1")).toBe(true);
-    expect(heard(c, "P3")).toBe(false);
-    expect(heardOthers(parts, c)).toEqual(["P1"]);
+    expect(heard(c, "P3")).toBe(true);
+    expect(heardOthers(parts, c)).toEqual(["P1", "P3"]);
   });
 
   it("hears a part without showing it, and mutes a shown one, independently", () => {
@@ -27,7 +27,7 @@ describe("part mute and volume", () => {
   });
 
   it("can mute your own part, and treats volume 0 as silent", () => {
-    const c: PartChoice = { practise: "P2", shown: ["P2"], mix: { P2: { muted: true }, P1: { volume: 0, muted: false } } };
+    const c: PartChoice = { practise: "P2", shown: ["P2"], mix: { P2: { muted: true }, P1: { volume: 0, muted: false }, P3: { muted: true } } };
     expect(partGain(c, "P2")).toBe(0);
     expect(heardOthers(parts, c)).toEqual([]);
   });
