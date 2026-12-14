@@ -222,12 +222,37 @@ test("the PDF splitter splits a PDF from this device into pieces", async ({ page
   if (!(await page.locator("#cv-split").isVisible())) await page.evaluate(() => (document.getElementById("cv-split") as HTMLDialogElement).showModal());
   await page.setInputFiles("#cv-split-file", { name: "two-pieces.pdf", mimeType: "application/pdf", buffer: pdfBytes(3) });
   await expect(page.locator("#sp .sp-page")).toHaveCount(3, { timeout: 20_000 });
-  await page.locator("#sp .sp-page").nth(2).click(); // a second piece starts on page 3
+  await splitAtTop(page, 3); // a second piece starts on page 3
   await expect(page.locator("#sp-parts li")).toHaveCount(2);
   await expect(page.locator("#sp-download")).toHaveText("Download 2 PDFs");
+  await expect(page.locator("#sp .sp-open")).toHaveCount(0); // no ✂ button: tapping the page opens it
+  // the Piece tag sits at the top of the page it starts on
+  const cell = (await page.locator('#sp .sp-page[data-page="3"] .sp-thumb').boundingBox())!;
+  const tag = (await page.locator('#sp .sp-page[data-page="3"] .sp-mark').boundingBox())!;
+  expect(tag.y - cell.y).toBeLessThan(cell.height / 4);
+  // the list of pieces folds down to its title bar, for more room for the pages, and stays folded next time
+  const box = (await page.locator(".sp-parts-box").boundingBox())!.height;
+  await expect(page.locator(".sp-fold")).toHaveText("Hide ▾");
+  await page.click("#sp-parts-title");
+  await expect(page.locator("#sp-parts")).toBeHidden();
+  await expect(page.locator(".sp-fold")).toHaveText("Show ▴");
+  // (a phone on its side keeps the buttons beside the list, so the row stays their height)
+  if (page.viewportSize()!.height > 500) await expect.poll(async () => (await page.locator(".sp-parts-box").boundingBox())!.height).toBeLessThan(box - 20);
+  expect(await page.evaluate(() => localStorage.getItem("lento.split.piecesOpen"))).toBe("false");
+  await page.click("#sp-parts-title");
+  await expect(page.locator("#sp-parts")).toBeVisible();
   await page.click("#sp-close");
   await expect(page.locator("#sp")).toBeHidden();
 });
+
+/** Opens page `n` of the splitter large, splits at its top, and goes back to the pages. */
+async function splitAtTop(page: Page, n: number) {
+  await page.locator(`#sp .sp-page[data-page="${n}"]`).click();
+  await expect(page.locator("#sp-view")).toBeVisible();
+  await page.click("#sp-top");
+  await expect(page.locator("#sp-top")).toHaveText("✓ Split at top of this page");
+  await page.click("#sp-view-done");
+}
 
 async function openSplitterWith(page: Page, name: string, buffer: Buffer) {
   await page.click("#cv-tab-review");
@@ -252,7 +277,7 @@ test("the PDF splitter suggests where pieces start, inside pages too", async ({ 
 test("the page view adds, moves and removes a cut inside a page", async ({ page }) => {
   await openSplitterWith(page, "book.pdf", Buffer.from(sheetPdf(3)));
   await expect(page.locator("#sp .sp-page")).toHaveCount(3, { timeout: 20_000 });
-  await page.click('#sp .sp-page[data-page="2"] .sp-open');
+  await page.click('#sp .sp-page[data-page="2"]'); // tapping a page opens it large
   await expect(page.locator("#sp-view")).toBeVisible();
   await expect(page.locator("#sp-view-page")).toHaveText("Page 2 of 3");
   const sheet = page.locator("#sp-sheet");
@@ -341,7 +366,7 @@ async function splitFlagged(page: Page): Promise<string> {
 
 test("after saving a split, it offers a collection of the pieces, named after the PDF", async ({ page }) => {
   const title = await splitFlagged(page);
-  await page.locator("#sp .sp-page").nth(2).click(); // a second piece starts on page 3
+  await splitAtTop(page, 3); // a second piece starts on page 3
   await expect(page.locator("#sp-collect")).toBeHidden();
   await page.click("#sp-save");
   await expect(page.locator("#sp-status")).toContainText("Saved 2 PDFs");
@@ -363,7 +388,7 @@ test("after saving a split, it offers a collection of the pieces, named after th
 
 test("after saving a split, it can make the pieces movements of one work instead", async ({ page }) => {
   const title = await splitFlagged(page);
-  await page.locator("#sp .sp-page").nth(2).click();
+  await splitAtTop(page, 3);
   await page.click("#sp-save");
   await expect(page.locator("#sp-collect")).toBeVisible();
   await page.click('#sp-collect button:has-text("Movements of one work")');
@@ -381,7 +406,7 @@ test("after saving a split, it can make the pieces movements of one work instead
 
 test("No thanks leaves the split without a collection", async ({ page }) => {
   await splitFlagged(page);
-  await page.locator("#sp .sp-page").nth(1).click();
+  await splitAtTop(page, 2);
   await page.click("#sp-save");
   await expect(page.locator("#sp-collect")).toBeVisible();
   await page.click('#sp-collect button:has-text("No thanks")');
@@ -396,7 +421,7 @@ const sentSteps = (page: Page) => page.evaluate(() => ((window as unknown as { _
 test("after saving a split, the PC is asked to move the original out of the library", async ({ page }) => {
   await splitFlagged(page);
   await expect(page.locator("#sp-move")).toBeChecked();
-  await page.locator("#sp .sp-page").nth(2).click();
+  await splitAtTop(page, 3);
   await page.click("#sp-save");
   await expect(page.locator("#sp-status")).toContainText("Originals (pre-split)");
   const sent = (await sentSteps(page)).filter((r) => r.step === "move");
@@ -408,7 +433,7 @@ test("after saving a split, the PC is asked to move the original out of the libr
 test("unticking Move the original keeps it in the library, and is remembered", async ({ page }) => {
   await splitFlagged(page);
   await page.uncheck("#sp-move");
-  await page.locator("#sp .sp-page").nth(2).click();
+  await splitAtTop(page, 3);
   await page.click("#sp-save");
   await expect(page.locator("#sp-status")).toContainText("Saved 2 PDFs");
   await expect(page.locator("#sp-status")).not.toContainText("Originals");

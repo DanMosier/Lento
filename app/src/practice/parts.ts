@@ -14,15 +14,14 @@ export interface PartMix {
 export interface PartChoice {
   practise: string; // part id
   shown: string[]; // part ids to draw, in score order; includes `practise`
-  mix?: Record<string, PartMix>; // by part id; a part with no entry is heard if shown (see `heard`)
+  mix?: Record<string, PartMix>; // by part id; a part with no entry is heard (see `heard`)
 }
 
 export const MAX_VOLUME = 150;
 
-/** Whether a part sounds in playback: as set in the picker, or else only if it's the practised part or shown. */
+/** Whether a part sounds in playback: as set in the picker, or else yes (a new score plays every part). */
 export function heard(c: PartChoice, id: string): boolean {
-  const m = c.mix?.[id]?.muted;
-  return m === undefined ? id === c.practise || c.shown.includes(id) : !m;
+  return !c.mix?.[id]?.muted;
 }
 
 /** A part's volume as a gain, 1 = the usual level (0 when muted). */
@@ -56,6 +55,8 @@ export function pickParts(parts: PartInfo[], initial: PartChoice): Promise<PartC
   const rows = parts.map((p) => {
     const radio = Object.assign(document.createElement("input"), { type: "radio", name: "practise", value: p.id, checked: p.id === practise });
     const box = Object.assign(document.createElement("input"), { type: "checkbox", value: p.id, checked: shown.has(p.id) || p.id === practise });
+    const sel = Object.assign(document.createElement("input"), { type: "checkbox", className: "parts-sel" });
+    sel.setAttribute("aria-label", `Select ${p.name}`);
     radio.setAttribute("aria-label", `Practise ${p.name}`);
     box.setAttribute("aria-label", `Show ${p.name}`);
     const hear = Object.assign(document.createElement("button"), { type: "button", className: "parts-hear", innerHTML: SPEAKER, title: "Hear this part in playback" });
@@ -67,27 +68,43 @@ export function pickParts(parts: PartInfo[], initial: PartChoice): Promise<PartC
     pct.className = "parts-pct";
     const row = document.createElement("div");
     row.className = "parts-row";
-    const name = document.createElement("span");
+    const name = document.createElement("label");
     name.className = "parts-name";
-    name.textContent = p.name;
+    name.append(sel, p.name);
     row.append(name, radio, box, hear, vol, pct);
-    const r = { p, radio, box, hear, vol, pct, row, on: heard(initial, p.id) };
-    const showSound = () => {
-      hear.setAttribute("aria-pressed", String(r.on));
-      row.classList.toggle("muted", !r.on);
-      pct.textContent = r.on ? `${vol.value}%` : "Muted";
+    const r = {
+      p, sel, radio, box, vol, row, on: heard(initial, p.id),
+      setOn(on: boolean) {
+        r.on = on;
+        hear.setAttribute("aria-pressed", String(on));
+        row.classList.toggle("muted", !on);
+        pct.textContent = on ? `${vol.value}%` : "Muted";
+      },
     };
-    hear.addEventListener("click", () => {
-      r.on = !r.on;
-      showSound();
-    });
-    vol.addEventListener("input", () => {
-      r.on = true; // moving the slider of a muted part turns it back on
-      showSound();
-    });
-    showSound();
+    hear.addEventListener("click", () => r.setOn(!r.on));
+    vol.addEventListener("input", () => r.setOn(true)); // moving the slider of a muted part turns it back on
+    sel.addEventListener("change", () => bulkLabel());
+    r.setOn(r.on);
     return r;
   });
+  // Bulk buttons act on the ticked parts, or on every part when none is ticked
+  const selBtn = $("parts-sel");
+  const picked = () => (rows.some((r) => r.sel.checked) ? rows.filter((r) => r.sel.checked) : rows);
+  const bulkLabel = () => {
+    const n = rows.filter((r) => r.sel.checked).length;
+    selBtn.textContent = n === rows.length ? "Clear" : "Select all";
+    $("parts-sel-n").textContent = n ? `${n} selected` : "All parts";
+  };
+  selBtn.onclick = () => {
+    const all = rows.every((r) => r.sel.checked);
+    rows.forEach((r) => (r.sel.checked = !all));
+    bulkLabel();
+  };
+  $("parts-mute").onclick = () => picked().forEach((r) => r.setOn(false));
+  $("parts-unmute").onclick = () => picked().forEach((r) => r.setOn(true));
+  $("parts-show").onclick = () => picked().forEach((r) => (r.box.checked = true));
+  $("parts-hide").onclick = () => picked().forEach((r) => (r.box.checked = r.p.id === practise)); // yours stays shown
+  bulkLabel();
   const sync = () => {
     for (const r of rows) {
       if (r.p.id === practise) r.box.checked = true;
@@ -101,8 +118,6 @@ export function pickParts(parts: PartInfo[], initial: PartChoice): Promise<PartC
     });
   sync();
   list.replaceChildren(...rows.map((r) => r.row));
-  $("parts-none").onclick = () => rows.forEach((r) => (r.box.checked = r.p.id === practise));
-  $("parts-all").onclick = () => rows.forEach((r) => (r.box.checked = true));
 
   return new Promise((resolve) => {
     dialog.returnValue = "";

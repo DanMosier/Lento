@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptySplit, flagged, isFlagged, mergeSplit, parseSplit, recentlyDone, sameSplit, setSplit } from "../src/convert/split-list";
+import { emptySplit, flagged, isFlagged, maySplit, mergeSplit, parseSplit, recentlyDone, sameSplit, setSplit } from "../src/convert/split-list";
 
 describe("flag for splitting", () => {
   it("flags, marks done and unflags a PDF", () => {
@@ -47,5 +47,19 @@ describe("flag for splitting", () => {
     expect(parseSplit(null)).toEqual(emptySplit());
     const bad = parseSplit({ entries: { x: { piece: "x", pdf: "x.pdf", at: 1, state: "maybe" }, y: { piece: 3 }, z: null } });
     expect(bad.entries).toEqual({});
+  });
+});
+
+describe("possible splits (Review's Hide possible splits)", () => {
+  it("counts the To split list and the PC's 2+ pieces, unless marked done or not one to split", () => {
+    let l = setSplit(emptySplit(), "a", "a.pdf", "A", "flagged", 10);
+    expect(maySplit(l, "a", "a.pdf")).toBe(true); // flagged by hand
+    expect(maySplit(l, "b", "b.pdf", 3)).toBe(true); // the PC counted 3 pieces
+    expect(maySplit(l, "c", "c.pdf", 1)).toBe(false);
+    expect(maySplit(l, "c", "c.pdf")).toBe(false);
+    l = setSplit(l, "b", "b.pdf", "B", "off", 20);
+    l = setSplit(l, "a", "a.pdf", "A", "done", 30);
+    expect(maySplit(l, "b", "b.pdf", 3)).toBe(false); // "not one to split"
+    expect(maySplit(l, "a", "a.pdf", 2)).toBe(false); // already split
   });
 });

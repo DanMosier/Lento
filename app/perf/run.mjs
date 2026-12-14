@@ -188,7 +188,7 @@ try {
   // volume. Hearing hidden parts must not slow opening, and changing what you hear must not lay the score out again.
   await page.setInputFiles("#score-file", join(tmp, "ensemble.musicxml"));
   await page.waitForSelector("#parts-dialog[open]");
-  for (const name of ["Violin", "Viola", "Piano"]) await page.click(`#parts-dialog [aria-label="Hear ${name}"]`);
+  // every part is heard by default, so the three hidden parts already play
   await page.click('#parts-dialog button[value="ok"]');
   await waitFor("open-score", 4);
   results["open-score-hearing-3-hidden-ms"] = (await measure("open-score"))[3];
@@ -428,7 +428,9 @@ try {
   results["split-open-ms"] = (await measure("split-open"))[0];
   await page.waitForFunction(() => document.querySelectorAll(".sp-page").length === 80);
   await page.waitForTimeout(1500); // pages drawing
-  await page.click('.sp-page[data-page="5"]');
+  await page.click('.sp-page[data-page="5"]'); // opens it large: split at its top, then back to the pages
+  await page.click("#sp-top");
+  await page.click("#sp-view-done");
   await page.evaluate(async () => {
     const el = document.getElementById("sp-grid");
     for (let i = 1; i <= 40; i++) {

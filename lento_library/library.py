@@ -292,6 +292,7 @@ class Library:
                 else:
                     add_scan(entry, scans.get(f"{pid}/{p.name}"))
                     add_import(entry, folder / f"{p.stem}{IMPORT_SUFFIX}", splits.get(f"{pid}/{p.name}"), cleaned.get(f"{pid}/{p.name}"))
+                    add_crop(entry, p)
                 xml = xml_by_stem.get(p.stem)
                 if xml:
                     paired.add(xml.name)
@@ -1002,6 +1003,18 @@ def add_import(entry: dict, verdict: Path, split: dict | None, cleaned: dict | N
         entry["cleaned"] = str(cleaned.get("note") or "cleaned")[:QUALITY_NOTE_MAX]
     elif isinstance(cleaned, dict) and cleaned.get("checked"):
         entry["cleaned"] = ""  # looked at: nothing to clean
+
+
+def add_crop(entry: dict, pdf: Path) -> None:
+    """The app's "Crop score area" note beside a PDF (<pdf stem>.crop.json): what the converter will read, in words,
+    for Import and the PDF's details to show (lento_convertpdf/crop.py)."""
+    from lento_convertpdf import crop
+
+    note = crop.read_note(pdf)
+    if note is None:
+        return
+    pages = note.get("pages") if isinstance(note.get("pages"), int) and note["pages"] > 0 else entry.get("pages") or 9999
+    entry["crop"] = crop.describe(crop.slices(note, pages), pages)[:QUALITY_NOTE_MAX]
 
 
 def quality_level(path: Path) -> str:

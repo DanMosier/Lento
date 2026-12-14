@@ -145,6 +145,10 @@ body {
 .cv-failed { border-left: 4px solid var(--slightly_off); padding-left: 10px; }
 .cv-list .cv-reason { color: var(--slightly_off); }
 .cv-row small { grid-column: 2; }
+/* "Crop score area" beside a PDF waiting to convert */
+.cv-list li:has(> .cv-crop) { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; }
+.cv-crop { min-height: 40px; padding: 0 12px; }
+.cv-list small.cv-crop-note { color: var(--accent); }
 .cv-box summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-block: 10px; }
 .title { color: var(--muted); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -182,7 +186,17 @@ input[type="number"] { width: 5.5em; padding: 6px 8px; min-height: 36px; }
 .parts-head, .parts-row { display: grid; grid-template-columns: 1fr 64px 48px 48px; align-items: center; column-gap: 4px; }
 .parts-head { color: var(--muted); font-size: 0.85rem; padding: 0 4px; }
 .parts-head span:not(:first-child), .parts-row input, .parts-row .parts-hear { justify-self: center; }
-.parts-row .parts-name { padding: 6px 0; overflow-wrap: anywhere; }
+.parts-row .parts-name { padding: 6px 0; overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.parts-bulk { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; align-items: center; }
+.parts-bulk .button { min-height: 40px; padding: 0 6px; }
+#parts-sel { grid-column: 1 / 3; }
+.parts-sel-n { grid-column: 3 / 5; color: var(--muted); font-size: 0.9rem; text-align: center; }
+@media (max-height: 500px) {
+  /* phone on its side: one row of bulk buttons and no hint, so the parts list keeps room */
+  .parts-dialog .hint { display: none; }
+  .parts-bulk { grid-template-columns: auto auto repeat(4, 1fr); }
+  #parts-sel, .parts-sel-n { grid-column: auto; }
+}
 .parts-hear { width: 44px; height: 40px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--accent); cursor: pointer; }
 .parts-hear .off, .parts-hear[aria-pressed="false"] .on { display: none; }
 .parts-hear[aria-pressed="false"] { color: var(--muted); }
@@ -581,11 +595,10 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .sp-page.sp-broken .sp-thumb { background: repeating-linear-gradient(45deg, #fff, #fff 6px, #eee 6px, #eee 12px); }
 .sp-num { display: block; margin-top: 2px; font-size: 0.8rem; color: var(--muted); text-align: center; }
 .sp-marks { position: absolute; inset: 0; pointer-events: none; }
-.sp-mark { position: absolute; bottom: 4px; left: 4px; z-index: 1; font-size: 0.7rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); white-space: nowrap; }
+.sp-mark { position: absolute; top: 4px; left: 4px; z-index: 1; font-size: 0.7rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); white-space: nowrap; }
 .sp-cutmark { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--accent); }
-.sp-cutmark .sp-mark { bottom: auto; top: 2px; padding: 0 5px; }
+.sp-cutmark .sp-mark { top: 2px; padding: 0 5px; }
 .sp-cutmark.sug { border-top-style: dashed; }
-.sp-open { position: absolute; right: 2px; bottom: 22px; z-index: 2; width: 34px; height: 34px; min-height: 0; min-width: 0; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: 1rem; line-height: 1; box-shadow: 0 1px 3px #0003; }
 /* the page view: one page, with its cuts */
 .sp-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sp-view[hidden] { display: none; }
@@ -619,13 +632,19 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 #sp-top { flex: 1; min-height: 44px; }
 #sp-top[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .sp-parts-box { flex: none; max-height: 30dvh; overflow: auto; border-top: 1px solid var(--line); padding: 0 max(10px, env(safe-area-inset-left)); }
-.sp-parts-box summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.sp-parts-box summary { min-height: 40px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; position: sticky; top: 0; z-index: 2; background: var(--bg); }
+.sp-parts-box:not([open]) { overflow: hidden; }
+.sp-fold { margin-left: auto; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-weight: 600; font-size: 0.9rem; color: var(--accent); }
 .sp-parts { margin: 0 0 8px; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .sp-parts li.off { opacity: 0.6; }
 .sp-row { display: flex; gap: 8px; align-items: center; }
 .sp-row input[type="checkbox"] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
 .sp-row input[type="text"] { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-height: 40px; }
 .sp-range { flex: none; min-height: 40px; white-space: nowrap; }
+.sp-sec { flex: 1; min-width: 0; font-weight: 600; min-height: 40px; display: flex; align-items: center; }
+.sp-row label.sp-sec { cursor: pointer; }
+/* crop mode: the sections left out are greyed and struck, so what the PC reads stands out */
+.sp.crop .sp-parts li.off .sp-sec { text-decoration: line-through; }
 .sp-file { display: block; margin: 2px 0 0 30px; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
 .sp-why { display: block; margin: 0 0 0 30px; color: var(--accent); font-size: 0.8rem; }
 .sp-join { flex: none; min-height: 40px; min-width: 40px; padding: 0 10px; }
@@ -752,6 +771,8 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .imp-order { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .imp-sel { display: flex; align-items: center; gap: 6px; flex: 1 1 140px; min-width: 0; font-size: 0.85rem; color: var(--muted); }
 .imp-sel select { flex: 1 1 auto; min-width: 0; min-height: 44px; }
+.cv-rv-nosplit { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 0.85rem; color: var(--muted); }
+.cv-rv-nosplit input { width: 20px; height: 20px; margin: 0; }
 .imp-checking { width: min(760px, 100%); margin: 8px auto 24px; padding: 0 16px; }
 .imp-checking-list li { display: grid; gap: 2px; }
 .imp-steps { display: flex; flex-wrap: wrap; gap: 4px 12px; }

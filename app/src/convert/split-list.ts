@@ -71,6 +71,15 @@ export function isFlagged(l: SplitList, piece: string, pdf: string): boolean {
   return l.entries[splitKey(piece, pdf)]?.state === "flagged";
 }
 
+/**
+ * May this PDF hold several pieces? Yes if it's on the To split list, or the PC's check counted 2+ pieces in it
+ * (`pieces`, the index's split_pieces) and nobody has since marked it done or "not one to split".
+ */
+export function maySplit(l: SplitList, piece: string, pdf: string, pieces = 0): boolean {
+  const s = l.entries[splitKey(piece, pdf)]?.state;
+  return s === "flagged" || (pieces >= 2 && !s);
+}
+
 /** Flags a PDF, marks it done, or takes the flag off. Always dated after the entry's last change. */
 export function setSplit(l: SplitList, piece: string, pdf: string, title: string, state: SplitState, now = Date.now()): SplitList {
   const k = splitKey(piece, pdf);

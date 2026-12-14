@@ -1,6 +1,6 @@
 /**
- * The PDF splitter window: every page of the PDF as a small picture. Tap a page where a piece starts at its top, or
- * open a page (✂) to cut it between two lines of music; "Suggest splits" reads the pages and marks where it thinks
+ * The PDF splitter window: every page of the PDF as a small picture. Tap a page to open it large, then split at its
+ * top or between two lines of music; "Suggest splits" reads the pages and marks where it thinks
  * each piece starts (detect.ts), for you to check. Name the pieces, then save them to the library in Drive (or
  * download them). It works on a phone as well as the PC: everything runs in the browser, nothing goes to the PC.
  * Opened from the To split list in Convert PDF, or with a PDF from this device.
@@ -29,6 +29,7 @@ import {
 } from "./plan";
 import type { PdfDoc } from "./pdf";
 import type { PageReader } from "./scan";
+import type { CropNote } from "./crop-note";
 
 export interface SplitSource {
   pdfName: string; // the PDF's file name, which names the folder the pieces go in
@@ -52,9 +53,15 @@ export interface SplitSource {
    * Lento doesn't read, once its pieces are saved. Left out for a PDF from this device. Nothing is deleted.
    */
   moveOriginal?: () => Promise<void>;
+  /**
+   * Crop mode ("Crop score area"): the same pages and cuts, but instead of saving pieces it saves which sections the
+   * converter reads, as a note beside the PDF (crop-note.ts). `note` is the one saved before, if any.
+   */
+  crop?: { note: unknown; save: (note: CropNote) => Promise<void> };
 }
 
 const MOVE_KEY = "split.moveOriginal"; // the "Move the original" tick, kept on this device (on unless unticked)
+const OPEN_KEY = "split.piecesOpen"; // the list of pieces open or folded down, kept on this device (open to begin with)
 
 const THUMB = 240; // CSS pixels the pages are drawn at; the grid shows them smaller or at this size
 
@@ -76,6 +83,8 @@ let opened = 0; // which PDF is showing, so a slow load of an earlier one is thr
 let observer: IntersectionObserver | null = null;
 const near = new Set<number>(); // pages in or close to view, not drawn yet
 let drawing = false;
+let cropping = false; // crop mode: sections to read or skip, saved as a note (see SplitSource.crop)
+let W = "Piece"; // what a part is called: a piece, or in crop mode a section
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = Object.assign(document.createElement(tag), props);
@@ -92,7 +101,7 @@ function build() {
   const suggest = el("button", { type: "button", id: "sp-suggest", textContent: "Suggest splits", title: "Read the pages and mark where each piece seems to start" });
   const hint = el("p", {
     className: "hint sp-hint",
-    textContent: "Tap a page where a piece starts. ✂ opens a page to cut it between lines of music.",
+    textContent: "Tap a page to open it, then split at its top or between two lines of music.",
   });
   const tools = el("div", { className: "sp-tools" }, suggest, hint);
   const grid = el("div", { id: "sp-grid", className: "sp-grid" });
@@ -113,7 +122,7 @@ function build() {
   const sheet = el("div", { id: "sp-sheet", className: "sp-sheet" }, sheetCanvas, lines);
   const viewBody = el("div", { className: "sp-view-body" }, sheet);
   watchWidth(viewBody);
-  const top = el("button", { type: "button", id: "sp-top", textContent: "A piece starts at the top of this page" });
+  const top = el("button", { type: "button", id: "sp-top", textContent: "Split at top of this page" });
   top.setAttribute("aria-pressed", "false");
   const view = el(
     "section",
@@ -125,8 +134,20 @@ function build() {
   );
 
   const list = el("ol", { id: "sp-parts", className: "sp-parts" });
-  const summary = el("summary", { id: "sp-parts-title", textContent: "Pieces" });
-  const partsBox = el("details", { className: "sp-parts-box", open: true }, summary, list);
+  // the list folds down to its title bar, to give the pages the room; kept folded or open on this device
+  const summaryText = el("span", { textContent: "Pieces" });
+  const fold = el("span", { className: "sp-fold" });
+  const summary = el("summary", { id: "sp-parts-title" }, summaryText, fold);
+  const partsBox = el("details", { className: "sp-parts-box", open: store.get<boolean>(OPEN_KEY) !== false }, summary, list);
+  const showFold = () => {
+    fold.textContent = partsBox.open ? "Hide ▾" : "Show ▴";
+    summary.title = partsBox.open ? "Fold the list down, to see more of the pages" : "Show the list of pieces";
+  };
+  showFold();
+  partsBox.addEventListener("toggle", () => {
+    store.set(OPEN_KEY, partsBox.open);
+    showFold();
+  });
   const download = el("button", { type: "button", id: "sp-download", textContent: "Download" });
   const save = el("button", { type: "button", id: "sp-save", className: "primary", textContent: "Save to library" });
   const moveBox = el("input", { type: "checkbox", id: "sp-move" });
@@ -183,11 +204,7 @@ function build() {
     const t = e.target as Element;
     const cell = t.closest<HTMLElement>(".sp-page");
     if (!cell || busy) return;
-    const page = Number(cell.dataset.page);
-    if (t.closest(".sp-open")) return void openView(page);
-    change(toggleTop(cuts, page, pages));
-    const i = parts.findIndex((p) => p.start === page && p.startY === 0);
-    status(i > 0 ? `Piece ${i + 1} starts at the top of page ${page}. Name the pieces below, then save.` : `${countText()}. Name them below, then save.`);
+    openView(Number(cell.dataset.page)); // the page large: split at its top, or between two lines of music
   });
 
   prev.addEventListener("click", () => showPage(viewing - 1));
@@ -195,7 +212,10 @@ function build() {
   done.addEventListener("click", () => closeView());
   top.addEventListener("click", () => {
     if (busy || viewing <= 1) return;
-    change(toggleTop(cuts, viewing, pages));
+    const page = viewing;
+    change(toggleTop(cuts, page, pages));
+    const i = parts.findIndex((p) => p.start === page && p.startY === 0);
+    status(i > 0 ? `${W} ${i + 1} starts at the top of page ${page}.` : `Cut at the top of page ${page} removed: ${countText()}.`);
   });
   sheet.addEventListener("click", (e) => {
     if (busy || (e.target as Element).closest("button")) return;
@@ -205,7 +225,7 @@ function build() {
     if (page === 1 && y === 0) return;
     change(addCut(cuts, page, y, pages));
     const i = parts.findIndex((p) => p.start === page && Math.abs(p.startY - y) < 0.03);
-    if (i > 0) status(`Piece ${i + 1} starts ${y === 0 ? "at the top of" : "partway down"} page ${page}.`);
+    if (i > 0) status(`${W} ${i + 1} starts ${y === 0 ? "at the top of" : "partway down"} page ${page}.`);
   });
   lines.addEventListener("pointerdown", (e) => {
     const handle = (e.target as Element).closest<HTMLElement>(".sp-handle");
@@ -218,7 +238,7 @@ function build() {
     if (!del || busy) return;
     const k = Number(del.closest<HTMLElement>(".sp-line")!.dataset.cut);
     change(removeCut(cuts, k, pages));
-    status("Cut removed: that piece joins the one before.");
+    status(`Cut removed: that ${W.toLowerCase()} joins the one before.`);
   });
   lines.addEventListener("keydown", (e) => {
     const handle = (e.target as Element).closest<HTMLElement>(".sp-handle");
@@ -229,7 +249,7 @@ function build() {
     if (y > 0.02 && y < 0.98) change(moveCut(cuts, k, y, pages), `.sp-line[data-cut="${k}"] .sp-handle`);
   });
   download.addEventListener("click", () => void downloadParts());
-  save.addEventListener("click", () => void saveParts());
+  save.addEventListener("click", () => void (cropping ? saveCrop(false) : saveParts()));
   collect.addEventListener("submit", (e) => {
     e.preventDefault();
     makeCollection((e as SubmitEvent).submitter?.getAttribute("value") === "work");
@@ -238,12 +258,16 @@ function build() {
     collect.hidden = true;
     offered = null;
   });
-  return { move, moveBox, collect, collectName, collectAsk, dialog: d, name, sub, grid, list, summary, download, save, status: statusLine, size, suggest, tools, view, where, prev, next, sheet, sheetCanvas, lines, top };
+  const clear = el("button", { type: "button", id: "sp-clear", textContent: "Clear crop", hidden: true, title: "Read the whole PDF again" });
+  save.before(clear);
+  clear.addEventListener("click", () => void saveCrop(true));
+  return { clear, hint, viewHint, move, moveBox, collect, collectName, collectAsk, dialog: d, name, sub, grid, list, summary: summaryText, partsBox, download, save, status: statusLine, size, suggest, tools, view, where, prev, next, sheet, sheetCanvas, lines, top };
 }
 
 const countText = () => {
   const kept = parts.filter((p) => p.keep).length;
-  return `${parts.length} piece${parts.length === 1 ? "" : "s"}${kept < parts.length ? ` (${kept} kept)` : ""}`;
+  const w = W.toLowerCase();
+  return `${parts.length} ${w}${parts.length === 1 ? "" : "s"}${kept < parts.length ? ` (${kept} kept)` : ""}`;
 };
 
 /** After any change to the cuts: redraws, and keeps the keyboard where it was (`focus`, a selector in the page view). */
@@ -273,7 +297,7 @@ function reset(): void {
   near.clear();
   reader?.destroy();
   reader = null;
-  void doc?.destroy();
+  void doc?.loadingTask.destroy();
   doc = null;
   viewing = 0;
   ui.view.hidden = true;
@@ -289,6 +313,18 @@ export async function openSplitter(source: SplitSource): Promise<void> {
   dlg ??= (ui = build()).dialog;
   if (ui.dialog.open) ui.dialog.close();
   src = source;
+  cropping = !!source.crop;
+  W = cropping ? "Section" : "Piece";
+  ui.dialog.classList.toggle("crop", cropping);
+  ui.dialog.ariaLabel = cropping ? "Crop score area" : "Split a PDF";
+  ui.suggest.hidden = cropping;
+  ui.clear.hidden = !cropping || !source.crop?.note;
+  ui.hint.textContent = cropping
+    ? "Tap a page to open it and cut between lines of music, then untick the sections the converter should skip."
+    : "Tap a page to open it, then split at its top or between two lines of music.";
+  ui.viewHint.textContent = cropping
+    ? "Tap between two lines of music to cut there. Drag ⠿ to move a cut, ✕ to remove it."
+    : "Tap between two lines of music to start a piece there. Drag ⠿ to move a cut, ✕ to remove it.";
   const mine = ++opened;
   pages = 0;
   cuts = [{ page: 1, y: 0 }];
@@ -296,10 +332,11 @@ export async function openSplitter(source: SplitSource): Promise<void> {
   saved = false;
   hideCollect();
   scanning = false;
-  ui.name.textContent = source.title;
+  ui.name.textContent = cropping ? `Crop: ${source.title}` : source.title;
   ui.sub.textContent = source.pdfName;
-  ui.save.hidden = !source.save;
-  ui.move.hidden = !source.save || !source.moveOriginal;
+  ui.save.hidden = !source.save && !cropping;
+  ui.download.hidden = cropping;
+  ui.move.hidden = !source.save || !source.moveOriginal || cropping;
   ui.moveBox.checked = store.get<boolean>(MOVE_KEY) !== false;
   ui.download.classList.toggle("primary", !source.save);
   ui.save.disabled = ui.download.disabled = ui.suggest.disabled = true;
@@ -310,12 +347,26 @@ export async function openSplitter(source: SplitSource): Promise<void> {
   ui.dialog.showModal();
   try {
     await timed("split-open", async () => {
-      const [{ openPdf, bookmarks }, data] = await Promise.all([import("./pdf"), source.load()]);
+      const [{ openPdf, bookmarks }, data, note] = await Promise.all([import("./pdf"), source.load(), cropping ? import("./crop-note") : null]);
       if (mine !== opened) return;
       const d = await openPdf(new Uint8Array(data));
-      if (mine !== opened) return void d.destroy();
+      if (mine !== opened) return void d.loadingTask.destroy();
       doc = d;
       pages = d.numPages;
+      if (note) {
+        // crop mode: the saved sections back in place, or the whole PDF as one section to cut
+        const spans = note.spansOf(source.crop?.note);
+        cuts = spans ? note.cutsFor(spans, pages) : [{ page: 1, y: 0 }];
+        parts = partsForCuts(cuts, pages, [], titleFor).map((p) => ({ ...p, keep: !spans || note.keptBy(spans, p) }));
+        saved = !!spans;
+        fillGrid();
+        refresh();
+        return status(
+          spans
+            ? `${pages} pages. Saved crop: your PC reads ${note.describeCrop(spans, pages)}. Change the cuts or ticks and save again, or Clear crop.`
+            : `${pages} pages. Open a page and cut where the music you want starts and ends, then untick the sections to skip and press Save crop.`,
+        );
+      }
       const marks = bookmarkCuts(await bookmarks(d), pages);
       const found = !marks && source.cuts?.length ? source.cuts.filter((c) => c.page <= pages) : null;
       cuts = normalizeCuts(marks ?? found ?? [], pages);
@@ -327,8 +378,8 @@ export async function openSplitter(source: SplitSource): Promise<void> {
         marks
           ? `${pages} pages. The PDF's bookmarks suggest ${parts.length} pieces: check where each starts, then save.`
           : found
-            ? `${pages} pages. Your PC's scan suggests ${parts.length} pieces: check where each starts (✂ opens a page), then save.`
-            : `${pages} pages. Tap the first page of each piece after the first, or press Suggest splits.`,
+            ? `${pages} pages. Your PC's scan suggests ${parts.length} pieces: check where each starts (tap a page to open it), then save.`
+            : `${pages} pages. Tap the first page of each piece after the first and press Split at top, or press Suggest splits.`,
       );
     });
   } catch (e) {
@@ -357,8 +408,8 @@ function fillGrid(): void {
       el("span", { className: "sp-thumb" }, canvas, el("span", { className: "sp-marks" })),
       el("span", { className: "sp-num", textContent: String(n) }),
     );
-    const open = el("button", { type: "button", className: "sp-open", textContent: "✂", ariaLabel: `Open page ${n} to cut it between lines`, title: "Cut inside this page" });
-    const cell = el("div", { className: "sp-page" }, pick, open);
+    pick.title = "Open this page to split it";
+    const cell = el("div", { className: "sp-page" }, pick);
     cell.dataset.page = String(n);
     cell.setAttribute("role", "listitem");
     cells.push(cell);
@@ -414,23 +465,24 @@ function refresh(): void {
     cell.classList.toggle("off", !parts[atTop >= 0 ? atTop : i]?.keep);
     const marks = cell.querySelector(".sp-marks")!;
     marks.replaceChildren(
-      ...(atTop >= 0 ? [el("span", { className: `sp-mark${cuts[atTop].why && !cuts[atTop].manual ? " sug" : ""}`, textContent: `Piece ${atTop + 1}` })] : []),
+      ...(atTop >= 0 ? [el("span", { className: `sp-mark${cuts[atTop].why && !cuts[atTop].manual ? " sug" : ""}`, textContent: `${W} ${atTop + 1}` })] : []),
       ...inside.map(({ c, k }) => {
-        const m = el("span", { className: `sp-cutmark${c.why && !c.manual ? " sug" : ""}` }, el("span", { className: "sp-mark", textContent: `Piece ${k + 1}` }));
+        const m = el("span", { className: `sp-cutmark${c.why && !c.manual ? " sug" : ""}` }, el("span", { className: "sp-mark", textContent: `${W} ${k + 1}` }));
         m.style.top = `${c.y * 100}%`;
         return m;
       }),
     );
     const pick = cell.querySelector(".sp-pick")!;
-    const label = [`Page ${page}`, ...(atTop >= 0 ? [`piece ${atTop + 1} starts here`] : []), ...inside.map(({ k }) => `piece ${k + 1} starts partway down`)];
+    const label = [`Page ${page}`, ...(atTop >= 0 ? [`piece ${atTop + 1} starts here`] : []), ...inside.map(({ k }) => `piece ${k + 1} starts partway down`), "open to split"];
     pick.setAttribute("aria-label", label.join(", "));
-    pick.setAttribute("aria-pressed", String(atTop >= 0));
   }
   if (viewing) drawLines();
   ui.list.replaceChildren(
     ...parts.map((p, i) => {
-      const keep = el("input", { type: "checkbox", checked: p.keep, ariaLabel: `Keep piece ${i + 1}` });
-      const title = el("input", { type: "text", value: p.title, ariaLabel: `Title of piece ${i + 1}` });
+      const keep = el("input", { type: "checkbox", checked: p.keep, ariaLabel: cropping ? `Read section ${i + 1}` : `Keep piece ${i + 1}` });
+      const title = cropping
+        ? el("span", { className: "sp-sec", textContent: `${W} ${i + 1}` })
+        : el("input", { type: "text", value: p.title, ariaLabel: `Title of piece ${i + 1}` });
       const go = el("button", { type: "button", className: "sp-range", textContent: pageRange(p), title: "Open its first page" });
       const join = el("button", { type: "button", className: "sp-join", textContent: "✕", ariaLabel: `Remove the split before piece ${i + 1}`, title: "Join with the piece before" });
       const file = el("small", { className: "sp-file" });
@@ -440,6 +492,7 @@ function refresh(): void {
         refresh();
       });
       title.addEventListener("input", () => {
+        if (!(title instanceof HTMLInputElement)) return;
         p.title = title.value.trim();
         p.named = !!p.title; // emptied: back to the suggested name
         saved = false;
@@ -450,7 +503,7 @@ function refresh(): void {
       join.addEventListener("click", () => {
         if (busy) return;
         change(removeCut(cuts, i, pages));
-        status(`Joined piece ${i + 1} onto piece ${i}.`);
+        status(`Joined ${W.toLowerCase()} ${i + 1} onto ${W.toLowerCase()} ${i}.`);
       });
       const row = el("div", { className: "sp-row" }, keep, title, go, ...(i ? [join] : []));
       const why = p.why ? [el("small", { className: "sp-why", textContent: `Suggested: ${p.why}` })] : [];
@@ -459,16 +512,23 @@ function refresh(): void {
   );
   showNames();
   const kept = parts.filter((p) => p.keep).length;
-  ui.summary.textContent = `Pieces (${parts.length})`;
+  ui.summary.textContent = `${W}s (${parts.length})`;
   const ready = !!doc && kept > 0 && !busy;
   ui.download.disabled = !ready;
   ui.save.disabled = !ready || saved;
-  ui.save.textContent = saved ? "Saved ✓" : kept === 1 ? "Save 1 PDF to library" : `Save ${kept} PDFs to library`;
+  ui.clear.disabled = busy;
+  ui.save.textContent = cropping
+    ? saved ? "Crop saved ✓" : "Save crop"
+    : saved ? "Saved ✓" : kept === 1 ? "Save 1 PDF to library" : `Save ${kept} PDFs to library`;
   ui.download.textContent = kept > 1 ? `Download ${kept} PDFs` : "Download";
 }
 
 /** Under each piece, the file it will be saved as. */
 function showNames(): void {
+  if (cropping) {
+    ui.list.querySelectorAll(".sp-file").forEach((f, i) => (f.textContent = parts[i]?.keep ? "Converted" : "Skipped"));
+    return;
+  }
   const names = fileNames(parts, src?.composer);
   let k = 0;
   ui.list.querySelectorAll(".sp-file").forEach((f, i) => (f.textContent = parts[i]?.keep ? names[k++] : "Left out"));
@@ -587,11 +647,11 @@ function drawLines(): void {
         "div",
         { className: `sp-line${c.y === 0 ? " at-top" : ""}${c.why && !c.manual ? " sug" : ""}` },
         fixed
-          ? el("span", { className: "sp-handle fixed", textContent: `Piece ${k + 1}` })
+          ? el("span", { className: "sp-handle fixed", textContent: `${W} ${k + 1}` })
           : el("button", {
               type: "button",
               className: "sp-handle",
-              textContent: `⠿ Piece ${k + 1}`,
+              textContent: `⠿ ${W} ${k + 1}`,
               ariaLabel: `Move the start of piece ${k + 1} (arrow keys)`,
               title: c.why && !c.manual ? `Suggested: ${c.why}` : "Drag to move",
             }),
@@ -605,7 +665,8 @@ function drawLines(): void {
   const atTop = cuts.some((c) => c.page === page && c.y === 0);
   ui.top.setAttribute("aria-pressed", String(atTop));
   ui.top.disabled = page === 1;
-  ui.top.textContent = page === 1 ? "Piece 1 starts at the top of page 1" : atTop ? "✓ A piece starts at the top of this page" : "A piece starts at the top of this page";
+  const verb = cropping ? "Cut" : "Split";
+  ui.top.textContent = page === 1 ? `${W} 1 starts at the top of page 1` : atTop ? `✓ ${verb} at top of this page` : `${verb} at top of this page`;
 }
 
 /** Dragging a cut's ⠿ up or down its page. */
@@ -672,8 +733,8 @@ async function suggestSplits(): Promise<void> {
       const partly = layouts.length < pages ? ` Stopped after page ${layouts.length}.` : "";
       status(
         found.length
-          ? `Suggested ${found.length} split${found.length === 1 ? "" : "s"}${inside ? ` (${inside} inside a page)` : ""}: ${countText()}. Check each one (✂ opens the page), then save.${partly}`
-          : `No clear piece starts found${cuts.length > 1 || before > 1 ? " besides the ones marked" : ""}. Tap the pages where pieces start.${partly}`,
+          ? `Suggested ${found.length} split${found.length === 1 ? "" : "s"}${inside ? ` (${inside} inside a page)` : ""}: ${countText()}. Check each one (tap a page to open it), then save.${partly}`
+          : `No clear piece starts found${cuts.length > 1 || before > 1 ? " besides the ones marked" : ""}. Tap the pages where pieces start to split them.${partly}`,
       );
     });
   } catch (e) {
@@ -714,6 +775,28 @@ async function run(fn: () => Promise<void>): Promise<void> {
     ui.dialog.classList.remove("busy");
     if (ui.dialog.open) refresh();
   }
+}
+
+/** Crop mode: saves which sections to read (or, with `clear` or everything ticked, that the whole PDF is read). */
+function saveCrop(clear: boolean): Promise<void> {
+  return run(async () => {
+    const s = src!;
+    const { noteFor, clearedNote, describeCrop } = await import("./crop-note");
+    const note = clear ? null : noteFor(parts, pages);
+    status("Saving to Google Drive…");
+    await s.crop!.save(note ?? clearedNote());
+    s.crop!.note = note;
+    saved = !!note;
+    ui.clear.hidden = !note;
+    status(
+      note
+        ? `Crop saved. Your PC reads only ${describeCrop(note.keep!, pages)} when it converts this PDF; the PDF itself isn't changed.`
+        : clear
+          ? "Crop cleared: your PC reads the whole PDF."
+          : "Every section is ticked, so there's nothing to crop: your PC reads the whole PDF.",
+      "ok",
+    );
+  });
 }
 
 function saveParts(): Promise<void> {

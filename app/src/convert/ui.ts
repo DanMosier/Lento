@@ -12,7 +12,7 @@ import { approvedWord, flatOut, fold, isOutOfCredits, musicxmlOf, pcOnline, requ
 import { applyPriority, buildQueue, duration, item, namesOf, tidyPriority, type Names, type QueueItem } from "./queue";
 import type { ReviewItem } from "./review";
 import { saveVerdict, type Verdict } from "./verdict";
-import { flagged, isFlagged, recentlyDone, setSplit, type SplitEntry, type SplitList } from "./split-list";
+import { flagged, isFlagged, maySplit, recentlyDone, setSplit, type SplitEntry, type SplitList } from "./split-list";
 import { changeSplit, currentSplit, onSplitChanged, splitSyncNote, syncSplit } from "./split-store";
 import { lastPc, secondsAgo } from "../core/pc";
 import type { Cut } from "../split/plan";
@@ -22,6 +22,7 @@ import { approvedHere, deletedHere } from "../import/approved";
 import { isApproved, sourceLabel, tidyApproved } from "../import/stage";
 import { renderLive } from "./live";
 import { bindOrder, fileKeys, order, qualityRank, qualityVerdict, type Keys } from "../import/order";
+import { cropLine, openCrop } from "../import/crop";
 
 const SHOWN = 200;
 const PDF_KEYS = fileKeys<{ piece: Piece; file: LibraryFile }>();
@@ -46,6 +47,7 @@ const ui = {
   check: $<HTMLSelectElement>("cv-check"),
   rvSort: $<HTMLSelectElement>("cv-rv-sort"),
   rvCheck: $<HTMLSelectElement>("cv-rv-check"),
+  rvNoSplit: $<HTMLInputElement>("cv-rv-nosplit"),
   rvList: $<HTMLUListElement>("cv-rv-list"),
   rvAll: $<HTMLButtonElement>("cv-rv-all"),
   rvRejected: $<HTMLButtonElement>("cv-rv-rejected"),
@@ -140,6 +142,8 @@ function checkRow(it: Item, sel: Map<string, Item>, sub: string, onChange: () =>
       row.append(Object.assign(document.createElement("small"), { className: "cv-scan-note", textContent: scan.note }));
   }
   if (warn) row.append(Object.assign(document.createElement("small"), { className: "cv-reason", textContent: warn }));
+  const cropped = cropLine(it.file);
+  if (cropped) row.append(Object.assign(document.createElement("small"), { className: "cv-crop-note", textContent: cropped }));
   const box = document.createElement("input");
   box.type = "checkbox";
   box.checked = sel.has(requestName(it.file));
@@ -152,8 +156,24 @@ function checkRow(it: Item, sel: Map<string, Item>, sub: string, onChange: () =>
   const lab = document.createElement("label");
   lab.className = "cv-row";
   lab.append(box, ...Array.from(row.childNodes));
-  row.replaceChildren(lab);
+  // choose which part of the PDF the PC converts (a temporary copy is read; the PDF stays as it is)
+  const crop = Object.assign(document.createElement("button"), { type: "button", className: "cv-crop", textContent: cropped ? "Crop ✓" : "Crop" });
+  crop.title = "Crop score area: choose the part of the PDF to convert";
+  crop.setAttribute("aria-label", `Crop score area of ${t}`);
+  crop.addEventListener("click", () => void cropFile(it));
+  row.replaceChildren(lab, crop);
   return row;
+}
+
+async function cropFile(it: Item): Promise<void> {
+  try {
+    await openCrop(it.piece, it.file, (said) => {
+      status(said);
+      render();
+    });
+  } catch (e) {
+    status(`Couldn't open the crop window: ${(e as Error).message}`, "error");
+  }
 }
 
 /** Keeps only the selected items still on offer, matched by file name (rows are rebuilt on every render). */
@@ -247,6 +267,13 @@ const REVIEW_KEYS: Keys<ReviewItem> = {
   rank: (it) => qualityRank(it.xml),
 };
 const rvOrder = bindOrder("converted", ui.rvSort, ui.rvCheck, "worst", () => renderReviews());
+// "Hide possible splits": kept on this device, like the Sort and Check choices
+const NOSPLIT = "import.nosplit.converted";
+ui.rvNoSplit.checked = store.get<boolean>(NOSPLIT) === true;
+ui.rvNoSplit.addEventListener("change", () => {
+  store.set(NOSPLIT, ui.rvNoSplit.checked);
+  renderReviews();
+});
 
 const rvSelected = new Map<string, ReviewItem>(); // ticked in the Review tab, by MusicXML name
 let rvList: ReviewItem[] = []; // every conversion the filter and search show (the first SHOWN have rows)
@@ -316,9 +343,18 @@ function drawReviews(all: ReviewItem[], mine: Record<string, string>, here: Reco
   const q = fold(ui.search.value.trim());
   const l = currentSplit();
   const toSplit = (it: ReviewItem) => !!it.pdf && isFlagged(l, it.piece.id, it.pdf.name);
+  const hide = ui.rvNoSplit.checked;
   const v = (it: ReviewItem) => verdict(it, mine, here);
+  let hidden = 0;
   const list = order(
-    all.filter((it) => (want === "all" || (want === "todo" ? !v(it) : v(it) === want)) && (!q || fold(`${it.piece.title} ${it.piece.composer}`).includes(q))),
+    all.filter((it) => {
+      if (!(want === "all" || (want === "todo" ? !v(it) : v(it) === want)) || (q && !fold(`${it.piece.title} ${it.piece.composer}`).includes(q))) return false;
+      if (hide && it.pdf && maySplit(l, it.piece.id, it.pdf.name, it.pdf.split_pieces)) {
+        hidden++;
+        return false;
+      }
+      return true;
+    }),
     rvOrder.sort,
     rvOrder.check,
     REVIEW_KEYS,
@@ -337,8 +373,9 @@ function drawReviews(all: ReviewItem[], mine: Record<string, string>, here: Reco
     const row = li(it.piece.title, [it.piece.composer, it.xml.edition || it.xml.variant, made].filter(Boolean).join(" · "));
     const verdictNow = v(it);
     const badge = redo ? "reconverting" : verdictNow || (it.xml.quality === "UNRELIABLE" ? "unreliable" : it.xml.quality === "REVIEW" ? "review" : "");
-    if (toSplit(it))
-      row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: "rv-badge split", textContent: "To split" }));
+    const n = it.pdf?.split_pieces ?? 0;
+    if (toSplit(it) || (it.pdf && n >= 2 && maySplit(l, it.piece.id, it.pdf.name, n)))
+      row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: "rv-badge split", textContent: toSplit(it) ? "To split" : `${n} pieces?` }));
     const scan = scanBadge(it.pdf);
     if (scan && scan.grade !== "good")
       row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: `rv-badge scan-${scan.grade}`, textContent: scan.label, title: scan.note }));
@@ -374,7 +411,8 @@ function drawReviews(all: ReviewItem[], mine: Record<string, string>, here: Reco
   });
   ui.rvList.replaceChildren(...rows);
   if (list.length > SHOWN) ui.rvList.append(li(`…and ${list.length - SHOWN} more. Search to narrow the list.`));
-  if (!list.length) ui.rvList.append(li(want === "todo" ? (all.length ? "Nothing left to review." : "No conversions yet.") : "None."));
+  if (hidden) ui.rvList.append(li(`${hidden} possible split${hidden === 1 ? "" : "s"} hidden.`));
+  else if (!list.length) ui.rvList.append(li(want === "todo" ? (all.length ? "Nothing left to review." : "No conversions yet.") : "None."));
   updateRvActs();
 }
 

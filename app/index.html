@@ -243,12 +243,18 @@
       <dialog id="parts-dialog" class="parts-dialog" aria-labelledby="parts-heading">
         <form method="dialog">
           <h2 id="parts-heading">Choose parts</h2>
-          <p class="hint">Pick the part you practise, which others to show, and which to hear. A part can play along without being shown. Each shown part makes opening slower, most of all on a phone.</p>
+          <p class="hint">Pick the part you practise, which others to show, and which to hear. Every part plays at first; a part can play along without being shown. Each shown part makes opening slower, most of all on a phone.</p>
+          <div class="parts-bulk" role="group" aria-label="Change several parts at once">
+            <button type="button" id="parts-sel" class="button">Select all</button>
+            <span id="parts-sel-n" class="parts-sel-n" aria-live="polite">All parts</span>
+            <button type="button" id="parts-mute" class="button" title="Mute the selected parts (every part if none is selected)">Mute</button>
+            <button type="button" id="parts-unmute" class="button" title="Hear the selected parts (every part if none is selected)">Unmute</button>
+            <button type="button" id="parts-show" class="button" title="Show the selected parts (every part if none is selected)">Show</button>
+            <button type="button" id="parts-hide" class="button" title="Hide the selected parts; your own part always stays shown">Hide</button>
+          </div>
           <div class="parts-head" aria-hidden="true"><span>Part</span><span>Practise</span><span>Show</span><span>Hear</span></div>
           <div id="parts-list" class="parts-list"></div>
           <div class="parts-actions">
-            <button type="button" id="parts-none" class="button">Only my part</button>
-            <button type="button" id="parts-all" class="button">All parts</button>
             <span class="spacer"></span>
             <button value="cancel" class="button">Cancel</button>
             <button value="ok" class="button primary">Open</button>
@@ -485,6 +491,7 @@
               <option value="all">All conversions</option>
             </select>
             <label class="imp-sel">Sort <select id="cv-rv-sort"><option value="worst">Wrong first</option><option value="az">A–Z</option><option value="za">Z–A</option><option value="new">Newest added</option><option value="old">Oldest added</option></select></label><label class="imp-sel">Check <select id="cv-rv-check"><option value="all">All</option><option value="good">Good</option><option value="wrong">Likely wrong</option><option value="unchecked">Not checked yet</option></select></label>
+            <label class="cv-rv-nosplit"><input type="checkbox" id="cv-rv-nosplit"> Hide possible splits</label>
           </div>
           <div class="tools cv-rv-pick">
             <button id="cv-rv-all" type="button">Select all</button>
@@ -603,11 +610,12 @@
         </div>
       </details>
       <footer class="rv-bottom">
-        <button id="rv-more" type="button" class="rv-more-btn" aria-expanded="false" aria-controls="rv-note" title="Note, Edit, Drive, Flag for splitting, Send to Flat and Soundslice">More ▴</button>
+        <button id="rv-more" type="button" class="rv-more-btn" aria-expanded="false" aria-controls="rv-note" title="Note, Edit, Drive, Flag for splitting, Crop score area, Send to Flat and Soundslice">More ▴</button>
         <input id="rv-note" class="rv-extra" type="text" placeholder="What's wrong? (optional, saved with a rejection)" aria-label="Note" />
         <button id="rv-edit" type="button" class="rv-extra" title="Open the MusicXML in the app your device uses for it">Edit</button>
         <button id="rv-drive" type="button" class="rv-extra" title="Open this piece's folder in Google Drive, to change or add its files" aria-label="Open in Drive"><span class="narrow-hide">Open in</span> Drive</button>
         <button id="rv-split" type="button" class="rv-extra" aria-pressed="false" title="This PDF holds several pieces: add it to the To split list (its button is in the Review tab), to split it there">Flag for splitting</button>
+        <button id="rv-crop" type="button" class="rv-extra" title="Choose the part of the PDF to convert (a temporary copy is read; the PDF stays as it is), then Reconvert">Crop score area</button>
         <button id="rv-flat" type="button" class="rv-extra" title="Have your PC send this PDF to Flat's online reader (paid, one Flat credit a page) and bring the MusicXML back in place of this one">Send to Flat</button>
         <button id="rv-soundslice" type="button" class="rv-extra" title="Open Soundslice's scanner and save the PDF to this device, to upload it there by hand (Soundslice has no way to do it for you)">Soundslice</button>
         <button id="rv-reject" type="button">Reject</button>
