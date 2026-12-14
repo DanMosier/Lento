@@ -39,6 +39,10 @@ describe("library table", () => {
     expect(xmlState(P[0])).toBe("Yes");
     expect(xmlState(P[2])).toBe("check");
     expect(xmlState(P[1])).toBe("");
+    // approved MusicXML says Imported when it was added by hand, Approved when Lento converted it
+    const ok = (made_by: string): Piece => ({ id: "e", title: "E", composer: "", files: [pdf("e.pdf", { musicxml: "e.musicxml", review: "approved", made_by })] });
+    expect(xmlState(ok("added"))).toBe("Imported");
+    expect(xmlState(ok("lento"))).toBe("Approved");
     expect(choices(P, "genre")).toEqual(["Romantic", "Baroque"]); // most common first
     expect(choices(P, "level")).toEqual([]);
   });

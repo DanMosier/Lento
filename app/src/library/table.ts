@@ -3,7 +3,7 @@
  * the screen only draws the rows in view (see ui.ts) and these are tested on their own.
  */
 import type { Piece } from "../core/library/model";
-import { matching, musicxmlOf } from "../core/library/model";
+import { approvedWord, matching, musicxmlOf } from "../core/library/model";
 import { movementLabel, WORK_KEY, type WorkView } from "../core/library/works";
 
 export type ColumnId =
@@ -58,7 +58,7 @@ export function longDate(iso: string | undefined): string {
 }
 
 /** "Yes", "check" (converted automatically, may be wrong), "MuseScore", or "" for none. */
-const RANK: Record<string, number> = { Approved: 4, Yes: 3, check: 2, Rejected: 1 }; // the best file of a piece decides
+const RANK: Record<string, number> = { Approved: 4, Imported: 4, Yes: 3, check: 2, Rejected: 1 }; // the best file of a piece decides
 
 export function xmlState(p: Piece): string {
   let best = "";
@@ -66,7 +66,7 @@ export function xmlState(p: Piece): string {
     const x = musicxmlOf(f);
     if (!x) continue;
     if (x.from === "musescore") return "MuseScore";
-    const s = x.review === "approved" ? "Approved" : x.review === "rejected" ? "Rejected" : x.quality === "REVIEW" || x.quality === "UNRELIABLE" ? "check" : "Yes";
+    const s = x.review === "approved" ? approvedWord(x) : x.review === "rejected" ? "Rejected" : x.quality === "REVIEW" || x.quality === "UNRELIABLE" ? "check" : "Yes";
     if ((RANK[s] ?? 0) > (RANK[best] ?? 0)) best = s;
   }
   return best;
