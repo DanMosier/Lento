@@ -95,12 +95,14 @@ def observe() -> None:
         return result
 
     def traced_run_homr(images, config, xml_generator_args) -> None:
+        watch["images"] = list(images)
         try:
             run_homr(images, config, xml_generator_args)
             return
         except LayoutChanged as change:
             trace["layout_changed"] = str(change)
             trace["pages"] = []
+            trace.pop("pair_labels", None)  # read system by system now, where labels already part the staves
             watch["on"] = False
         out = str(Path(images[0]).with_suffix(".musicxml"))
         try:
@@ -130,10 +132,31 @@ def observe() -> None:
             page["multirests"] = load("multirests").expand(debug, voices, staffs, mapping, title_detection._reader)
         except Exception as exc:  # reading the numbers is a nicety: homr's own reading stands
             trace["multirest_error"] = repr(exc)
+        if watch["on"] and any(s.is_grandstaff for system in staffs for s in system.staffs):
+            try:  # a pair with a label beside each staff is two instruments, not a piano (staff_split.py)
+                record_pair_labels(staffs, kwargs.get("page_to_input_image") or (args[3] if len(args) > 3 else None))
+            except Exception as exc:  # a nicety: homr's own reading stands
+                trace["pair_labels_error"] = repr(exc)
         page["systems"] = [len(system.staffs) for system in staffs]
         page["parts"] = len(voices)
         page["flattened"] = flattened(staffs)
         return voices
+
+    def record_pair_labels(staffs, mapping) -> None:
+        if mapping is None or not watch.get("images"):
+            return
+        if "labels" not in watch:
+            for name in ("instruments", "system_merge"):
+                load(name)
+            watch["reader"] = load("system_reader")
+            watch["labels"] = watch["reader"].PageLabels(sys.argv[-1], crops)
+        number = len(trace["pages"])
+        path = watch["images"][min(number, len(watch["images"])) - 1]
+        found = watch["reader"].pair_labels(number, path, staffs, mapping, watch["labels"])
+        known = trace.setdefault("pair_labels", {})
+        for part, seen in found.items():
+            if sum(map(bool, seen)) > sum(map(bool, known.get(str(part), []))):
+                known[str(part)] = seen
 
     ScoreDecoder.generate = traced_generate
     homr_main.parse_staffs = traced_parse_staffs

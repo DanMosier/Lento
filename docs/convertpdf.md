@@ -39,6 +39,12 @@ flowchart LR
 - No instrument is assumed. A part with no instrument name printed beside it takes the instrument the file name
   names ("... - Violin.pdf"); otherwise it is called "Part 1", "Part 2"..., and the Review window asks which
   instrument it is. `--instrument NAME` names such parts NAME instead.
+- Two staves joined by a brace are taken for one piano (homr decides this itself and writes one "Piano" part with
+  two staves). When a label beside **each** staff names an instrument ("Violin", "Cello"), the converter splits
+  them into two parts (`staff_split.py`; the labels are read in `homr_bridge.py`/`system_reader.pair_labels`). With
+  no labels, a note goes in the quality report if the file name names more instruments than the score has
+  one-staff parts ("Duo for violin and cello" read as one piano part). Either way, **Split into two instruments**
+  in the Review window's Fix panel does it by hand for the part picked under Staff; then choose each instrument.
 - A "system" is one line of music across the page (all the staves played at the same time).
 - The quality rating combines homr's own confidence with musical checks (measures that don't add up, empty measures,
   key changes that undo themselves). It catches garbled pages, not every wrong note: always check a converted score.

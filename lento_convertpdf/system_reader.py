@@ -135,6 +135,46 @@ def find_systems(page: int, path: str, multi: list[MultiStaff], mapping: Any, la
     return found
 
 
+def pair_labels(page: int, path: str, multi: list[MultiStaff], mapping: Any, labels: PageLabels) -> dict[int, list[str | None]]:
+    """For homr's own reading: the labels beside the two staves of each pair homr took for a grand staff, by part
+    (the index of the pair among the staffs of a full system). A label shared by both staves comes back as
+    [label, None]. Pairs without any label are left out."""
+    found: dict[int, list[str | None]] = {}
+    largest = max((len(system.staffs) for system in multi), default=0)
+    for system in multi:
+        if len(system.staffs) != largest or not any(s.is_grandstaff for s in system.staffs):
+            continue  # a system with instruments left out: its staffs are not the parts in order
+        rows: list[Staff] = []
+        pairs: dict[int, int] = {}  # upper row -> part
+        for k, staff in enumerate(system.staffs):
+            halves = staff.split() if staff.is_grandstaff else None
+            if halves:
+                pairs[len(rows)] = k
+                rows += halves
+            else:
+                rows.append(staff)
+        if not pairs:
+            continue
+        corners = [(*mapping((s.min_x, s.min_y)), *mapping((s.max_x, s.max_y))) for s in rows]
+        left, top, bottom = min(c[0] for c in corners), min(c[1] for c in corners), max(c[3] for c in corners)
+        height = float(np.median([c[3] - c[1] for c in corners]))
+        centers = [mapping((s.grid[0].x, float(np.mean(s.grid[0].y))))[1] for s in rows]
+        blocks, ocr = labels.beside(page, path, left, top - height, bottom + height)
+        units = ins.label_units(centers, set(pairs), blocks, ocr)
+        by_rows = {unit.rows: unit for unit in units}
+        for row, part in pairs.items():
+            upper, lower, both = by_rows.get((row,)), by_rows.get((row + 1,)), by_rows.get((row, row + 1))
+            if both and both.label:
+                seen: list[str | None] = [both.label.text, None]
+            elif upper or lower:
+                seen = [upper.label.text if upper and upper.label else None, lower.label.text if lower and lower.label else None]
+            else:
+                continue
+            if any(seen) and sum(map(bool, seen)) > sum(map(bool, found.get(part, []))):
+                found[part] = seen
+    return found
+
+
 def complete_staff(staff: Staff, rows: list[Staff]) -> Staff:
     """Extend a staff that was only found in part: all staves of a system are equally wide.
 
