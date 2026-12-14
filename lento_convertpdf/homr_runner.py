@@ -326,6 +326,27 @@ def _learned_fixes(produced: Path, rules: str) -> list[dict]:
         return []
 
 
+def _split_pairs(produced: Path, trace: dict | None) -> list[str]:
+    """Split the pairs homr took for a piano's grand staff where a label beside each staff names an instrument."""
+    from . import staff_split
+
+    found = (trace or {}).get("pair_labels") or {}
+    try:
+        return staff_split.apply_labels(produced, {f"P{int(k) + 1}": v for k, v in found.items()}, SOUNDS)
+    except (OSError, ValueError, ET.ParseError) as exc:  # never worth a conversion
+        print(f"splitting grand staves skipped: {exc!r}", file=sys.stderr)
+        return []
+
+
+def _doubtful_pairs(produced: Path, source_name: str) -> str | None:
+    from . import staff_split
+
+    try:
+        return staff_split.doubtful_grand_staves(ET.parse(produced).getroot(), source_name)
+    except (OSError, ET.ParseError):
+        return None
+
+
 def _read_trace(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -400,13 +421,21 @@ def run_homr(
         if returncode != 0 or not produced.is_file():
             raise RuntimeError(_homr_error(log, returncode))
         name_parts(produced, config.instrument, source_name=pdf_path.stem)
+        trace = _read_trace(trace_path)
+        split = _split_pairs(produced, trace)
         expand_multirests(produced)
         parts = check_output(produced)
-        trace = _read_trace(trace_path)
         fixed = _learned_fixes(produced, config.learned_fixes)
         report = check_score(produced, trace, config.review_below)
         if trace and trace.get("model"):
             report.problems.append(f"read with homr retrained on your corrections ({trace['model']})")
+        report.problems.extend(split)
+        if not split:
+            doubt = _doubtful_pairs(produced, pdf_path.stem)
+            if doubt:
+                report.problems.append(doubt)
+                if report.level == "good":
+                    report.level = "review"
         if fixed:
             report.learned_fixes = fixed
             report.problems.append("fixed homr's usual mistakes: " + "; ".join(f["text"] for f in fixed))

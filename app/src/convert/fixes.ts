@@ -499,3 +499,174 @@ export function pageXml(doc: Document, first: number, last: number): string {
   }
   return `<?xml version="1.0" encoding="UTF-8"?>\n<${root.localName}${head}>${body.join("")}</${root.localName}>`;
 }
+
+// ---- split a part's two staves ----
+
+const num = (el: Element, name: string) => Number(text(el, name) || 0) || 0;
+
+/** The attributes that apply to one staff of a two-staff part, without the staff numbers; null if none. */
+function staffAttributes(attrs: Element, staff: number): Element | null {
+  const out = attrs.cloneNode(false) as Element;
+  for (const child of Array.from(attrs.children)) {
+    const tag = child.localName;
+    if (tag === "staves" || tag === "part-symbol") continue;
+    const numbered = ["clef", "key", "staff-details", "transpose"].includes(tag);
+    const n = child.getAttribute("number");
+    if (numbered && n != null && Number(n) !== staff) continue;
+    if (tag === "clef" && n == null && staff !== 1) continue; // a clef without a number is the first staff's
+    const copy = child.cloneNode(true) as Element;
+    if (numbered) copy.removeAttribute("number");
+    out.append(copy);
+  }
+  return out.children.length ? out : null;
+}
+
+/** The part of one measure that belongs to `staff`, with its timing (backup/forward) written again. */
+function staffMeasure(measure: Element, staff: number): Element {
+  const doc = measure.ownerDocument;
+  const ns = measure.namespaceURI;
+  const out = measure.cloneNode(false) as Element;
+  let cursor = 0; // where the original measure is
+  let at = 0; // where the new one is
+  let length = 0;
+  let lastStart = 0;
+  let hasNote = false;
+  const make = (tag: string, value?: string) => {
+    const el = doc.createElementNS(ns, tag);
+    if (value != null) el.textContent = value;
+    return el;
+  };
+  const moveTo = (target: number) => {
+    if (target !== at) {
+      const el = make(target > at ? "forward" : "backup");
+      el.append(make("duration", String(Math.abs(target - at))));
+      out.append(el);
+    }
+    at = target;
+  };
+  const strip = (el: Element) => {
+    const copy = el.cloneNode(true) as Element;
+    for (const s of kids(copy, "staff")) s.remove();
+    return copy;
+  };
+  for (const el of Array.from(measure.children)) {
+    const tag = el.localName;
+    if (tag === "backup") cursor -= num(el, "duration");
+    else if (tag === "forward") {
+      cursor += num(el, "duration");
+      length = Math.max(length, cursor);
+    } else if (tag === "note") {
+      const chord = !!kid(el, "chord");
+      const grace = !!kid(el, "grace");
+      const start = chord ? lastStart : cursor;
+      if (noteStaff(el) === staff) {
+        if (!chord) moveTo(start);
+        out.append(strip(el));
+        hasNote = true;
+        if (!chord && !grace) at = start + num(el, "duration");
+      }
+      if (!chord) {
+        lastStart = cursor;
+        if (!grace) cursor += num(el, "duration");
+      }
+      length = Math.max(length, cursor);
+    } else if (tag === "attributes") {
+      const a = staffAttributes(el, staff);
+      if (a) {
+        moveTo(cursor);
+        out.append(a);
+      }
+    } else if (tag === "direction" || tag === "harmony" || tag === "figured-bass") {
+      if (noteStaff(el) !== staff) continue;
+      moveTo(cursor);
+      out.append(strip(el));
+    } else if (tag === "barline" || tag === "print" || tag === "sound") {
+      if (tag === "sound" && staff !== 1) continue;
+      if (tag === "barline" && (el.getAttribute("location") ?? "right") === "right") moveTo(length);
+      out.append(el.cloneNode(true));
+    } else if (staff === 1) out.append(el.cloneNode(true)); // anything else stays with the upper staff
+  }
+  if (!hasNote && length) {
+    // a staff that is silent here still needs a bar
+    const rest = make("note");
+    const r = make("rest");
+    r.setAttribute("measure", "yes");
+    rest.append(r, make("duration", String(length)), make("voice", "1"));
+    for (const c of Array.from(out.children)) if (c.localName === "forward" || c.localName === "backup") c.remove();
+    const bar = Array.from(out.children).find((c) => c.localName === "barline" && (c.getAttribute("location") ?? "right") === "right");
+    out.insertBefore(rest, bar ?? null);
+  }
+  while (out.lastElementChild && ["backup", "forward"].includes(out.lastElementChild.localName)) out.lastElementChild.remove();
+  return out;
+}
+
+/** Ids P1, P2, ... in order, and the instrument ids that hang off them ("P2-I1"). */
+function renumberParts(doc: Document): void {
+  const map = new Map(scoreParts(doc).map((sp, k) => [sp.getAttribute("id") ?? "", `P${k + 1}`]));
+  const rename = (el: Element, old: string, to: string) => {
+    for (const x of Array.from(el.getElementsByTagName("*"))) {
+      const v = x.getAttribute("id");
+      if (v && v.startsWith(`${old}-`) && ["score-instrument", "midi-instrument", "instrument", "midi-device"].includes(x.localName)) x.setAttribute("id", to + v.slice(old.length));
+    }
+  };
+  for (const sp of scoreParts(doc)) {
+    const old = sp.getAttribute("id") ?? "";
+    sp.setAttribute("id", map.get(old)!);
+    rename(sp, old, map.get(old)!);
+  }
+  for (const p of parts(doc)) {
+    const old = p.getAttribute("id") ?? "";
+    const to = map.get(old);
+    if (!to) continue;
+    p.setAttribute("id", to);
+    rename(p, old, to);
+  }
+}
+
+/** Whether a part has two staves, so it can be split. */
+export function hasTwoStaves(doc: Document, partId: string): boolean {
+  return staves(doc).some((s) => s.part === partId && s.staves === 2);
+}
+
+/**
+ * Splits a part with two staves (homr's "Piano" for any two staves joined at the left) into two parts, one per
+ * staff: notes, clefs and directions go with their staff; key, time and barlines go to both. Parts are numbered P1,
+ * P2, ... again afterwards. The upper part keeps its name unless it was "Piano"; a part without an instrument is
+ * named after its position ("Part 3"), which the Review window asks about. Returns the new ids of the two parts.
+ * The converter does the same (lento_convertpdf/staff_split.py).
+ */
+export function splitPart(doc: Document, partId: string, upperName = "", lowerName = ""): [string, string] {
+  const part = parts(doc).find((p) => p.getAttribute("id") === partId);
+  const sp = scoreParts(doc).find((p) => p.getAttribute("id") === partId);
+  if (!part || !sp) throw new Error(`There is no part ${partId}.`);
+  if (!hasTwoStaves(doc, partId)) throw new Error("This part has only one staff.");
+  const lowerId = `${partId}-lower`;
+  const upper = part.cloneNode(false) as Element;
+  const lower = part.cloneNode(false) as Element;
+  lower.setAttribute("id", lowerId);
+  for (const m of kids(part, "measure")) {
+    upper.append(staffMeasure(m, 1));
+    lower.append(staffMeasure(m, 2));
+  }
+  const lowerSp = sp.cloneNode(true) as Element;
+  lowerSp.setAttribute("id", lowerId);
+  for (const x of Array.from(lowerSp.getElementsByTagName("*"))) {
+    const v = x.getAttribute("id");
+    if (v && v.startsWith(`${partId}-`)) x.setAttribute("id", lowerId + v.slice(partId.length));
+  }
+  for (const x of Array.from(lower.getElementsByTagName("instrument"))) {
+    const v = x.getAttribute("id");
+    if (v && v.startsWith(`${partId}-`)) x.setAttribute("id", lowerId + v.slice(partId.length));
+  }
+  sp.after(lowerSp);
+  part.replaceWith(upper, lower);
+  const position = scoreParts(doc).indexOf(lowerSp) + 1;
+  renumberParts(doc);
+  const upId = `P${position - 1}`;
+  const lowId = `P${position}`;
+  const current = text(sp, "part-name");
+  if (upperName) setInstrument(doc, upId, upperName);
+  else if (current.toLowerCase() === "piano") setInstrument(doc, upId, `Part ${position - 1}`);
+  setInstrument(doc, lowId, lowerName || `Part ${position}`);
+  return [upId, lowId];
+}

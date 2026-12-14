@@ -20,7 +20,7 @@ import { isFlagged, setSplit } from "./split-list";
 import { cropOf, openCrop } from "../import/crop";
 import { saveVerdict } from "./verdict";
 import { changeSplit, currentSplit, onSplitChanged } from "./split-store";
-import { barPage, CLEFS, INSTRUMENTS, KEYS, measureCount, measureNumber, pageXml, serialize, setClef, setInstrument, setKey, setTempo, setTime, staves, tempoAt, unknownParts, warnings, type Clef } from "./fixes";
+import { barPage, CLEFS, hasTwoStaves, INSTRUMENTS, KEYS, measureCount, measureNumber, pageXml, serialize, setClef, setInstrument, setKey, setTempo, setTime, splitPart, staves, tempoAt, unknownParts, warnings, type Clef } from "./fixes";
 
 export interface ReviewItem {
   piece: Piece;
@@ -228,6 +228,7 @@ function fillStaffs(): void {
   );
   if (list.some((s) => `${s.part}:${s.staff}` === before)) ui.staff.value = before;
   ui.from.max = String(measureCount(doc));
+  showStavesSplit();
   ui.warn.replaceChildren(...warnings(doc).map((w) => Object.assign(document.createElement("li"), { textContent: w })));
   ui.ask.replaceChildren(...unknownParts(doc).map((s) => askInstrument(s.part, s.name)));
   ui.changes.replaceChildren(...changes.map((c) => Object.assign(document.createElement("li"), { textContent: c })));
@@ -321,6 +322,12 @@ function askInstrument(part: string, name: string): HTMLElement {
   return box;
 }
 
+/** The split button shows for a part with two staves (homr's "Piano" for any two staves joined at the left). */
+function showStavesSplit(): void {
+  $("rv-staves-row").hidden = !doc || !hasTwoStaves(doc, staffChoice()[0]);
+}
+ui.staff.addEventListener("change", showStavesSplit);
+
 function staffChoice(): [string, number] {
   const [part, staff] = ui.staff.value.split(":");
   return [part, Number(staff)];
@@ -337,6 +344,14 @@ $("rv-inst-go").addEventListener("click", () =>
     const old = staves(d).find((s) => s.part === part)?.name ?? part;
     setInstrument(d, part, ui.inst.value);
     return `${old} is now ${ui.inst.value}`;
+  }),
+);
+$("rv-staves-go").addEventListener("click", () =>
+  fix((d) => {
+    const [part] = staffChoice();
+    const old = staves(d).find((s) => s.part === part)?.name ?? part;
+    splitPart(d, part);
+    return `${old} split into two instruments, one per staff`;
   }),
 );
 $("rv-clef-go").addEventListener("click", () =>
