@@ -96,6 +96,29 @@ function fakeDrive(files: Record<string, { id: string; body?: string; modifiedTi
   return { fetcher, calls, files, setOnline: (v: boolean) => (online = v) };
 }
 
+describe("PC status and restart requests", () => {
+  it("reads the PC's status past the browser cache, newest copy first, and asks for a restart", async () => {
+    const d = fakeDrive({ requests: { id: "R" }, "requests/_status.json": { id: "ST", body: JSON.stringify({ pc: "PC", state: "idle", heartbeat: "x" }) } });
+    const caches: (RequestCache | undefined)[] = [];
+    const urls: string[] = [];
+    const fetcher = ((input: RequestInfo | URL, init?: RequestInit) => {
+      caches.push(init?.cache);
+      urls.push(String(input));
+      return d.fetcher(input, init);
+    }) as typeof fetch;
+    const lib = new DriveLibrary("ROOT", new Drive(async () => "token", fetcher), new MemoryCache());
+    expect((await lib.pcStatus())!.pc).toBe("PC");
+    expect(caches.slice(-2)).toEqual(["no-store", "no-store"]); // the listing and the download
+    expect(urls.some((u) => u.includes("orderBy=modifiedTime+desc") && u.includes("_status.json"))).toBe(true);
+
+    await lib.askPcRestart();
+    expect(JSON.parse(d.files["requests/_restart.json"].body!)).toMatchObject({ from: "app" });
+    const first = d.files["requests/_restart.json"].id;
+    await lib.askPcRestart(); // asked again before the PC picked it up: the same file, updated
+    expect(d.files["requests/_restart.json"].id).toBe(first);
+  });
+});
+
 describe("Drive library", () => {
   it("loads the index, opens scores, and falls back to the saved copy offline", async () => {
     const d = fakeDrive({

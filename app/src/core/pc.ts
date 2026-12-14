@@ -4,7 +4,7 @@
  * requests/_status.json, and this turns that into one plain sentence. No Drive calls here: callers fetch the status.
  */
 import { store } from "./app";
-import { pcOnline, type HomrLearning, type PcStatus } from "./library/model";
+import { PC_OFF_AFTER_MS, pcSeen, type HomrLearning, type PcStatus } from "./library/model";
 
 /** "just now", "12 min ago", "3 h ago", or the date. */
 export function ago(iso: string, now = Date.now()): string {
@@ -26,7 +26,8 @@ export function secondsAgo(iso: string, now = Date.now()): string {
 /** What the watcher says while there's nothing to do; it renews its heartbeat every `beat_s` (10) seconds. */
 export const READY = "Ready, waiting for work";
 
-export type PcState = "none" | "on" | "busy" | "off";
+/** late: not heard from for a few minutes, most likely because Google Drive on the PC is behind on uploading. */
+export type PcState = "none" | "on" | "busy" | "late" | "off";
 
 const CLEF_NAMES: Record<string, string> = { C4: "tenor", C3: "alto", F4: "bass", G2: "treble", C1: "soprano" };
 const clefName = (c: string): string => CLEF_NAMES[c] ?? c;
@@ -56,7 +57,15 @@ export function learningSummary(l: HomrLearning | undefined): string {
 export function pcSummary(s: PcStatus | null, now = Date.now()): { state: PcState; name: string; text: string; beat?: string } {
   if (!s) return { state: "none", name: "", text: "No PC has connected to this library yet. Features marked “Your PC” wait until one does." };
   const name = s.pc || "Your PC";
-  if (!pcOnline(s, now)) return { state: "off", name, text: `${name} is off or its watcher isn't running (last seen ${ago(s.heartbeat, now)}). PC jobs wait until it's back.` };
+  const seen = pcSeen(s, now);
+  if (seen === "off") return { state: "off", name, text: `${name} is off or its watcher isn't running (last seen ${ago(s.heartbeat, now)}). PC jobs wait until it's back.` };
+  if (seen === "late")
+    return {
+      state: "late",
+      name,
+      text: `Haven't heard from ${name} for ${ago(s.heartbeat, now).replace(" ago", "")}. It's most likely still on and Google Drive on it is behind on uploading: jobs you send still go through. It counts as off after ${Math.round(PC_OFF_AFTER_MS / 60_000)} min without a word.`,
+      beat: `Waiting for Google Drive · last heartbeat ${secondsAgo(s.heartbeat, now)}`,
+    };
   const busy = s.state === "converting" || s.state === "exporting" || s.state === "checking";
   const doing = s.state === "converting" ? "converting PDFs" : s.state === "exporting" ? "exporting MuseScore files" : "checking earlier conversions";
   if (busy) return { state: "busy", name, text: `${name} is on and ${doing}.`, beat: `Working · last heartbeat ${secondsAgo(s.heartbeat, now)}` };

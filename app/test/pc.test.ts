@@ -26,6 +26,16 @@ describe("which PC runs the PC jobs", () => {
   it("says it's busy while converting", () => {
     expect(pcSummary(status({ state: "converting", batch: { total: 2, done: 0, started: "2026-12-01T11:58:00Z" } }), NOW).state).toBe("busy");
   });
+  it("says it's late, not off, while Google Drive on the PC is behind on uploading", () => {
+    const late = pcSummary(status({ heartbeat: "2026-12-01T11:38:00Z" }), NOW); // 22 min: a real Drive delay
+    expect(late.state).toBe("late");
+    expect(late.text).toContain("Haven't heard from CELLO-PC for 22 min");
+    expect(late.text).toContain("Google Drive");
+    expect(late.beat).toBe("Waiting for Google Drive · last heartbeat 22 min ago");
+    expect(pcSummary(status({ heartbeat: "2026-12-01T11:56:00Z" }), NOW).state).toBe("late"); // just past the 3.5 min of looks
+    expect(pcSummary(status({ heartbeat: "2026-12-01T11:57:00Z" }), NOW).state).toBe("on");
+    expect(pcSummary(status({ heartbeat: "2026-12-01T11:14:00Z" }), NOW).state).toBe("off"); // 46 min
+  });
   it("says it's off when the heartbeat is old or it stopped", () => {
     const old = pcSummary(status({ heartbeat: "2026-12-01T09:00:00Z" }), NOW);
     expect(old.state).toBe("off");

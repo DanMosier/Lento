@@ -228,7 +228,26 @@ class Batch:
                         break
 
 
-RESTART = 3  # run()'s return code when it updated itself and should be started again
+RESTART = 3  # run()'s return code when it updated itself (or the app asked) and should be started again
+RESTART_FILE = "_restart.json"  # written by the app's Settings > Your PC > Restart PC watcher
+
+
+def restart_asked(lib: Library, since: float) -> bool:
+    """The app asked this watcher to restart (requests/_restart.json). The request is removed either way; one asked
+    before this watcher started (an old copy Google Drive brought back) doesn't count, so it can't restart in a loop."""
+    f = lib.root / REQUESTS / RESTART_FILE
+    if not f.is_file():
+        return False
+    try:
+        asked = json.loads(f.read_text(encoding="utf-8")).get("asked", "")
+        when = datetime.datetime.fromisoformat(str(asked).replace("Z", "+00:00")).timestamp()
+    except (OSError, ValueError, TypeError, AttributeError):
+        when = time.time()  # unreadable: Drive may still be writing it; take it as asked now
+    try:
+        f.unlink()
+    except OSError:
+        pass
+    return when >= since - 5
 UPDATE_EVERY = 300.0  # seconds between looks for updates on GitHub (--auto-update), while idle
 INBOX_CHECK = 30.0  # seconds between looks in inbox/ for pieces the app's splitter saved, to put in the To file plan
 WAIT_CHECK = 10.0  # seconds between looks for a library folder that isn't there yet
@@ -709,7 +728,9 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
         open_log(log)
     elif sys.stdout is not None and sys.stdout.isatty() and not isinstance(sys.stdout, LiveConsole):
         sys.stdout = LiveConsole(sys.stdout)  # a console window: the ready line updates in place
+    started = time.time()  # restart requests from before this don't count
     status = Status(lib, interval, on_status)
+    status.write("idle", [])  # report in at once, before the first look (which can take a while)
     ready = Ready(status)
     if not once:
         report_engines(status, cmd, lib)
@@ -735,6 +756,12 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             if not lib.root.is_dir():  # Google Drive quit: wait for it to come back
                 if not wait_for_library(lib, stop, on_status):
                     break
+            if not once and restart_asked(lib, started):
+                print("restart asked from the app: starting again", flush=True)
+                if on_status:
+                    on_status({"state": "restarting", "update": "asked from the app"})
+                status.write("restarting", [], "asked from the app")
+                return RESTART
             wrote = False  # library.json written during this look
             stems = lib.requests()
             pdfs = [p for p in (lib.pdf_for(s) for s in stems) if p]

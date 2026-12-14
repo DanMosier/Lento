@@ -81,6 +81,41 @@ test("Your PC names the PC that runs conversions, and What runs where lists each
   await expect(page.locator("#set-pc-name")).toHaveText("CELLO-PC");
 });
 
+test("Your PC waits for Google Drive before calling a quiet PC off; Check now looks twice, and Restart PC watcher asks the PC", async ({ page }) => {
+  await useFakeLibrary(page);
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    const w = window as unknown as { __reads: number; __restarts: number };
+    w.__reads = 0;
+    w.__restarts = 0;
+    const P = DriveLibrary.prototype as unknown as Record<string, unknown>;
+    P.pcStatus = async () => {
+      w.__reads++;
+      // the copy on Drive is 22 minutes old: Google Drive on the PC hasn't uploaded the newer ones yet
+      return { pc: "CELLO-PC", state: "idle", heartbeat: new Date(Date.now() - 22 * 60_000).toISOString(), interval_s: 30, beat_s: 10, queue: [], current: null, results: [] };
+    };
+    P.askPcRestart = async () => {
+      w.__restarts++;
+    };
+  });
+  await openScreen(page, "settings");
+  const before = await page.evaluate(() => (window as unknown as { __reads: number }).__reads);
+  await page.locator("#set-pc-check").click();
+  await expect(page.locator("#set-pc-check")).toHaveText("Checking…");
+  await expect(page.locator("#set-pc")).toHaveAttribute("data-state", "late");
+  await expect(page.locator("#set-pc-text")).toContainText("Haven't heard from CELLO-PC for 22 min");
+  await expect(page.locator("#set-pc-beat")).toContainText("Waiting for Google Drive");
+  await expect(page.locator("#set-pc-check")).toHaveText("Check now", { timeout: 8000 });
+  expect(await page.evaluate(() => (window as unknown as { __reads: number }).__reads) - before).toBeGreaterThanOrEqual(2); // looked once more
+  await page.locator("#set-pc-restart").click();
+  await expect(page.locator("#set-pc-asked")).toContainText("Asked.");
+  expect(await page.evaluate(() => (window as unknown as { __restarts: number }).__restarts)).toBe(1);
+  await page.locator(".pc-help summary").click();
+  await expect(page.locator(".pc-help")).toContainText("Lento library watcher.vbs");
+  if (process.env.SHOT_DIR) await page.locator("#set-pc-head").evaluate((el) => el.scrollIntoView());
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/settings-late-${test.info().project.name}.png` });
+});
+
 test("Your PC shows the last lines of the watcher's log in a small box, with a link to the whole file in Drive", async ({ page }) => {
   await useFakeLibrary(page);
   await page.evaluate(() => {

@@ -62,6 +62,8 @@ const ui = {
   pcText: $("set-pc-text"),
   pcBeat: $("set-pc-beat"),
   pcCheck: $<HTMLButtonElement>("set-pc-check"),
+  pcRestart: $<HTMLButtonElement>("set-pc-restart"),
+  pcAsked: $("set-pc-asked"),
   logOpen: $<HTMLAnchorElement>("set-log-open"),
   log: $("set-log"),
   logWhen: $("set-log-when"),
@@ -92,7 +94,7 @@ function showPcStatus(s: PcStatus | null): void {
   ui.pc.dataset.state = sum.state;
   ui.pcName.textContent = sum.name || "No PC yet";
   if (ui.pcText.textContent !== sum.text) ui.pcText.textContent = sum.text; // the box is a live region: only real changes
-  showBeat(sum.beat, sum.state === "busy");
+  showBeat(sum.beat, sum.state === "busy" || sum.state === "late");
   const learned = learningSummary(s?.homr_learning);
   if (ui.learn.textContent !== learned) ui.learn.textContent = learned; // redrawn every second with the heartbeat
   ui.learn.hidden = !learned;
@@ -142,7 +144,12 @@ function startBeat(): void {
 }
 
 let pcChecking = false;
-/** Reads requests/_status.json from Drive. Quietly skipped when not signed in, unless asked from the button. */
+const RECHECK_MS = 4000;
+/**
+ * Reads requests/_status.json from Drive, past any cache. Quietly skipped when not signed in, unless asked from the
+ * button. From the button, a PC that doesn't look on is checked once more a few seconds later: Google Drive on the PC
+ * may just be finishing an upload.
+ */
 async function checkPc(fromClick: boolean): Promise<void> {
   const lib = library();
   if (!lib) {
@@ -153,9 +160,17 @@ async function checkPc(fromClick: boolean): Promise<void> {
   }
   if (pcChecking || (!fromClick && !auth.signedIn)) return;
   pcChecking = true;
-  if (fromClick) ui.pcCheck.disabled = true; // not for the quiet fetch every 10 s, or the button would flicker
+  if (fromClick) {
+    ui.pcCheck.disabled = true; // not for the quiet fetch every 10 s, or the button would flicker
+    ui.pcCheck.textContent = "Checking…";
+  }
   try {
-    const s = await lib.pcStatus();
+    let s = await lib.pcStatus();
+    if (fromClick && s && pcSummary(s).state !== "on" && pcSummary(s).state !== "busy") {
+      showPcStatus(s);
+      await new Promise((r) => setTimeout(r, RECHECK_MS));
+      s = await lib.pcStatus();
+    }
     lastPc.save(s);
     showPcStatus(s);
     engineStatusChanged();
@@ -167,11 +182,26 @@ async function checkPc(fromClick: boolean): Promise<void> {
   } finally {
     pcChecking = false;
     ui.pcCheck.disabled = false;
+    ui.pcCheck.textContent = "Check now";
   }
 }
 ui.pcCheck.addEventListener("click", () => {
   void checkPc(true);
   void loadLog(true);
+});
+
+ui.pcRestart.addEventListener("click", async () => {
+  const lib = library();
+  if (!lib) return say(ui.pcAsked, "Connect your Google Drive library above first.");
+  ui.pcRestart.disabled = true;
+  try {
+    await lib.askPcRestart();
+    say(ui.pcAsked, "Asked. Your PC restarts its watcher within a minute of Google Drive bringing the request over, then reports in. If the PC is off or the watcher isn't running at all, nothing happens: see “PC looks off?” below.");
+  } catch {
+    say(ui.pcAsked, "Couldn't send the request (offline, or not signed in to Google Drive).");
+  } finally {
+    ui.pcRestart.disabled = false;
+  }
 });
 
 function logNote(text: string): void {

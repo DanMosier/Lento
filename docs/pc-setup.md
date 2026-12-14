@@ -193,7 +193,8 @@ How to read it:
 | --- | --- |
 | Tray icon stays grey | Google Drive for Desktop isn't running or the library folder isn't there. Start Drive; the watcher continues by itself. |
 | No tray icon at all | The watcher isn't running. Run step 5 again, including the line that starts it now. |
-| The app says the PC is offline | The PC is off, asleep, or the watcher stopped. The app decides from the heartbeat in `_status.json`, renewed on every look and every 10 seconds during a conversion. |
+| The app says "Waiting for Google Drive" | The watcher is probably fine, but Google Drive for Desktop on the PC hasn't uploaded its newest `_status.json` yet (it can fall 20+ minutes behind while busy with big files). Click the Drive icon by the clock to see if it's still syncing; quitting and reopening Drive gets a stuck upload going. **Settings → Your PC → Restart PC watcher** asks a running watcher to start afresh and report in. |
+| The app says the PC is offline | No word for 45 minutes: the PC is off, asleep, or the watcher stopped. Start it again with the `Start-Process` line in step 5. The app decides from the heartbeat in `_status.json`, renewed every 10 seconds while idle and during a conversion. |
 | A PDF shows "last try failed" | homr couldn't read it. The reason is in the app, the log and `requests\failed__<name>.json`. Queue it again to retry once. |
 | `homr` says CUDA or the GPU is missing | Update the NVIDIA driver, then run `poetry run homr --gpu force --init` in the homr folder again. |
 | The log says an update was skipped | The repo folder has local changes. Run `git status` in it; undo or commit them. |
