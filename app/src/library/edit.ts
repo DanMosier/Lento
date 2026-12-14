@@ -301,6 +301,29 @@ export function batchWrites(pieces: Piece[], changed: Details): Record<string, D
   return out;
 }
 
+/** What the batch Delete asks before deleting the pieces. */
+export function deleteQuestion(pieces: Piece[]): string {
+  const files = pieces.reduce((n, p) => n + p.files.length, 0);
+  return `Are you sure you want to delete these ${pieces.length} pieces, with ${files === 1 ? "1 file" : `${files} files`} in all? Your PC moves each piece's whole folder to "Deleted (recoverable)" in your library folder, so you can still get them back. A work loses only the movements deleted here.`;
+}
+
+/** Sends one recoverable delete (or undo) request per piece, each on its own: what went and what didn't. */
+export async function sendAll(pieces: Piece[], step: "delete-piece" | "undelete-piece", send: (step: "delete-piece" | "undelete-piece", id: string) => Promise<void>): Promise<{ done: string[]; failed: string[]; error: string }> {
+  const done: string[] = [];
+  const failed: string[] = [];
+  let error = "";
+  for (const p of pieces) {
+    try {
+      await send(step, p.id);
+      done.push(p.id);
+    } catch (e) {
+      failed.push(p.id);
+      error ||= (e as Error).message;
+    }
+  }
+  return { done, failed, error };
+}
+
 /** Edit details of several pieces at once (ticked in Select mode, or a work's movements): only the boxes you change
  * are written, to every piece, and they are locked like a single Edit. */
 export function batchPanel(pieces: Piece[], host: EditHost): HTMLElement {
@@ -339,6 +362,50 @@ export function batchPanel(pieces: Piece[], host: EditHost): HTMLElement {
   const tools = el("div", "", "org-edit-tools");
   tools.append(saveBtn);
   box.append(tools, note);
+
+  // ---- deleting all of them (recoverable, like a single piece's "Delete whole piece") ----
+  const del = el("div", "", "org-edit-tools lib-edit-del");
+  const ask = el("div", "", "lib-edit-ask");
+  ask.hidden = true;
+  const delBtn = btn(`Delete all ${pieces.length} pieces…`, () => {
+    ask.replaceChildren(el("p", deleteQuestion(pieces)), btn("Cancel", () => (ask.hidden = true)), btn(`Yes, delete all ${pieces.length}`, () => {
+      ask.hidden = true;
+      void remove();
+    }, "danger"));
+    ask.hidden = false;
+    ask.scrollIntoView({ block: "nearest" }); // on a phone it opens below the fold
+  }, "danger", "Move every ticked piece's folder to \"Deleted (recoverable)\" in your library folder");
+  del.append(delBtn);
+  box.append(el("hr"), del, ask);
+
+  async function remove(): Promise<void> {
+    const l = library();
+    if (!l) return say("Connect your library first (Settings).", true);
+    delBtn.disabled = saveBtn.disabled = true;
+    const r = await sendAll(pieces, "delete-piece", (step, id) => l.originalRequest(step, id));
+    if (!r.done.length) {
+      delBtn.disabled = saveBtn.disabled = false;
+      return say(`Couldn't delete them: ${r.error}. Nothing changed.`, true);
+    }
+    const n = r.done.length;
+    say(`Deleted ${n} ${n === 1 ? "piece" : "pieces"}${r.failed.length ? ` (${r.failed.length} couldn't be: ${r.error})` : ""}. Your PC moves them to "Deleted (recoverable)" in your library folder within a minute or so. `, r.failed.length > 0);
+    note.append(btn("Undo", () => void undo(r.done), "link"));
+    del.hidden = true;
+    host.refresh();
+  }
+  async function undo(ids: string[]): Promise<void> {
+    const l = library();
+    if (!l) return say("Connect your library first (Settings).", true);
+    const back = pieces.filter((p) => ids.includes(p.id));
+    const r = await sendAll(back, "undelete-piece", (step, id) => l.originalRequest(step, id));
+    if (r.failed.length) {
+      say(`Couldn't undo ${r.failed.length} of them: ${r.error}. `, true);
+      note.append(btn("Try Undo again", () => void undo(r.failed), "link"));
+      return;
+    }
+    say(`All ${r.done.length} are back. If your PC had already moved them, it puts them back within a minute or so.`);
+    host.refresh();
+  }
 
   async function save(): Promise<void> {
     const changed: Details = {};

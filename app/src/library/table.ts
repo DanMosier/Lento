@@ -231,3 +231,15 @@ export function choices(pieces: Piece[], id: "genre" | "instrumentation" | "leve
   }
   return [...n.keys()].sort((a, b) => (id === "level" ? collator.compare(a, b) : n.get(b)! - n.get(a)! || collator.compare(a, b)));
 }
+
+/** The piece ids a row ticks in Select mode: a work's row ticks all its movements. */
+export const rowIds = (r: Row): string[] => (r.work ? r.work.movements.map((m) => m.id) : [r.p.id]);
+
+/** A row's key, to find it again after the list is drawn anew. */
+export const rowKey = (r: Row): string => (r.work ? `work:${r.work.work.id}` : r.p.id);
+
+/** Shift+click in Select mode: the piece ids of every row from one row to another (either way round). */
+export function rangeIds(rows: Row[], a: number, b: number): string[] {
+  const [from, to] = a <= b ? [a, b] : [b, a];
+  return [...new Set(rows.slice(from, to + 1).flatMap(rowIds))];
+}
