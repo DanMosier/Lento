@@ -107,6 +107,25 @@ test("crop a PDF waiting to convert: keep from partway down page 2 to the end of
   await expect(row).not.toContainText("Crop: reads");
 });
 
+test("Split sits under Crop on a PDF waiting to convert and opens the splitter", async ({ page }, info) => {
+  await openImport(page, "convert");
+  const row = page.locator("#cv-todo li", { hasText: "Elgar Salut" });
+  const crop = row.locator(".cv-crop");
+  const split = row.locator(".cv-split");
+  await expect(crop).toHaveText("Crop");
+  await expect(split).toHaveText("Split");
+  const [c, s] = [(await crop.boundingBox())!, (await split.boundingBox())!];
+  expect(s.y).toBeGreaterThanOrEqual(c.y + c.height); // under Crop, not beside it
+  if (SHOTS) await page.screenshot({ path: shot("6-split-button", info.project.name) });
+  await split.click();
+  await expect(page.locator("#sp")).toBeVisible();
+  await expect(page.locator("#sp-name")).toHaveText("Elgar Salut"); // the splitter, not the crop window
+  await expect(page.locator("#sp .sp-page")).toHaveCount(4, { timeout: 20_000 });
+  await expect(page.locator("#sp-suggest")).toBeVisible();
+  await page.click("#sp-close");
+  await expect(crop).toHaveText("Crop");
+});
+
 test("the Review window crops the PDF of a converted score, ready to reconvert", async ({ page }) => {
   await openImport(page, "convert");
   await page.click("#cv-tab-review");

@@ -161,7 +161,14 @@ function checkRow(it: Item, sel: Map<string, Item>, sub: string, onChange: () =>
   crop.title = "Crop score area: choose the part of the PDF to convert";
   crop.setAttribute("aria-label", `Crop score area of ${t}`);
   crop.addEventListener("click", () => void cropFile(it));
-  row.replaceChildren(lab, crop);
+  // a book of several pieces: the same splitter as To split and PDF review
+  const split = Object.assign(document.createElement("button"), { type: "button", className: "cv-split", textContent: "Split" });
+  split.title = "Split this PDF into separate pieces";
+  split.setAttribute("aria-label", `Split ${t}`);
+  split.addEventListener("click", () => void openSplit(it.piece, it.file, { piece: it.piece.id, pdf: it.file.name, title: t }));
+  const acts = Object.assign(document.createElement("span"), { className: "cv-row-acts" });
+  acts.append(crop, split);
+  row.replaceChildren(lab, acts);
   return row;
 }
 
