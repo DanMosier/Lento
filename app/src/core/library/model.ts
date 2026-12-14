@@ -144,6 +144,8 @@ export interface Piece {
   year?: string;
   /** Set when `instrumentation` was read from the PDFs themselves rather than the catalog (a guess to confirm). */
   instrumentation_from_scan?: boolean;
+  /** Set when `instrumentation` was read from the piece's MusicXML part names (catalog.csv empty); typing one in Edit replaces it. */
+  instrumentation_from_musicxml?: boolean;
   genre?: string;
   instrumentation?: string;
   level?: string;
