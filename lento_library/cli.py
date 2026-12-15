@@ -102,6 +102,14 @@
       header a file had before is kept in requests/_headers.json and --undo puts it back. The watcher does this on
       its own while idle.
 
+  lento-library rename [--apply [--force] | --undo] [--root FOLDER]
+      Renames each piece folder and its files from the id to "Composer - Title" from catalog.csv (the score as
+      "Composer - Title.pdf", other variants as "Composer - Title [cello].pdf"), and carries every record over to the
+      new names (catalog, setlists, works, reviews, requests, checks). Without --apply it only writes rename-plan.csv
+      and prints the plan; pieces without a composer or title are skipped and listed. --apply backs up the records to
+      requests/backups/ and logs each rename in rename-log.json; --undo puts the last rename back. While the watcher
+      runs, ask for it from the app (Settings > Readable names) instead, or quit the watcher (--force skips the check).
+
 FOLDER defaults to the current folder.
 """
 
@@ -119,7 +127,7 @@ import threading
 import time
 from pathlib import Path
 
-from lento_library.library import CONVERT_SETTINGS, Library
+from lento_library.library import CONVERT_SETTINGS, Library, score_stem, split_stem
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -127,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
                  "check-details", "split-scan", "scan-check", "start-fresh", "originals", "make-pdfs", "corrections",
-                 "homr-train", "headers"):
+                 "homr-train", "headers", "rename"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -201,6 +209,10 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("piece_ids", nargs="*", help="only these pieces (default: the whole library)")
             p.add_argument("--dry-run", action="store_true", help="list what would change, change nothing")
             p.add_argument("--undo", action="store_true", help="put back the headers the files had before")
+        if name == "rename":
+            p.add_argument("--apply", action="store_true", help="rename as planned (without it: only the plan)")
+            p.add_argument("--undo", action="store_true", help="put the last applied rename back")
+            p.add_argument("--force", action="store_true", help="--apply/--undo even though the watcher seems to be running")
         if name == "corrections":
             p.add_argument("--again", action="store_true", help="compare every corrected score again, even those up to date")
             p.add_argument("--fix", nargs=2, metavar=("RULE", "on|off|auto"),
@@ -286,6 +298,8 @@ def main(argv: list[str] | None = None) -> int:
             return headers_cmd(lib, args)
         if args.cmd == "corrections":
             return corrections_cmd(lib, args)
+        if args.cmd == "rename":
+            return rename_cmd(lib, args)
         if args.cmd == "homr-train":
             from lento_convertpdf import homr_training
 
@@ -383,11 +397,13 @@ def join(lib: Library, args: argparse.Namespace) -> int:
         if folder is None:
             return None
         if given:
-            path = folder / f"{folder.name}__{given}.musicxml"
+            path = folder / f"{score_stem(folder.name, given)}.musicxml"
             return path if path.is_file() else None
         found = []
-        for path in sorted(folder.glob(f"{folder.name}__*.musicxml")):
-            variant = path.stem.split("__", 1)[1]
+        for path in sorted(folder.glob("*.musicxml")):
+            piece, variant = split_stem(path.stem)
+            if piece != folder.name:
+                continue
             try:
                 staves = _staves(path)
             except Exception:
@@ -409,10 +425,9 @@ def join(lib: Library, args: argparse.Namespace) -> int:
     if args.out:
         out = Path(args.out)
     else:
-        pv = part.stem.split("__", 1)[-1]
-        sv = score.stem.split("__", 1)[-1]
-        stem = part.stem.split("__", 1)[0] if "__" in part.stem else part.stem
-        out = part.with_name(f"{stem}__{pv}-{sv}.musicxml")
+        stem, pv = split_stem(part.stem)
+        sv = split_stem(score.stem)[1] or score.stem
+        out = part.with_name(f"{score_stem(stem, f'{pv or part.stem}-{sv}')}.musicxml")
     report = joiner.join(part, score, out, args.instrument)
     print(f"wrote {out}: {report.summary()}")
     if folder is not None:
@@ -955,6 +970,24 @@ def make_pdfs_cmd(lib: Library, args: argparse.Namespace) -> int:
           + (f", {n['adopted']} exercise PDF(s) marked as made from MusicXML" if n["adopted"] else "")
           + (f" (failures listed in requests/{make_pdfs.STATE_FILE})" if n["failed"] else ""))
     return 1 if n["failed"] else 0
+
+
+def rename_cmd(lib: Library, args: argparse.Namespace) -> int:
+    """lento-library rename: readable "Composer - Title" names (see lento_library/rename.py)."""
+    from lento_library import rename
+
+    if args.apply or args.undo:
+        busy = "" if args.force else rename.watcher_busy(lib)
+        if busy:
+            print(f"error: {busy}", file=sys.stderr)
+            return 2
+        res = rename.undo(lib) if args.undo else rename.apply(lib)
+        return 0 if res.get("ok") else 1
+    rows = rename.plan(lib)
+    path = rename.write_plan(lib, rows)
+    rename.print_plan(rows)
+    print(f"plan written to {path} (nothing renamed; run again with --apply to rename)")
+    return 0
 
 
 def headers_cmd(lib: Library, args: argparse.Namespace) -> int:

@@ -536,7 +536,7 @@ def scan_for_splits(lib: Library, stop: threading.Event | None = None) -> bool:
             return True
         if time.monotonic() - last[0] >= 2:
             last[:] = [time.monotonic(), bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
-                                               or split_scan.requests(lib) or originals_requests(lib))]
+                                               or split_scan.requests(lib) or originals_requests(lib) or rename_requests(lib))]
         return bool(last[1])
 
     try:
@@ -568,7 +568,7 @@ def check_scans(lib: Library, stop: threading.Event | None = None) -> dict:
         if time.monotonic() - last[0] >= 2:
             last[:] = [time.monotonic(), bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
                                                or split_scan.requests(lib) or reset_requests(lib)
-                                               or originals_requests(lib))]
+                                               or originals_requests(lib) or rename_requests(lib))]
         return bool(last[1])
 
     try:
@@ -670,6 +670,12 @@ def originals_requests(lib: Library) -> list[Path]:
     from lento_library import originals
 
     return originals.requests(lib)
+
+
+def rename_requests(lib: Library) -> list[Path]:
+    from lento_library import rename
+
+    return rename.requests(lib)
 
 
 def reset_requests(lib: Library) -> list[Path]:
@@ -884,6 +890,14 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     flat_state.active(lib)
             except Exception as e:  # never let it stop the watcher
                 print(f"flat: {e}", flush=True)
+            try:
+                from lento_library import rename
+
+                for res in rename.handle_requests(lib):  # Settings > Readable names: plan, rename, undo
+                    print(f"rename {res.get('step')}: {res.get('message')}", flush=True)
+                    wrote = wrote or res.get("step") in ("apply", "undo")
+            except Exception as e:  # never let it stop the watcher
+                print(f"rename: {e}", flush=True)
             try:
                 from lento_library import originals
 

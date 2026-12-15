@@ -12,7 +12,7 @@ def make_library(root: Path) -> None:
     (root / "pieces" / "bach_cello-suite-1-prelude_bwv1007").mkdir(parents=True)
     (root / "pieces" / "saint-saens_the-swan").mkdir(parents=True)
     (root / "pieces" / "empty_piece").mkdir(parents=True)
-    (root / "pieces" / "Bad Folder").mkdir(parents=True)
+    (root / "pieces" / "Bad__Folder").mkdir(parents=True)  # neither an id nor a readable "Composer - Title"
     p = root / "pieces" / "bach_cello-suite-1-prelude_bwv1007"
     (p / "bach_cello-suite-1-prelude_bwv1007__barenreiter.pdf").write_bytes(b"%PDF /Type /Page /Type /Page")
     (p / "bach_cello-suite-1-prelude_bwv1007__barenreiter.musicxml").write_text("<score-partwise/>")
@@ -65,7 +65,7 @@ def test_check_and_add(tmp_path: Path) -> None:
     make_library(tmp_path)
     lib = Library(tmp_path)
     rep = lib.check({"bach_cello-suite-1-prelude_bwv1007", "faure_elegie_op24"})
-    assert any("Bad Folder" in p for p in rep.problems)
+    assert any("Bad__Folder" in p for p in rep.problems)
     assert any("faure_elegie_op24: on the practice list" in n for n in rep.notes)
     (tmp_path / "inbox").mkdir()
     src = tmp_path / "inbox" / "download.pdf"

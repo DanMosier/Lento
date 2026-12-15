@@ -747,6 +747,12 @@
         <div class="tools"><button id="set-fresh" type="button">Start fresh…</button><button id="set-fresh-cancel" type="button" hidden>Cancel</button></div>
         <p id="set-fresh-status" class="status" role="status" aria-live="polite"></p>
 
+        <h2 id="set-rn-head">Readable names</h2>
+        <p class="hint">Renames every piece folder and its files in Drive from the id (<code>bach-js_cello-suite-no-1…</code>) to "Composer - Title" from the catalog: the score as <code>Composer - Title.pdf</code>, other parts as <code>Composer - Title [cello].pdf</code>. Setlists, favorites, works, reviews and conversions follow the new names. Pieces with no composer or title in the catalog are skipped and listed. Your PC does it, saves a backup first, and can undo it.</p>
+        <div class="tools"><button id="set-rn-plan" type="button">Make the plan</button><button id="set-rn-apply" type="button">Rename now…</button><button id="set-rn-undo" type="button">Undo last rename…</button><button id="set-rn-cancel" type="button" hidden>Cancel</button></div>
+        <p class="hint"><a id="set-rn-open" href="#" target="_blank" rel="noopener" hidden>Open rename-plan.csv in Drive</a></p>
+        <p id="set-rn-status" class="status" role="status" aria-live="polite"></p>
+
         <h2>Tuning</h2>
         <label class="inline">A = <input id="set-a4" type="number" min="415" max="466" step="0.5" value="440" /> Hz</label>
         <p class="hint">Used by the tuner, playback and the intonation feedback.</p>
