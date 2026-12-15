@@ -377,7 +377,7 @@ def _clean(fields: object) -> dict[str, str]:
 _lookup_sites: Sites | None = None  # kept between lookups, so IMSLP's pause between calls is kept too
 
 
-def handle_request(lib: Library, req: dict) -> dict:
+def handle_request(lib: Library, req: dict, index: bool = True) -> dict:
     """lock: write the given details (blank fields keep what catalog.csv has) and lock; save: the same for pieces
     that stay locked; unlock: unlock and forget the last check, so the piece is checked again; recheck: forget the
     last check of pieces not locked. Returns what to tell the app."""
@@ -431,7 +431,8 @@ def handle_request(lib: Library, req: dict) -> dict:
                 data["pieces"][pid] = entry  # PDF review shows it too
     if changed:
         lib.write_catalog(catalog)
-        lib.write_index()
+        if index:  # handle_requests writes it once for the whole batch
+            lib.write_index()
         out["rebuilt"] = True
     _, locked, total = pieces_to_check(lib)
     _save_progress(lib, data, total, len(locked))
@@ -465,7 +466,7 @@ def handle_requests(lib: Library) -> list[dict]:
         except (OSError, ValueError):
             continue
         try:
-            res = handle_request(lib, req if isinstance(req, dict) else {})
+            res = handle_request(lib, req if isinstance(req, dict) else {}, index=False)
         except Exception as e:  # a request must never stop the watcher
             res = {"id": str(req.get("id") or "") if isinstance(req, dict) else "", "ok": False, "at": _now(),
                    "message": f"failed: {e}", "problems": []}
@@ -474,6 +475,8 @@ def handle_requests(lib: Library) -> list[dict]:
         except OSError:
             pass
         results.append(res)
+    if any(r.get("rebuilt") for r in results):  # once per batch: each write rebuilds the whole index for Drive to upload
+        lib.write_index()
     if results:
         answers = lib.root / REQUESTS / ANSWERS
         try:

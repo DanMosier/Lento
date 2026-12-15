@@ -258,3 +258,17 @@ def test_a_youtube_recording_is_saved_kept_and_taken_off(tmp_path: Path) -> None
     [row] = lib.catalog()
     assert (row["youtube"], row["title"]) == ("", "Salut d'amour")
     assert "youtube" not in json.loads((tmp_path / "library.json").read_text(encoding="utf-8"))["pieces"][0]
+
+
+def test_several_detail_edits_write_library_json_once(tmp_path: Path, monkeypatch) -> None:
+    lib = make_lib(tmp_path, {"beethoven_cello-sonata-3": {"title": "Cello Sonata 3"}, "popper_hungarian-rhapsody": {"title": "Hungarian Rhapsody"}})
+    (lib.root / "requests").mkdir(exist_ok=True)
+    for i, pid in enumerate(["beethoven_cello-sonata-3", "popper_hungarian-rhapsody"]):
+        (lib.root / "requests" / f"details__e{i}.json").write_text(json.dumps({"id": f"e{i}", "step": "lock", "pieces": {pid: {}}}))
+    writes = []
+    real = Library.write_index
+    monkeypatch.setattr(Library, "write_index", lambda self: writes.append(1) or real(self))
+    results = cd.handle_requests(lib)
+    assert len(results) == 2 and all(r["ok"] and r["rebuilt"] for r in results)
+    assert len(writes) == 1
+    assert all(p["locked"] for p in json.loads((tmp_path / "library.json").read_text(encoding="utf-8"))["pieces"])
