@@ -74,3 +74,11 @@ def test_watch_reports_in_at_once_then_restarts_when_asked(tmp_path, monkeypatch
 def test_watch_once_ignores_a_restart_request(tmp_path):
     ask(tmp_path, datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=1))
     assert watch.run(Library(tmp_path), ["true"], "no", interval=0, once=True) == 0
+
+
+def test_background_backlogs_rebuild_library_json_at_most_every_few_minutes() -> None:
+    from lento_library import watch
+
+    assert watch.index_now(False, 0)  # a job finished (or a change by hand): at once
+    assert not watch.index_now(True, 30)  # still working through a backlog: wait
+    assert watch.index_now(True, watch.INDEX_EVERY)  # but not longer than INDEX_EVERY

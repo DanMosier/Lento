@@ -666,6 +666,14 @@ def learn_from_corrections(lib: Library, status: "Status", stop: threading.Event
     return n
 
 
+def index_now(job_has_more: bool, since_last_write: float) -> bool:
+    """Whether to rebuild library.json now for changes the watcher saw this look. A background job working through a
+    backlog (grading, cleaning, headers, PDFs) changes files every look, and rebuilding the large index each time kept
+    Drive busy uploading it; so while that job has more to do it is written at most every INDEX_EVERY seconds, and
+    once more when the job is done."""
+    return not job_has_more or since_last_write >= INDEX_EVERY
+
+
 def handle_originals(lib: Library, status: Status) -> bool:
     """Moves to Originals (pre-split) and piece deletes asked from the app. A batch delete can be hundreds of
     requests, so the heartbeat keeps going while they run, and library.json is written once at the end, not once
@@ -792,8 +800,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     next_headers = 0.0  # when to set scores' titles and composers from the catalog again (headers.py)
     next_learn = 0.0  # when to compare corrected scores with homr's readings again (corrections.py)
     turn = 0  # which background job's turn it is, when several are due
-    scans_since_index = 0  # PDFs graded since library.json was last written
-    last_index = time.monotonic()
+    index_owed = False  # a background job changed what library.json shows, and it hasn't been written since
+    last_index = time.monotonic() - INDEX_EVERY  # so the first change is written at once
     print(f"watching {lib.root / REQUESTS} every {interval:g} s (Ctrl+C to stop)", flush=True)
     try:
         while True:
@@ -807,6 +815,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 status.write("restarting", [], "asked from the app")
                 return RESTART
             wrote = False  # library.json written during this look
+            bg_left = False  # the background job run this look (grading, cleaning, headers, PDFs) has more to do
             stems = lib.requests()
             pdfs = [p for p in (lib.pdf_for(s) for s in stems) if p]
             for stem in stems:  # a request for a PDF that isn't there can never succeed
@@ -948,14 +957,10 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         next_details = check_library_details(lib)
                     elif job == "scan_check":
                         n = check_scans(lib, stop)
-                        scans_since_index += n["checked"]
+                        index_owed = index_owed or n["checked"] > 0  # the new grades show in the app
                         scan_left = n["left"] > 0
+                        bg_left = scan_left
                         next_scan_check = time.monotonic() + (LOOKUP_RETRY if n.get("failed") else 0 if scan_left else BACKGROUND_RELOOK)
-                        if scans_since_index and (not scan_left or time.monotonic() - last_index >= INDEX_EVERY):
-                            lib.write_index()  # the new grades show in the app
-                            wrote = True
-                            scans_since_index = 0
-                            last_index = time.monotonic()
                     elif job == "split_auto":
                         scan_left = auto_split_scan(lib, stop)
                         next_split_auto = 0.0 if scan_left else time.monotonic() + BACKGROUND_RELOOK
@@ -963,23 +968,24 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         n = clean_imports(lib, stop)
                         scan_left = n["left"] > 0
                         next_clean = time.monotonic() + (LOOKUP_RETRY if n.get("failed") else 0 if scan_left else BACKGROUND_RELOOK)
-                        if n["checked"]:
-                            lib.write_index()  # PDF review shows the cleaned copies
-                            wrote = True
+                        index_owed = index_owed or n["checked"] > 0  # PDF review shows the cleaned copies
+                        bg_left = scan_left
                     elif job == "headers":
                         n = sync_headers(lib, stop)
                         scan_left = scan_left or n["left"] > 0
                         next_headers = time.monotonic() + (LOOKUP_RETRY if n.get("error") else 0 if n["left"] else BACKGROUND_RELOOK)
                         if n["changed"]:
                             next_pdfs = 0.0  # PDFs drawn from these scores are drawn again
+                            index_owed = True
+                        bg_left = n["left"] > 0
                     elif job == "pdfs":
                         n = make_pdfs(lib, musescore, stop)
                         scan_left = scan_left or (n["left"] > 0 and not n.get("why"))
                         next_pdfs = time.monotonic() + (LOOKUP_RETRY if n.get("error") or n.get("why") else
                                                         0 if n["left"] else BACKGROUND_RELOOK)
                         if n["made"] or n["refreshed"] or n["adopted"]:
-                            lib.write_index()  # the new PDFs show in the app
-                            wrote = True
+                            index_owed = True  # the new PDFs show in the app
+                        bg_left = n["left"] > 0 and not n.get("why")
                     elif job == "learn":
                         n = learn_from_corrections(lib, status, stop)
                         scan_left = scan_left or n["left"] > 0
@@ -996,9 +1002,15 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             fp = lib.fingerprint()
             if fp != built and built is not None:  # files added, moved or renamed: grade and read the new ones soon
                 next_scan_check = next_split_auto = next_clean = next_pdfs = next_headers = 0.0
-            if fp != built and not wrote:
-                _, n = lib.write_index()
-                print(f"library changed: library.json rebuilt ({n} pieces)", flush=True)
+            if wrote:
+                index_owed, last_index = False, time.monotonic()
+            elif fp != built or index_owed:
+                if not index_now(bg_left, time.monotonic() - last_index):
+                    index_owed = True
+                else:
+                    _, n = lib.write_index()
+                    print(f"library changed: library.json rebuilt ({n} pieces)", flush=True)
+                    index_owed, last_index = False, time.monotonic()
             built = fp
             status.write("idle", [])
             if once:
