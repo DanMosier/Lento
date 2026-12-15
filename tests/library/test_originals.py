@@ -188,3 +188,29 @@ def test_deleting_a_whole_piece_moves_its_folder_and_catalog_rows_and_comes_back
 def test_delete_piece_refuses_a_path(tmp_path: Path) -> None:
     lib = setup(tmp_path)
     assert not originals.handle_request(lib, {"id": "z", "step": "delete-piece", "piece": "../x"})["ok"]
+
+
+def test_a_batch_delete_writes_library_json_once_and_keeps_the_heartbeat(tmp_path: Path, monkeypatch) -> None:
+    from lento_library import watch
+
+    lib = setup(tmp_path)
+    for i in range(3):  # three more pieces to delete in one batch
+        other = tmp_path / "pieces" / f"extra_piece-{i}"
+        other.mkdir()
+        (other / f"extra_piece-{i}__score.pdf").write_bytes(b"%PDF")
+    (tmp_path / REQUESTS).mkdir(exist_ok=True)
+    for i, pid in enumerate([PID, *(f"extra_piece-{i}" for i in range(3))]):
+        (tmp_path / REQUESTS / f"original__b{i}.json").write_text(json.dumps({"id": f"b{i}", "step": "delete-piece", "piece": pid}))
+    writes = []
+    real = Library.write_index
+    monkeypatch.setattr(Library, "write_index", lambda self: writes.append(1) or real(self))
+    status = watch.Status(lib, 30)
+    states = []
+    real_write = watch.Status.write
+    monkeypatch.setattr(watch.Status, "write", lambda self, state, *a, **k: states.append(state) or real_write(self, state, *a, **k))
+    assert watch.handle_originals(lib, status)
+    assert len(writes) == 1
+    assert states[0] == "organizing" and states[-1] == "idle"
+    assert not originals.requests(lib)
+    assert not watch.handle_originals(lib, status)  # nothing asked: no index write
+    assert len(writes) == 1
