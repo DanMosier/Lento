@@ -259,6 +259,29 @@ What was found is kept in `details-check.json` in the library folder (written by
 and excerpts (`exercises_…`, `excerpts_…`) are skipped: there's nothing on IMSLP to name them. Piece ids (folder
 names) are never renamed by the check, only the details shown in the app.
 
+## Batch import data (Settings)
+
+**Settings › Batch import data** asks your PC to look many pieces up at once: every piece missing its composer, year,
+style or instruments, or every piece. It is the same lookup as **Edit › Import data** in the Library, so it finds the
+same things. Locked pieces are looked up too, because a batch never writes anything: Settings shows a progress bar
+while your PC works, and **Review results** lists the pieces it found something new for. **Open** one to see what
+was found beside each box, tap **Use** or **Use all**, then **Save** (which locks it, like any Edit). **Skip** leaves
+it as it is.
+
+Your PC does it while it's on, a little at a time, before its background jobs and after any conversions. IMSLP is
+asked one thing a second, as everywhere else, so a piece takes a few seconds and a batch of 1,000 takes over an hour.
+Pieces the background details check has already looked up are not asked again: its answer is used.
+
+From a terminal (Ctrl+C stops it; `--resume` carries on):
+
+```powershell
+lento-library batch-details --root "G:\My Drive\Sheet Music\Cello"              # pieces missing details
+lento-library batch-details --which all --root "G:\My Drive\Sheet Music\Cello"  # every piece
+```
+
+The batch and what it found are kept in `details-batch.json` in the library folder, and its progress in
+`requests/_details_batch.json`. Nothing in `catalog.csv` changes until you Save a piece.
+
 ## Grading each PDF before it is converted
 
 The watcher looks at every PDF in the library while it is idle, 20 seconds at a time, newest first, and grades the

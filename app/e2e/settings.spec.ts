@@ -376,3 +376,76 @@ test("Flat out of credits: flagged under the engines, and Try Flat again tells t
   expect(sent.length).toBe(1);
   expect(sent[0]).toMatch(/^flat_retry__\d+\.json$/);
 });
+
+test("Batch import data asks your PC to look pieces up, shows progress, and what it found is taken piece by piece", async ({ page }) => {
+  test.setTimeout(40_000);
+  await useFakeLibrary(page);
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    const P = DriveLibrary.prototype as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    const w = window as unknown as { __batch: unknown; __batchProgress: unknown; __sent: { name: string; body: Record<string, unknown> }[] };
+    w.__sent = [];
+    w.__batchProgress = { state: "running", asked: "2026-12-15T06:00:00+00:00", total: 3, done: 2, left: 1, found: 2, new: 1 };
+    w.__batch = {
+      state: "running",
+      asked: "2026-12-15T06:00:00+00:00",
+      results: {
+        bach_suite: { at: "x", source: "IMSLP", page: "Cello Suite No.1", sure: true, found: { title: "Cello Suite No.1, BWV 1007", composer: "Bach", year: "1720" } },
+        elgar_salut: { at: "x", source: "IMSLP", sure: true, found: { composer: "Elgar" } }, // nothing new
+      },
+    };
+    const rootJson = P.readRootJson;
+    const reqJson = P.readRequestsJson;
+    const send = P.sendRequest;
+    P.readRootJson = async function (this: unknown, name: unknown) {
+      return name === "details-batch.json" ? w.__batch : rootJson.call(this, name);
+    };
+    P.readRequestsJson = async function (this: unknown, name: unknown) {
+      return name === "_details_batch.json" ? w.__batchProgress : reqJson.call(this, name);
+    };
+    P.sendRequest = async function (this: unknown, name: unknown, body: unknown) {
+      w.__sent.push({ name: name as string, body: body as Record<string, unknown> });
+      return send.call(this, name, body);
+    };
+  });
+  await openScreen(page, "settings");
+  const sent = () => page.evaluate(() => (window as unknown as { __sent: { name: string; body: Record<string, unknown> }[] }).__sent);
+  await expect(page.locator("#set-bd-status")).toContainText("2 of 3 pieces");
+  await expect(page.locator("#set-bd-bar")).toBeVisible();
+  await expect(page.locator("#set-bd-stop")).toBeVisible();
+
+  // review: only the piece with something new; Open shows what was found beside each box, with Use all
+  await page.locator("#set-bd-review").click();
+  const rows = page.locator("#set-bd-list .bd-row");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Bach Suite");
+  await rows.first().getByRole("button", { name: "Open" }).click();
+  const edit = rows.first().locator(".lib-edit");
+  await expect(edit.locator("label", { has: page.locator('[data-field="title"]') })).toContainText("Found: Cello Suite No.1, BWV 1007");
+  expect((await sent()).length).toBe(0); // nothing asked of the PC by reviewing
+  await edit.getByRole("button", { name: "Use all" }).click();
+  await expect(edit.locator('[data-field="title"]')).toHaveValue("Cello Suite No.1, BWV 1007");
+  await expect(edit.locator('[data-field="year"]')).toHaveValue("1720");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await sent()).length).toBe(1);
+  const [lock] = await sent();
+  expect(lock.name).toMatch(/^details__/);
+  expect(lock.body).toMatchObject({ step: "lock", pieces: { bach_suite: { title: "Cello Suite No.1, BWV 1007", year: "1720" } } });
+  await page.evaluate((id) => {
+    (window as unknown as { __detailsAnswers?: unknown }).__detailsAnswers = { recent: [{ id, ok: true, step: "lock", problems: [] }] };
+  }, lock.body.id as string);
+  await expect(rows).toHaveCount(0, { timeout: 15_000 }); // saved: taken off the list
+  await expect(page.locator("#set-bd-list")).toContainText("Nothing left to review");
+
+  // starting a new batch drops the last one's results, so it asks twice
+  await page.locator("#set-bd-which").selectOption("all");
+  await page.locator("#set-bd-start").click();
+  await expect(page.locator("#set-bd-start")).toHaveText("Yes, start over");
+  expect((await sent()).length).toBe(1);
+  await page.locator("#set-bd-start").click();
+  await expect.poll(async () => (await sent()).length).toBe(2);
+  const start = (await sent())[1];
+  expect(start.name).toMatch(/^details_batch__/);
+  expect(start.body).toMatchObject({ step: "start", which: "all" });
+  await expect(page.locator("#set-bd-status")).toContainText("Nothing changes in your library");
+});

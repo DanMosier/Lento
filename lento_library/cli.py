@@ -57,6 +57,12 @@
       first run takes a few hours and carries on where it stopped. --again none checks the pieces nothing was found
       for again; --again all forgets every earlier check (locked pieces stay locked).
 
+  lento-library batch-details [--which missing|all] [--resume] [--root FOLDER]
+      The app's Settings > Batch import data, from a terminal: looks every piece missing details (composer, year,
+      style or instruments), or every piece, up online with the same lookup as Edit > Import data, and saves what it
+      found in details-batch.json for you to review in Settings. Nothing in catalog.csv changes. --resume carries on
+      the last batch instead of starting a new one.
+
   lento-library split-scan [--again] [--limit N] [--root FOLDER]
       Reads every library PDF not checked yet for signs that it holds several pieces (a book of etudes, a suite, a
       score with its part), with the same rules as the app's "Suggest splits", and prints each one worth splitting.
@@ -135,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
                  "check-details", "split-scan", "scan-check", "start-fresh", "originals", "make-pdfs", "corrections",
-                 "homr-train", "headers", "rename"):
+                 "homr-train", "headers", "rename", "batch-details"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -170,6 +176,9 @@ def main(argv: list[str] | None = None) -> int:
         if name == "check-details":
             p.add_argument("--limit", type=int, help="check at most this many pieces, then stop")
             p.add_argument("--again", choices=["none", "all"], help="check again the pieces nothing was found for, or all")
+        if name == "batch-details":
+            p.add_argument("--which", choices=["missing", "all"], default="missing", help="pieces missing details (default), or all")
+            p.add_argument("--resume", action="store_true", help="carry on the last batch")
         if name == "split-scan":
             p.add_argument("--again", action="store_true", help="read every PDF again, even those already checked")
             p.add_argument("--limit", type=int, help="read at most this many PDFs, then stop")
@@ -242,6 +251,8 @@ def main(argv: list[str] | None = None) -> int:
             return convert(lib, args)
         if args.cmd == "check-details":
             return check_details(lib, args.limit, args.again)
+        if args.cmd == "batch-details":
+            return batch_details_cmd(lib, args.which, args.resume)
         if args.cmd == "split-scan":
             return split_scan(lib, args.again, args.limit)
         if args.cmd == "scan-check":
@@ -453,6 +464,23 @@ def check_details(lib: Library, limit: int | None, again: str | None) -> int:
         return 0
     print(f"\nchecked {n['checked']}: {n['found']} found" + (f"; {n['left']} left" if n["left"] else "")
           + ". Approve them in the app: Library > Details.")
+    return 1 if n["failed"] else 0
+
+
+def batch_details_cmd(lib: Library, which: str, resume: bool) -> int:
+    from lento_library import batch_details as bd
+
+    print(bd.handle_request(lib, {"step": "resume" if resume else "start", "which": which}), flush=True)
+    try:
+        n = bd.run(lib, budget_s=None, on_piece=lambda i, k, pid: print(f"\r{i}/{k} {pid[:60]:60}", end="", flush=True))
+    except KeyboardInterrupt:
+        data = bd.read_state(lib)
+        data["state"] = "stopped"
+        bd.write_state(lib, data)
+        print("\nstopped: what was found so far is saved; --resume carries on")
+        return 0
+    print(f"\nlooked up {n['looked']} online ({n['reused']} already checked): {n['found']} found"
+          + (f"; {n['left']} left" if n["left"] else "") + ". Review them in the app: Settings > Batch import data.")
     return 1 if n["failed"] else 0
 
 

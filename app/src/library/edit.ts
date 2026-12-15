@@ -84,8 +84,9 @@ async function answerTo(id: string, gone: () => boolean): Promise<NonNullable<An
 /** MusicXML files of the piece, by name. */
 export const musicxmlNames = (p: Piece): string[] => [...new Set(p.files.flatMap((f) => (f.kind === "musicxml" ? [f.name] : f.musicxml ? [f.musicxml] : [])))];
 
-/** The Edit panel for a piece, drawn into its window. */
-export function editPanel(p: Piece, host: EditHost): HTMLElement {
+/** The Edit panel for a piece, drawn into its window. With `found` (Settings › Batch import data), what the PC found
+ * is offered at once, with Use / Use all, as after Import data. */
+export function editPanel(p: Piece, host: EditHost, found?: Check): HTMLElement {
   const box = el("div", "", "org-edit lib-edit");
   box.setAttribute("aria-label", "Edit details");
   const note = el("p", "", "hint lib-edit-note");
@@ -98,7 +99,7 @@ export function editPanel(p: Piece, host: EditHost): HTMLElement {
   const now = current(p, EDIT_FIELDS);
   const all = host.pieces();
   const inputs = new Map<string, HTMLInputElement>();
-  const found = new Map<string, HTMLElement>();
+  const hints = new Map<string, HTMLElement>();
   for (const f of EDIT_FIELDS) {
     const lab = el("label", "", "org-field");
     const input = el("input");
@@ -111,7 +112,7 @@ export function editPanel(p: Piece, host: EditHost): HTMLElement {
     hint.hidden = true;
     lab.append(el("span", LABELS[f]), input, hint);
     inputs.set(f, input);
-    found.set(f, hint);
+    hints.set(f, hint);
     box.append(lab);
   }
   const values = (): Details => Object.fromEntries([...inputs].map(([f, i]) => [f, i.value]));
@@ -207,7 +208,7 @@ export function editPanel(p: Piece, host: EditHost): HTMLElement {
     let n = 0;
     for (const [f, input] of inputs) {
       const v = c.found[f as keyof Details]?.trim();
-      const hint = found.get(f)!;
+      const hint = hints.get(f)!;
       hint.replaceChildren();
       hint.hidden = !v || v === input.value.trim();
       if (hint.hidden || !v) continue;
@@ -222,7 +223,7 @@ export function editPanel(p: Piece, host: EditHost): HTMLElement {
       for (const [f, input] of inputs) {
         const v = c.found?.[f as keyof Details]?.trim();
         if (v) input.value = v;
-        found.get(f)!.hidden = true;
+        hints.get(f)!.hidden = true;
       }
     }, "link lib-use"));
   }
@@ -275,6 +276,7 @@ export function editPanel(p: Piece, host: EditHost): HTMLElement {
       }), "danger"));
 
   box.append(tools, note, el("hr"), del, ask);
+  if (found) offer(found);
   return box;
 }
 
