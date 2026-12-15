@@ -521,6 +521,35 @@ def check_library_details(lib: Library) -> float:
     return 0.0 if n["left"] else time.monotonic() + LOOKUP_RETRY
 
 
+def batch_lookup(lib: Library, stop: threading.Event | None = None) -> bool:
+    """Looks up a few more pieces of Settings' Batch import data (batch_details, results only, the catalog is never
+    written), giving way at once to anything asked for in the app. Returns whether pieces are left."""
+    global _sites
+    from lento_library import batch_details, check_details, split_scan
+
+    last = [0.0, False]
+
+    def asked() -> bool:  # looked at every 2 s at most: Drive's folders are slow to list
+        if stop and stop.is_set():
+            return True
+        if time.monotonic() - last[0] >= 2:
+            last[:] = [time.monotonic(), bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
+                                               or split_scan.requests(lib) or originals_requests(lib) or rename_requests(lib)
+                                               or batch_details.requests(lib))]
+        return bool(last[1])
+
+    try:
+        _sites = _sites or check_details.Sites()  # the background check's, so IMSLP's pause between calls holds for both
+        n = batch_details.run(lib, _sites, budget_s=batch_details.BUDGET, stop=asked)
+    except Exception as e:  # never let it stop the watcher
+        print(f"batch details: {e}", flush=True)
+        return False
+    if n["looked"] or n["reused"]:
+        print(f"batch details: looked up {n['looked']} piece(s) online ({n['reused']} already checked), {n['found']} found"
+              + (f", {n['left']} to go" if n["left"] else ", all done"), flush=True)
+    return n["left"] > 0 and not n["failed"]
+
+
 SPLIT_SCAN_BUDGET = 20.0  # seconds of reading library PDFs for splitting per look (see split_scan)
 
 
@@ -902,6 +931,15 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             except Exception as e:  # e.g. numpy not installed yet: never let it stop the watcher
                 print(f"split scan: {e}", flush=True)
                 scanning = False
+            batching = False
+            try:
+                from lento_library import batch_details
+
+                for step in batch_details.handle_requests(lib):  # Settings > Batch import data: start, stop, clear
+                    print(f"batch details: {step}", flush=True)
+                batching = not pdfs and batch_details.wanted(lib)
+            except Exception as e:  # never let it stop the watcher
+                print(f"batch details: {e}", flush=True)
             try:
                 from lento_library import reset
 
@@ -934,6 +972,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 print(f"originals: {e}", flush=True)
             if scanning:  # asked for in the app, so before the background jobs
                 scan_left = scan_for_splits(lib, stop)
+            elif batching:  # asked for in the app too
+                scan_left = batch_lookup(lib, stop)
             elif not pdfs:
                 # the background jobs take turns, so a long first run of one (checking every piece's details takes
                 # hours) never holds up the others

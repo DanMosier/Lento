@@ -18,6 +18,7 @@ import { showAiSettings } from "./ai";
 import { engineStatusChanged, showEngineSettings } from "./engines";
 import "./fresh";
 import "./rename";
+import { showBatchDetails } from "./batch-details";
 import { FEATURES, LOG_LINES, WHERE_LABEL, ago, lastPc, learningSummary, logTail, pcSummary } from "../core/pc";
 import type { PcStatus } from "../core/library/model";
 
@@ -509,6 +510,7 @@ export function enterSettings(): void {
   showProblems();
   showAiSettings();
   showEngineSettings();
+  showBatchDetails();
   const seen = lastPc.get();
   if (seen) showPcStatus(seen.status);
   void checkPc(false);

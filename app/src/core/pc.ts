@@ -100,6 +100,7 @@ export const FEATURES: FeatureWhere[] = [
   { name: "Exercises", needs: ["device"], text: "Scales, arpeggios and Galamian days are made in this browser." },
   { name: "Library", needs: ["drive"], text: "Browsing and opening scores needs only Google Drive. Your PC keeps the list (library.json) up to date. New PDFs come in through Import." },
   { name: "Import", needs: ["drive", "pc"], text: "Choosing, reviewing, splitting and queueing happen here. Filing new PDFs, grading and cleaning scans, checking details online and the conversion itself (homr needs an NVIDIA graphics card) run on your PC. Reconvert and saved fixes also go through the PC." },
+  { name: "Batch import data", needs: ["drive", "pc"], text: "Settings asks your PC to look many pieces up online (IMSLP, else MusicBrainz) and shows what it found. Your PC does the lookups while it's on; nothing is written until you take a piece with Use and Save." },
   { name: "AI feedback", needs: ["internet"], text: "Sends a take's report to Claude with your own API key. No PC needed." },
 ];
 

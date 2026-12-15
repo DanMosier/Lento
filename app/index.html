@@ -753,6 +753,19 @@
         <p class="hint"><a id="set-rn-open" href="#" target="_blank" rel="noopener" hidden>Open rename-plan.csv in Drive</a></p>
         <p id="set-rn-status" class="status" role="status" aria-live="polite"></p>
 
+        <h2 id="set-bd-head">Batch import data</h2>
+        <p class="hint">Your PC looks many pieces up on IMSLP (or MusicBrainz) at once, with the same lookup as Edit › Import data in the Library: a fuller title, composer, opus, key, year, style and instruments. It goes one piece every few seconds while it's on, so a big batch takes a while. Nothing in your library changes: you go through what it found here and take it piece by piece with Use or Use all, then Save.</p>
+        <label>Look up
+          <select id="set-bd-which">
+            <option value="missing">Pieces missing details (composer, year, style or instruments)</option>
+            <option value="all">Every piece</option>
+          </select>
+        </label>
+        <div class="tools"><button id="set-bd-start" type="button">Batch import data</button><button id="set-bd-stop" type="button" hidden>Stop</button><button id="set-bd-resume" type="button" hidden>Carry on</button><button id="set-bd-review" type="button" hidden>Review results</button></div>
+        <progress id="set-bd-bar" max="1" value="0" hidden></progress>
+        <p id="set-bd-status" class="status" role="status" aria-live="polite"></p>
+        <div id="set-bd-list" class="bd-list" hidden></div>
+
         <h2>Tuning</h2>
         <label class="inline">A = <input id="set-a4" type="number" min="415" max="466" step="0.5" value="440" /> Hz</label>
         <p class="hint">Used by the tuner, playback and the intonation feedback.</p>
