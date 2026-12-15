@@ -503,7 +503,7 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .rv-badge.scan-check { color: var(--slightly_off); }
 .rv-badge.scan-poor { color: var(--out_of_tune); }
 .cv-scan-note { display: block; color: var(--muted, inherit); opacity: 0.85; }
-#set-fresh.danger, #cv-originals-go.danger, .det-delete.danger { border-color: var(--rec); color: var(--rec); }
+#set-fresh.danger, #set-rn-apply.danger, #set-rn-undo.danger, #cv-originals-go.danger, .det-delete.danger { border-color: var(--rec); color: var(--rec); }
 .rv-send-note { flex-basis: 100%; margin: 4px 0 0; }
 .rv { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: none; box-sizing: border-box; overflow: hidden; background: var(--bg); color: var(--ink); }
 .rv * { box-sizing: border-box; }

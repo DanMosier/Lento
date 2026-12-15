@@ -32,6 +32,12 @@ from lento_library.instruments import MAX_LISTED, instrumentation, read_instrume
 
 ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*(_[a-z0-9]+(-[a-z0-9]+)*){1,2}$")
 VARIANT_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+# A piece folder is named either by its id (bach_cello-suite-1, files bach_cello-suite-1__cello.pdf) or, once
+# `lento-library rename` has run, readably as "Composer - Title" (files "Composer - Title.pdf" for the score and
+# "Composer - Title [cello].pdf" for other variants). Both kinds work everywhere; see lento_library/rename.py.
+READABLE_VARIANT_RE = re.compile(r"^(?P<piece>.+) \[(?P<variant>[a-z0-9]+(?:-[a-z0-9]+)*)\]$")
+READABLE_SCORE = "score"  # the variant a readable file name leaves out
+MAX_PIECE_NAME = 90  # characters, so pieces/<name>/<name> [variant].musicxml.orig stays inside Windows' 260
 COLUMNS = ["piece_id", "file", "variant", "composer", "title", "catalog_no",
            "edition", "source", "pages", "key", "clefs", "positions", "tags",
            "added", "notes", "year", "genre", "instrumentation", "level", "locked", "youtube"]
@@ -137,11 +143,11 @@ class Library:
         for i, r in enumerate(rows, start=2):
             pid, fname, variant = r["piece_id"], r["file"], r["variant"]
             where = f"catalog.csv line {i}"
-            if not ID_RE.match(pid):
-                rep.problems.append(f"{where}: piece_id '{pid}' does not follow composer_title[_catalog]")
+            if not is_piece_name(pid):
+                rep.problems.append(f"{where}: piece_id '{pid}' does not follow composer_title[_catalog] or \"Composer - Title\"")
             if not VARIANT_RE.match(variant):
                 rep.problems.append(f"{where}: variant '{variant}' should be lowercase words joined by hyphens")
-            expected = f"{pid}__{variant}.pdf"
+            expected = f"{score_stem(pid, variant)}.pdf"
             if fname != expected:
                 rep.problems.append(f"{where}: file '{fname}' should be named '{expected}'")
             if not (self.pieces / pid / fname).is_file():
@@ -159,7 +165,7 @@ class Library:
                 rep.notes.append(f"{where}: {pid} has no technique tags yet")
 
         for folder in self.folders():
-            if not ID_RE.match(folder.name):
+            if not is_piece_name(folder.name):
                 rep.problems.append(f"pieces/{folder.name}: folder name is not a valid piece_id")
             for pdf in sorted(folder.glob("*.pdf")):
                 if (folder.name, pdf.name) not in catalogued:
@@ -170,7 +176,7 @@ class Library:
             rep.notes.append(f"inbox has {len(inbox)} file(s) waiting: {', '.join(inbox)}")
 
         if practice_ids is not None:
-            for pid in sorted(i for i in practice_ids if not ID_RE.match(i)):
+            for pid in sorted(i for i in practice_ids if not is_piece_name(i)):
                 rep.problems.append(f"practice list: piece_id '{pid}' does not follow composer_title[_catalog]")
             lib_ids = {r["piece_id"] for r in rows} | {f.name for f in self.folders()}
             for pid in sorted(lib_ids - practice_ids):
@@ -188,11 +194,11 @@ class Library:
         kind = KINDS.get(src.suffix.lower()) or ("musescore" if src.suffix.lower() in MUSESCORE else None)
         if not kind:
             raise ValueError("only PDF, MusicXML and MuseScore files go in the library")
-        if not ID_RE.match(piece_id):
-            raise ValueError(f"piece_id '{piece_id}' does not follow composer_title[_catalog]")
+        if not is_piece_name(piece_id):
+            raise ValueError(f"piece_id '{piece_id}' does not follow composer_title[_catalog] or \"Composer - Title\"")
         if not VARIANT_RE.match(variant):
             raise ValueError(f"variant '{variant}' should be lowercase words joined by hyphens")
-        dest = self.pieces / piece_id / f"{piece_id}__{variant}{src.suffix.lower()}"
+        dest = self.pieces / piece_id / f"{score_stem(piece_id, variant)}{src.suffix.lower()}"
         if dest.exists():
             raise FileExistsError(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -273,7 +279,7 @@ class Library:
         pieces = []
         for folder in self.folders():
             pid = folder.name
-            if not ID_RE.match(pid):
+            if not is_piece_name(pid):
                 continue
             meta = rows.get(pid, [])
             first = meta[0] if meta else {}
@@ -506,7 +512,7 @@ class Library:
         """PDFs with no MusicXML of the same name beside them."""
         out = []
         for folder in self.folders():
-            if not ID_RE.match(folder.name):
+            if not is_piece_name(folder.name):
                 continue
             for pdf in sorted(folder.glob("*.pdf")):
                 if is_rendered(pdf):
@@ -521,7 +527,7 @@ class Library:
 
         out = []
         for folder in self.folders():
-            if ID_RE.match(folder.name):
+            if is_piece_name(folder.name):
                 out += [p for p in sorted(folder.iterdir()) if p.is_file() and p.suffix.lower() in MUSESCORE
                         and needs_export(p, self.musescore_exports(p))]
         return out
@@ -557,7 +563,7 @@ class Library:
             return
         row = {c: "" for c in COLUMNS}
         stem = pdf.stem
-        row.update(piece_id=pdf.parent.name, file=pdf.name, variant=stem.split("__", 1)[1] if "__" in stem else "",
+        row.update(piece_id=pdf.parent.name, file=pdf.name, variant=variant_of(stem),
                    source="MuseScore", pages=count_pages(pdf), added=datetime.date.today().isoformat())
         self.append_catalog([row])
 
@@ -565,10 +571,11 @@ class Library:
         """The PDF called <stem>.pdf, in the piece folder its name starts with.
 
         Request names come from files anyone with write access to the Drive folder could create, so only a
-        well-formed <piece_id>__<variant> is accepted, and the result must be a real file inside pieces/.
+        well-formed <piece_id>__<variant> (or readable "Composer - Title [variant]") is accepted, and the result
+        must be a real file inside pieces/.
         """
-        pid, _, variant = stem.partition("__")
-        if not ID_RE.match(pid) or not VARIANT_RE.match(variant):
+        pid, variant = split_stem(stem)
+        if not is_piece_name(pid) or not VARIANT_RE.match(variant):
             return None
         p = self.pieces / pid / f"{stem}.pdf"
         try:
@@ -884,7 +891,7 @@ class Discovered:
 
 def file_entry(p: Path, row: dict[str, str] | None) -> dict:
     stem = p.name[: -len(p.suffix)]
-    entry: dict = {"name": p.name, "kind": KINDS[p.suffix.lower()], "variant": stem.split("__", 1)[1] if "__" in stem else ""}
+    entry: dict = {"name": p.name, "kind": KINDS[p.suffix.lower()], "variant": variant_of(stem)}
     if row:
         for k in ("edition", "source"):
             if row[k]:
@@ -1094,13 +1101,54 @@ def split_tags(text: str) -> list[str]:
     return [t for t in (t.strip() for t in text.split(";")) if t]
 
 
+def is_piece_name(name: str) -> bool:
+    """A piece folder's name: an id (bach_cello-suite-1) or a readable "Composer - Title" that is already safe as a
+    file name on Windows and Drive (never starting with _ or ., which mark Lento's own folders)."""
+    from lento_convertpdf.names import safe_name
+
+    if ID_RE.match(name):
+        return True
+    return (0 < len(name) <= MAX_PIECE_NAME and "__" not in name and not name.startswith(("_", ".", "~"))
+            and safe_name(name, "") == name and not READABLE_VARIANT_RE.match(name))
+
+
+def split_stem(stem: str) -> tuple[str, str]:
+    """(piece, variant) of a score file's name without its extension: "bach_suite-1__cello" -> ("bach_suite-1",
+    "cello"); "Bach - Suite No. 1 [cello]" -> ("Bach - Suite No. 1", "cello"); "Bach - Suite No. 1" -> (the same,
+    "score"). A name of neither kind gives (stem, "")."""
+    if "__" in stem:
+        pid, _, variant = stem.partition("__")
+        return pid, variant
+    m = READABLE_VARIANT_RE.match(stem)
+    if m and is_piece_name(m["piece"]):
+        return m["piece"], m["variant"]
+    if is_piece_name(stem) and not ID_RE.match(stem):
+        return stem, READABLE_SCORE
+    return stem, ""
+
+
+def variant_of(stem: str) -> str:
+    return split_stem(stem)[1]
+
+
+def score_stem(piece: str, variant: str) -> str:
+    """The file name (without extension) of `piece`'s `variant`, in the folder's own style."""
+    if ID_RE.match(piece):
+        return f"{piece}__{variant}"
+    return piece if variant in (READABLE_SCORE, "") else f"{piece} [{variant}]"
+
+
 def title_from_id(pid: str) -> str:
+    if not ID_RE.match(pid) and " - " in pid:  # a readable "Composer - Title"
+        return pid.split(" - ", 1)[1]
     parts = pid.split("_")
     title = parts[1].replace("-", " ").capitalize() if len(parts) > 1 else pid
     return f"{title}, {parts[2].upper()}" if len(parts) > 2 else title
 
 
 def composer_from_id(pid: str) -> str:
+    if not ID_RE.match(pid):
+        return pid.split(" - ", 1)[0] if " - " in pid else ""
     return "-".join(w.capitalize() for w in pid.split("_")[0].split("-"))
 
 

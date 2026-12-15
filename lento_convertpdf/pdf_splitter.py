@@ -27,6 +27,7 @@ from typing import Any, Callable
 import pypdf
 from PIL import Image
 
+from .names import composer_title, safe_name
 from .staff_detection import detect_staves_in_image
 
 try:
@@ -73,11 +74,7 @@ class PdfPieceSegment:
 
     @property
     def proposed_filename(self) -> str:
-        safe_title = _sanitize_filename(self.title or f"Piece {self.index}")
-        safe_comp = _sanitize_filename(self.composer) if self.composer else ""
-        if safe_comp and safe_comp.lower() not in safe_title.lower():
-            return f"{safe_comp} - {safe_title}.pdf"
-        return f"{safe_title}.pdf"
+        return f"{composer_title(self.composer, self.title or f'Piece {self.index}')}.pdf"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -139,10 +136,7 @@ _PAGE_ONE_RESET_RE = re.compile(
 _COPYRIGHT_RE = re.compile(r"(?:©|copyright|\ball\s+rights\s+reserved\b|\bpublic\s+domain\b)", flags=re.IGNORECASE)
 
 
-def _sanitize_filename(name: str) -> str:
-    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", name)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .-_")
-    return cleaned[:110] if cleaned else "Untitled Piece"
+_sanitize_filename = safe_name  # older name, kept for callers outside this file
 
 
 def open_pdf(pdf_path: Path) -> pypdf.PdfReader:

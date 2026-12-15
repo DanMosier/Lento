@@ -44,8 +44,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from lento_library.library import (COLUMNS, ID_RE, KINDS, MUSESCORE, RENDERED_SUFFIX, REQUESTS, Library, count_pages,
-                                   read_rendered)
+from lento_library.library import (COLUMNS, KINDS, MUSESCORE, RENDERED_SUFFIX, REQUESTS, Library, count_pages,
+                                   is_piece_name, read_rendered, variant_of)
 
 STATE_FILE = "_make_pdfs.json"  # in requests/: MusicXML that failed, so it isn't tried again until it changes
 BUDGET = 20.0  # seconds of work per look, like the watcher's other background jobs
@@ -103,7 +103,7 @@ def todo(lib: Library, only: list[str] | None = None, state: dict | None = None)
     failed = (load_state(lib) if state is None else state).get("files", {})
     out: list[tuple[Path, Path, bool]] = []
     for folder in lib.folders():
-        if not ID_RE.match(folder.name) or (only and folder.name not in only):
+        if not is_piece_name(folder.name) or (only and folder.name not in only):
             continue
         files = _files(folder)
         names = {p.name.lower() for p in files}
@@ -337,7 +337,7 @@ def catalog_row(lib: Library, pdf: Path, by: str) -> None:
         return
     row = {c: "" for c in COLUMNS}
     stem = pdf.stem
-    row.update(piece_id=pdf.parent.name, file=pdf.name, variant=stem.split("__", 1)[1] if "__" in stem else "",
+    row.update(piece_id=pdf.parent.name, file=pdf.name, variant=variant_of(stem),
                source=f"made from MusicXML ({'MuseScore' if by == 'musescore' else 'Verovio'})",
                pages=count_pages(pdf), added=datetime.date.today().isoformat())
     lib.append_catalog([row])

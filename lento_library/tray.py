@@ -21,7 +21,7 @@ import webbrowser
 from pathlib import Path
 from typing import Callable
 
-from lento_library.library import INDEX_NAME, REQUESTS, title_from_id
+from lento_library.library import INDEX_NAME, REQUESTS, split_stem, title_from_id
 
 APP_URL = "https://danmosier.github.io/Lento/"
 TIP_MAX = 127  # Windows cuts tray hover text at 128 characters
@@ -83,7 +83,7 @@ class Names:
                 self.names = {f["name"]: f"{p['title']}, {p['composer']}" for p in pieces for f in p.get("files", [])}
         except (OSError, ValueError, KeyError, TypeError):
             pass
-        return self.names.get(file) or title_from_id(file.split("__")[0].rsplit(".", 1)[0])
+        return self.names.get(file) or title_from_id(split_stem(file.rsplit(".", 1)[0])[0])
 
 
 def describe(data: dict, name: Callable[[str], str]) -> tuple[str, str]:

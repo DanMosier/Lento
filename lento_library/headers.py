@@ -40,7 +40,7 @@ import zipfile
 from pathlib import Path
 from typing import Callable
 
-from lento_library.library import ID_RE, KINDS, REQUESTS, Library
+from lento_library.library import KINDS, REQUESTS, Library, is_piece_name
 
 STATE_FILE = "_headers.json"  # in requests/
 VERSION = 1  # bump when the header Lento writes changes, so every file is looked at again
@@ -372,7 +372,7 @@ def key(xml: Path) -> str:
 def scores(lib: Library, only: list[str] | None = None) -> list[Path]:
     out = []
     for folder in lib.folders():
-        if not ID_RE.match(folder.name) or (only and folder.name not in only):
+        if not is_piece_name(folder.name) or (only and folder.name not in only):
             continue
         try:
             files = sorted(p for p in folder.iterdir() if p.is_file())

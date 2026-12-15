@@ -284,6 +284,38 @@ test("Start fresh asks twice, then sends the PC one request to clear verdicts an
   expect(second).toMatchObject({ musicxml: false });
 });
 
+test("Readable names: the plan is one tap, renaming and undoing ask twice", async ({ page }) => {
+  await useFakeLibrary(page);
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    const P = DriveLibrary.prototype as unknown as Record<string, unknown>;
+    const w = window as unknown as { __reqs: { name: string; body: Record<string, unknown> }[] };
+    w.__reqs = [];
+    P.sendRequest = async (name: string, body: Record<string, unknown>) => {
+      w.__reqs.push({ name, body });
+    };
+  });
+  await openScreen(page, "settings");
+  const reqs = () => page.evaluate(() => (window as unknown as { __reqs: { name: string; body: Record<string, unknown> }[] }).__reqs);
+  await page.locator("#set-rn-plan").click();
+  await expect(page.locator("#set-rn-status")).toContainText("Nothing is renamed");
+  expect((await reqs())[0]).toMatchObject({ name: expect.stringMatching(/^rename__\d+\.json$/), body: { step: "plan" } });
+  await page.locator("#set-rn-apply").click();
+  await expect(page.locator("#set-rn-apply")).toHaveText("Yes, rename every piece");
+  await page.locator("#set-rn-cancel").click();
+  await expect(page.locator("#set-rn-apply")).toHaveText("Rename now…");
+  expect(await reqs()).toHaveLength(1);
+  await page.locator("#set-rn-apply").click();
+  await page.locator("#set-rn-apply").click();
+  await expect.poll(async () => (await reqs()).length).toBe(2);
+  expect((await reqs())[1].body).toMatchObject({ step: "apply" });
+  await page.locator("#set-rn-undo").click();
+  await expect(page.locator("#set-rn-undo")).toHaveText("Yes, put the old names back");
+  await page.locator("#set-rn-undo").click();
+  await expect.poll(async () => (await reqs()).length).toBe(3);
+  expect((await reqs())[2].body).toMatchObject({ step: "undo" });
+});
+
 test("PDF conversion engines say what homr has learned from your corrections", async ({ page }, info) => {
   await useFakeLibrary(page);
   await page.evaluate(async () => {

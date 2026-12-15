@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Callable
 
 from lento_library import lookup
-from lento_library.library import COLUMNS, ID_RE, KINDS, REQUESTS, Library
+from lento_library.library import COLUMNS, KINDS, REQUESTS, Library, is_piece_name, score_stem, variant_of
 
 CHECK_FILE = "details-check.json"
 REQ_PREFIX = "details__"
@@ -256,7 +256,7 @@ def pieces_to_check(lib: Library) -> tuple[list[tuple[str, dict[str, str]]], set
     todo, locked, total = [], set(), 0
     for folder in lib.folders():
         pid = folder.name
-        if not ID_RE.match(pid) or pid.split("_")[0] in SKIP_PREFIXES:
+        if not is_piece_name(pid) or pid.split("_")[0] in SKIP_PREFIXES:
             continue
         rows = by_id.get(pid, [])
         if is_locked(rows):
@@ -386,7 +386,7 @@ def handle_request(lib: Library, req: dict) -> dict:
     out: dict = {"id": str(req.get("id") or ""), "step": step, "ok": True, "at": _now(), "problems": []}
     if step not in STEPS:
         return {**out, "ok": False, "message": f"unknown step '{step}'"}
-    ids = [p for p in asked if isinstance(p, str) and ID_RE.match(p) and (lib.pieces / p).is_dir()]
+    ids = [p for p in asked if isinstance(p, str) and is_piece_name(p) and (lib.pieces / p).is_dir()]
     out["problems"] = [f"{p}: not in the library" for p in asked if p not in ids]
     catalog = lib.catalog()
     by_id: dict[str, list[dict[str, str]]] = {}
@@ -446,9 +446,9 @@ def handle_request(lib: Library, req: dict) -> dict:
 def _new_row(lib: Library, pid: str) -> dict[str, str]:
     files = sorted(p for p in (lib.pieces / pid).iterdir() if p.is_file() and p.suffix.lower() in KINDS)
     pdf = next((p for p in files if p.suffix.lower() == ".pdf"), None)
-    stem = (pdf or files[0]).stem if (pdf or files) else f"{pid}__score"
+    stem = (pdf or files[0]).stem if (pdf or files) else score_stem(pid, "score")
     row = {c: "" for c in COLUMNS}
-    row.update(piece_id=pid, file=f"{stem}.pdf", variant=stem.split("__", 1)[1] if "__" in stem else "score",
+    row.update(piece_id=pid, file=f"{stem}.pdf", variant=variant_of(stem) or "score",
                added=datetime.date.today().isoformat())
     return row
 

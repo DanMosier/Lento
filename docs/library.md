@@ -28,6 +28,10 @@ Lento Library/                      the folder you connect in the app
 
 - **piece_id** (the folder name): `composer_short-title[_catalog]`, lowercase, hyphens inside a part,
   e.g. `saint-saens_the-swan`, `faure_elegie_op24`. The practice list uses the same id.
+- **Readable names** (optional, `lento-library rename` or Settings › Readable names): the folder becomes
+  `Composer - Title` from catalog.csv, the score `Composer - Title.pdf` and other variants `Composer - Title [cello].pdf`.
+  That name is then the piece's id everywhere (catalog, setlists, works, requests). Both kinds of folder work side by
+  side. See "Readable names" below.
 - **Files:** `<piece_id>__<variant>.pdf` (variant = edition or part, e.g. `imslp-grutzmacher`, `cello-part`).
   MusicXML sits right beside its PDF with the same name (`.musicxml` or `.mxl`). That pairing is how the library
   knows which PDFs have MusicXML: `library.json` marks each PDF with its MusicXML, and each piece with `"musicxml": true/false`.
@@ -291,6 +295,27 @@ Start fresh also deletes the MusicXML that Lento's own engines read from a PDF (
 PDFs can be converted again with the new checks. Settings shows how many first, with a tick box (on by default) to keep
 them. It never deletes a MusicXML from Flat, MuseScore, Soundslice or one you added by hand, and every deleted file is in
 the backup zip first. From a terminal, add `--musicxml`.
+
+## Readable names: "Composer - Title"
+
+Piece folders and files can be renamed from the id to "Composer - Title", built from catalog.csv's composer and title
+with the same helper the PDF splitter names pieces with (characters Windows refuses become spaces; names are kept
+under 90 characters so paths fit). Pieces with no composer or title in catalog.csv are skipped and listed; two pieces
+that would get the same name get the catalog number added, and if they still clash both are skipped.
+
+```
+lento-library rename --root "G:\My Drive\Sheet Music\Cello"           # the plan only: rename-plan.csv, nothing renamed
+lento-library rename --apply --root "G:\My Drive\Sheet Music\Cello"   # rename (quit the watcher first, or use the app)
+lento-library rename --undo --root "G:\My Drive\Sheet Music\Cello"    # put the last rename back
+```
+
+In the app, Settings › Readable names asks the watcher for the same three steps. Renaming renames every file beside
+a score with it (reviews, quality reports, fixes, crops, Soundslice readings), the piece's cleaned copies and
+pre-split originals, and swaps the new names into catalog.csv, setlists and favorites, works, the splitter list,
+details checks, the organize log and the watcher's records in requests/. Every record it rewrites is zipped to
+`requests/backups/rename-<time>.zip` first, and each rename is logged in `rename-log.json`; undo uses the log and
+keeps changes made since under the new names. Files in a folder not named after the piece (say `notes.txt`) are left
+as they are. New pieces filed later still get ids; run the rename again to give them readable names.
 
 ## Import: from a new PDF to MusicXML
 
