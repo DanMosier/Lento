@@ -666,6 +666,27 @@ def learn_from_corrections(lib: Library, status: "Status", stop: threading.Event
     return n
 
 
+def handle_originals(lib: Library, status: Status) -> bool:
+    """Moves to Originals (pre-split) and piece deletes asked from the app. A batch delete can be hundreds of
+    requests, so the heartbeat keeps going while they run, and library.json is written once at the end, not once
+    per piece (each write rebuilds the whole index and Drive uploads it again, which held the watcher for hours and
+    swamped Drive). True when library.json was written."""
+    from lento_library import originals
+
+    if not originals.requests(lib):
+        return False
+    with status.keepalive("organizing", "moving and deleting pieces"):
+        results = originals.handle_requests(lib)
+        moved = 0
+        for res in results:
+            print(f"originals {res.get('step')}: {res.get('message')}", flush=True)
+            moved += bool(res.get("moved"))
+        if moved:
+            lib.write_index()
+            print(f"originals: {moved} of {len(results)} done, library.json written once", flush=True)
+    return bool(moved)
+
+
 def originals_requests(lib: Library) -> list[Path]:
     from lento_library import originals
 
@@ -899,13 +920,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             except Exception as e:  # never let it stop the watcher
                 print(f"rename: {e}", flush=True)
             try:
-                from lento_library import originals
-
-                for res in originals.handle_requests(lib):  # after a split: the book PDF goes to Originals (pre-split)
-                    print(f"originals {res.get('step')}: {res.get('message')}", flush=True)
-                    if res.get("moved"):
-                        lib.write_index()
-                        wrote = True
+                wrote = handle_originals(lib, status) or wrote
             except Exception as e:  # never let it stop the watcher
                 print(f"originals: {e}", flush=True)
             if scanning:  # asked for in the app, so before the background jobs
