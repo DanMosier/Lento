@@ -431,15 +431,21 @@ current MusicXML (keeping the old one as `.orig`), runs the converter's checks o
 
 ## Filing an existing folder
 
-An existing score folder (say one folder per composer, files named any old way) is filed into `pieces/` in batches,
-one top folder at a time, with nothing moving until you say so:
+The library reads only two folders: `inbox/` (waiting to be filed) and `pieces/` (filed). Anything else in the
+library folder (Lento Example Pieces, Originals (pre-split), corrections, loose files at the top) never shows in
+Import new PDFs. To file new downloads or an existing score folder (say one folder per composer, files named any old
+way), put it inside `inbox/`. It is filed into `pieces/` in batches, one folder inside `inbox/` at a time, with
+nothing moving until you say so:
 
 ```
-lento-library organize plan --root "G:\My Drive\Old Scores"     # writes organize-plan.csv, moves nothing
-lento-library organize status --root ...                               # the batches, and how many files each
-lento-library organize apply "Villa-Lobos, Heitor" --root ...          # files that one batch
-lento-library organize undo "Villa-Lobos, Heitor" --root ...           # puts it back
+lento-library organize plan --root "G:\My Drive\Sheet Music\Cello"        # writes organize-plan.csv, moves nothing
+lento-library organize status --root ...                                   # the batches, and how many files each
+lento-library organize apply "inbox/Villa-Lobos, Heitor" --root ...        # files that one batch
+lento-library organize undo "inbox/Villa-Lobos, Heitor" --root ...         # puts it back
 ```
+
+A plan made before this rule lists other folders too; the watcher sees that and plans again, so those rows drop out
+(nothing moves).
 
 `organize-plan.csv` has one row per score file: its batch, the `piece_id` and `variant` it will get, and `action`.
 Open it in Excel or Sheets, fix any ids (files with the same `piece_id` become editions of one piece), and set

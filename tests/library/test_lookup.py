@@ -46,7 +46,7 @@ def site(fake: FakeImslp) -> lookup.Imslp:
 
 def make_plan(tmp_path: Path, rows: list[dict[str, str]]) -> Library:
     for r in rows:
-        r.setdefault("batch", "New downloads (to file)")
+        r.setdefault("batch", "inbox/New downloads (to file)")
         r.setdefault("variant", "score")
         r.setdefault("action", "move")
         for f in FIELDS:
@@ -70,9 +70,9 @@ def test_score_prefers_the_right_piece() -> None:
 
 def test_a_sure_match_renames_the_pdf_and_its_musicxml(tmp_path: Path) -> None:
     lib = make_plan(tmp_path, [
-        {"source": "New downloads (to file)/popper hungarian rhapsody.pdf", "piece_id": "popper_hungarian-rhapsody",
+        {"source": "inbox/New downloads (to file)/popper hungarian rhapsody.pdf", "piece_id": "popper_hungarian-rhapsody",
          "composer": "Popper", "title": "hungarian rhapsody", "note": "no composer found"},
-        {"source": "New downloads (to file)/popper hungarian rhapsody.mxl", "piece_id": "popper_hungarian-rhapsody",
+        {"source": "inbox/New downloads (to file)/popper hungarian rhapsody.mxl", "piece_id": "popper_hungarian-rhapsody",
          "composer": "Popper", "title": "hungarian rhapsody"},
     ])
     fake = FakeImslp(["Hungarian Rhapsody, Op.68 (Popper, David)", "Hungarian Dances (Brahms, Johannes)"])
@@ -90,7 +90,7 @@ def test_a_sure_match_renames_the_pdf_and_its_musicxml(tmp_path: Path) -> None:
 
 
 def test_a_likely_match_only_goes_in_the_note(tmp_path: Path) -> None:
-    lib = make_plan(tmp_path, [{"source": "New downloads (to file)/swan.pdf", "piece_id": "unknown_swan-cello-piano",
+    lib = make_plan(tmp_path, [{"source": "inbox/New downloads (to file)/swan.pdf", "piece_id": "unknown_swan-cello-piano",
                                 "title": "Swan cello piano"}])
     fake = FakeImslp(["The Silver Swan (Gibbons, Orlando)"])
     n = lookup.lookup_plan(lib, site(fake))
@@ -101,7 +101,7 @@ def test_a_likely_match_only_goes_in_the_note(tmp_path: Path) -> None:
 
 
 def test_an_unknown_composer_is_filled_in_for_a_known_one(tmp_path: Path) -> None:
-    lib = make_plan(tmp_path, [{"source": "New downloads (to file)/Danse macabre.pdf", "piece_id": "unknown_danse-macabre",
+    lib = make_plan(tmp_path, [{"source": "inbox/New downloads (to file)/Danse macabre.pdf", "piece_id": "unknown_danse-macabre",
                                 "title": "Danse macabre"}])
     fake = FakeImslp(["Danse Macabre (Bates, C.M.)", "Danse macabre, Op.40 (Saint-Saëns, Camille)"])
     assert lookup.lookup_plan(lib, site(fake))["renamed"] == 1
@@ -110,7 +110,7 @@ def test_an_unknown_composer_is_filled_in_for_a_known_one(tmp_path: Path) -> Non
 
 
 def test_an_accented_title_is_found_in_the_composers_own_list(tmp_path: Path) -> None:
-    lib = make_plan(tmp_path, [{"source": "New downloads (to file)/faure sicilienne.pdf", "piece_id": "faure_sicilienne",
+    lib = make_plan(tmp_path, [{"source": "inbox/New downloads (to file)/faure sicilienne.pdf", "piece_id": "faure_sicilienne",
                                 "composer": "Faure", "title": "sicilienne"}])
     fake = FakeImslp([], {"Faure, Jean-Baptiste": ["Crucifix (Faure, Jean-Baptiste)"], "Faure, Gabriel": [],
                           "Fauré, Gabriel": ["Sicilienne, Op.78 (Fauré, Gabriel)", "Élégie, Op.24 (Fauré, Gabriel)"]})
@@ -121,8 +121,8 @@ def test_an_accented_title_is_found_in_the_composers_own_list(tmp_path: Path) ->
 
 def test_two_downloads_of_one_piece_get_numbered_variants(tmp_path: Path) -> None:
     lib = make_plan(tmp_path, [
-        {"source": "New downloads (to file)/Kol Nidrei.pdf", "piece_id": "bruch_kol-nidrei", "title": "Kol Nidrei"},
-        {"source": "New downloads (to file)/bruch-kol-nidrei-op47.pdf", "piece_id": "bruch_kol-nidrei-op47", "title": "Kol Nidrei op47"},
+        {"source": "inbox/New downloads (to file)/Kol Nidrei.pdf", "piece_id": "bruch_kol-nidrei", "title": "Kol Nidrei"},
+        {"source": "inbox/New downloads (to file)/bruch-kol-nidrei-op47.pdf", "piece_id": "bruch_kol-nidrei-op47", "title": "Kol Nidrei op47"},
     ])
     fake = FakeImslp(["Kol Nidrei, Op.47 (Bruch, Max)"])
     assert lookup.lookup_plan(lib, site(fake))["renamed"] == 2
@@ -131,15 +131,15 @@ def test_two_downloads_of_one_piece_get_numbered_variants(tmp_path: Path) -> Non
 
 
 def test_edits_from_the_app_are_never_looked_over(tmp_path: Path) -> None:
-    lib = make_plan(tmp_path, [{"source": "New downloads (to file)/Kol Nidrei.pdf", "piece_id": "bruch_kol-nidrei", "title": "Kol Nidrei"}])
-    org.edit_plan(lib, {"New downloads (to file)/Kol Nidrei.pdf": {"piece_id": "bruch_kol-nidrei-mine"}})
+    lib = make_plan(tmp_path, [{"source": "inbox/New downloads (to file)/Kol Nidrei.pdf", "piece_id": "bruch_kol-nidrei", "title": "Kol Nidrei"}])
+    org.edit_plan(lib, {"inbox/New downloads (to file)/Kol Nidrei.pdf": {"piece_id": "bruch_kol-nidrei-mine"}})
     fake = FakeImslp(["Kol Nidrei, Op.47 (Bruch, Max)"])
     assert lookup.lookup_plan(lib, site(fake))["looked"] == 0
     assert org.read_csv(tmp_path / org.PLAN)[0]["piece_id"] == "bruch_kol-nidrei-mine"
 
 
 def test_offline_leaves_the_rest_for_later(tmp_path: Path) -> None:
-    lib = make_plan(tmp_path, [{"source": "New downloads (to file)/Kol Nidrei.pdf", "piece_id": "bruch_kol-nidrei", "title": "Kol Nidrei"}])
+    lib = make_plan(tmp_path, [{"source": "inbox/New downloads (to file)/Kol Nidrei.pdf", "piece_id": "bruch_kol-nidrei", "title": "Kol Nidrei"}])
 
     def offline(url: str) -> dict:
         raise OSError("no connection")
@@ -152,8 +152,8 @@ def test_offline_leaves_the_rest_for_later(tmp_path: Path) -> None:
 
 
 def test_a_fresh_plan_looks_everything_up_again(tmp_path: Path) -> None:
-    (tmp_path / "New downloads (to file)").mkdir()
-    (tmp_path / "New downloads (to file)" / "Kol Nidrei.pdf").write_bytes(b"%PDF")
+    (tmp_path / "inbox" / "New downloads (to file)").mkdir(parents=True)
+    (tmp_path / "inbox" / "New downloads (to file)" / "Kol Nidrei.pdf").write_bytes(b"%PDF")
     lib = Library(tmp_path)
     org.plan(lib)
     lookup.lookup_plan(lib, site(FakeImslp(["Kol Nidrei, Op.47 (Bruch, Max)"])))
@@ -165,7 +165,7 @@ def test_a_fresh_plan_looks_everything_up_again(tmp_path: Path) -> None:
 def test_the_watcher_looks_new_downloads_up_by_itself(tmp_path: Path, monkeypatch) -> None:
     from lento_library import watch
 
-    lib = make_plan(tmp_path, [{"source": "New downloads (to file)/Kol Nidrei.pdf", "piece_id": "bruch_kol-nidrei", "title": "Kol Nidrei"}])
+    lib = make_plan(tmp_path, [{"source": "inbox/New downloads (to file)/Kol Nidrei.pdf", "piece_id": "bruch_kol-nidrei", "title": "Kol Nidrei"}])
     monkeypatch.setattr(lookup.Imslp, "_get", staticmethod(FakeImslp(["Kol Nidrei, Op.47 (Bruch, Max)"])))
     monkeypatch.setattr(lookup, "PAUSE_S", 0)
     assert watch.run(lib, ["true"], "no", interval=0, once=True) == 0

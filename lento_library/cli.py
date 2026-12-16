@@ -48,7 +48,7 @@
       the watcher moves them by itself; --apply moves them now; --undo puts back all it moved.
 
   lento-library organize plan | status | apply BATCH | undo BATCH [--root FOLDER]
-      Files an existing, unorganized score folder into pieces/, one batch (top folder) at a time. "plan" writes
+      Files the score files in inbox/ into pieces/, one batch (folder inside inbox/) at a time. "plan" writes
       organize-plan.csv (nothing moves; edit ids there, or set action to skip); "status" lists the batches;
       "lookup" looks each planned file up on IMSLP and renames the ones it is sure of (the watcher does this by itself);
       "apply" moves one batch and logs it to organize-log.csv; "undo" puts a batch back.
@@ -182,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--log", type=Path, help="append output to this file (opened once the library folder is there)")
         if name == "organize":
             p.add_argument("step", choices=["plan", "status", "lookup", "apply", "undo"])
-            p.add_argument("batch", nargs="?", help="the batch (top folder name) for apply and undo, or all")
+            p.add_argument("batch", nargs="?", help="the batch (a folder in inbox/, e.g. \"inbox/New downloads\") for apply and undo, or all")
             p.add_argument("--fresh", action="store_true", help="plan: start over instead of keeping an existing plan's edits")
         if name == "details":
             p.add_argument("sheet", help="a spreadsheet saved as CSV, with Composer and Title columns")
