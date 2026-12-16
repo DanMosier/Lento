@@ -45,6 +45,7 @@ def test_index_combines_folders_and_catalog(tmp_path: Path) -> None:
         "name": "bach_cello-suite-1-prelude_bwv1007__barenreiter.pdf", "kind": "pdf", "variant": "barenreiter",
         "edition": "Bärenreiter", "pages": 2, "musicxml": "bach_cello-suite-1-prelude_bwv1007__barenreiter.musicxml",
         "made_by": "added",  # no record beside it and no engine's stamp inside: put there by hand
+        "review": "approved",  # so it counts as approved without a Review verdict
     }]
     assert bach["musicxml"] is True and swan["musicxml"] is True
     assert swan["files"][0]["kind"] == "musicxml"  # MusicXML with no PDF is listed on its own
@@ -176,13 +177,15 @@ def test_reconvert_sets_the_old_score_aside_and_converts_again(tmp_path: Path) -
     pieces = {p["id"]: p for p in lib.index()["pieces"]}
     assert pieces["redo_piece"]["files"][0]["requested"] is True  # shown as waiting in the app
     assert pieces["redo_piece"]["files"][0]["review"] == "rejected"
-    # like the real converter, skips a PDF that already has MusicXML; fails in a folder named fail_piece
+    # like the real converter, skips a PDF that already has MusicXML, notes who made it; fails in a folder named fail_piece
     fake = tmp_path / "fake_convert.py"
     fake.write_text(
         "import sys, pathlib\n"
         "d = pathlib.Path(sys.argv[1])\n"
         "for p in d.glob('*.pdf'):\n"
-        "    if d.name != 'fail_piece' and not p.with_suffix('.musicxml').exists(): p.with_suffix('.musicxml').write_text('<new/>')\n"
+        "    if d.name != 'fail_piece' and not p.with_suffix('.musicxml').exists():\n"
+        "        p.with_suffix('.musicxml').write_text('<new/>')\n"
+        "        p.with_name(p.stem + '.source.json').write_text('{\"by\": \"lento\", \"engine\": \"homr\"}')\n"
     )
     assert main(["watch", "--root", str(tmp_path), "--once", "--converter", f'"{_sys.executable}" "{fake}"']) == 0
     redo = tmp_path / "pieces" / "redo_piece"
