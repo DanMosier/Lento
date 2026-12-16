@@ -400,6 +400,28 @@ lento-library originals put-back <piece_id>/<file>.pdf --root "..."   # undo a m
 
 If something looks wrong, the watcher log (Settings › Your PC) has a line starting `originals` for every move.
 
+## Edit MusicXML: a new tempo from a bar, or split a book into pieces
+
+Library › a piece › Edit › **Edit MusicXML** (or **Split MusicXML** on a row of Import › To split) opens the score
+large, with rows under it. Each row names a bar (type it, or tap the bar on the score; the rows' bars are highlighted):
+
+- **New BPM**: the tempo from that bar on (until the next tempo mark), the same change as Review's Tempo field.
+- **Split into new MusicXML**: a new piece starts at that bar. Its name is filled in as "Title - 2", "Title - 3"...
+  (type your own). **Suggest splits** adds rows where a final bar line ends a piece or bar numbers start again.
+
+Bars go by their printed numbers; when a score numbers its bars again in places (a whole book), they are counted from
+the start of the file instead, and the window says so.
+
+With tempo changes only, Save writes the score back (as `<score>.fixed`, which the PC puts in place). With splits,
+each piece is saved as its own MusicXML in `inbox/<name> (split MusicXML)/`, filed by the PC like the PDF splitter's
+pieces (and given a PDF made from it). Each piece starts with the clef, key, time signature, divisions and tempo in
+force at its first bar; ties, slurs, hairpins, octave lines and first/second endings that cross a cut are closed off;
+a repeat sign whose partner is in another piece is taken out (the window warns about a cut inside a repeat). Bars are
+numbered from 1 in each piece. **Make all pieces into a work** makes them one Library row; **Then move the original
+out of the library** moves the MusicXML and its PDF to Originals (pre-split). Nothing is deleted.
+
+The cutting is `app/src/split/xml.ts` (tests: `app/test/split-xml.test.ts`), the window `app/src/split/xml-ui.ts`.
+
 ## Soundslice readings
 
 Review › More › Soundslice opens Soundslice's scanner and saves the PDF to your phone. Upload and scan it there,
@@ -438,6 +460,11 @@ case), so filed pieces look like the rest of the library. For a MusicXML file th
 file gives itself (`work-title`, `movement-title`; placeholders like "Untitled score" are ignored) and uses it,
 for the PDF of the same name too, when it says more than the file name. When the file name says more, it is kept
 and the note column shows the title inside the file.
+
+**Rows to check** are left where they are until you change them to move: a second download ("Elegie (1).pdf"
+beside "Elegie.pdf"), a scan without a name ("img601.pdf"), or a file whose name in `pieces/` is already taken
+(the exact same `piece_id`, variant and file type). Change its variant, such as `score-2`, to file it beside the
+other one. A name that is only similar to a piece you already have is no clash and is filed as usual.
 
 **Looked up online:** the watcher also looks each planned file up on [IMSLP](https://imslp.org) by itself while
 it has nothing else to do (about 3 seconds a file, a few files at a time, so the app's requests never wait long;

@@ -981,3 +981,54 @@ p.flat-flag { margin-top: 4px; }
 .bd-what small { display: block; color: var(--muted); }
 .bd-tools { display: flex; gap: 8px; }
 .bd-tools button, .bd-list > button { min-height: 44px; }
+
+/* Library › Edit › Edit MusicXML: the score, with the bars of the rows below highlighted */
+.sx-pane { flex: 1; min-height: 0; overflow: auto; background: #fff; -webkit-overflow-scrolling: touch; }
+.sx-score { position: relative; cursor: pointer; }
+.sx-score-msg { margin: 0; padding: 12px; background: var(--bg); }
+.sx-score-msg[hidden] { display: none; }
+.sx-marks { position: absolute; inset: 0; pointer-events: none; }
+.sx-mark { position: absolute; border-radius: 4px; background: color-mix(in srgb, #2a7de1 14%, transparent); box-shadow: inset 0 0 0 2px color-mix(in srgb, #2a7de1 55%, transparent); }
+.sx-mark.split { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 4px 0 0 var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
+.sx-mark.active { box-shadow: inset 0 0 0 3px var(--accent); }
+.sx-mark span { position: absolute; left: 0; top: -1.4em; font-size: 0.72rem; font-weight: 700; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); white-space: nowrap; }
+.sx-mark.end span { left: auto; right: 0; }
+.sx-rows-box { flex: none; max-height: 42dvh; overflow: auto; border-top: 1px solid var(--line); padding: 4px max(10px, env(safe-area-inset-left)) 6px; }
+.sx-how { margin: 4px 0 6px; font-size: 0.88rem; }
+.sx-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sx-row { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.sx-row.active { border-color: var(--accent); }
+.sx-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.sx-f { display: flex; align-items: center; gap: 6px; }
+.sx-f span { font-size: 0.85rem; color: var(--muted); }
+.sx-row input[type="text"], .sx-row input[type="number"], .sx-first input { min-height: 40px; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+.sx-bar { width: 5em; }
+.sx-bpm { width: 5.5em; }
+.sx-split-lab { display: flex; align-items: center; gap: 6px; min-height: 40px; flex: 1 1 auto; }
+.sx-split-lab input, .sx .sp-move input { width: 22px; height: 22px; accent-color: var(--accent); }
+.sx-del { min-height: 36px; min-width: 36px; padding: 0; margin-left: auto; }
+.sx-name { display: block; width: 100%; margin-top: 6px; }
+.sx-name[hidden] { display: none; }
+.sx-note { display: block; color: var(--muted); font-size: 0.82rem; margin-top: 4px; }
+.sx-note:empty { display: none; }
+.sx-note[data-kind="warn"] { color: var(--slightly_off); }
+.sx-first { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 0.9rem; }
+.sx-first[hidden] { display: none; }
+.sx-first input { flex: 1 1 14em; min-width: 0; }
+.sx-row-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.sx-row-tools button { min-height: 40px; }
+.sx.busy .sx-rows-box, .sx.busy .sx-pane { pointer-events: none; opacity: 0.7; }
+/* a phone on its side: the score on the left, the rows and Save in a column on the right */
+@media (max-height: 500px) and (orientation: landscape) {
+  .sx.rv[open] { display: grid; grid-template-columns: 1fr minmax(300px, 44%); grid-template-rows: auto 1fr auto; }
+  .sx .rv-top { grid-column: 1 / -1; }
+  .sx-pane { grid-column: 1; grid-row: 2 / -1; }
+  .sx-rows-box { grid-column: 2; grid-row: 2; max-height: none; min-height: 0; border-left: 1px solid var(--line); }
+  .sx .rv-bottom { grid-column: 2; grid-row: 3; border-left: 1px solid var(--line); }
+  .sx .rv-bottom { gap: 4px 8px; padding-top: 4px; font-size: 0.85rem; }
+  .sx .sp-move { min-height: 28px; }
+  .sx .sp-move input { width: 18px; height: 18px; }
+  .sx .rv-bottom button { min-height: 40px; }
+  .sx .rv-bottom .status:empty, .sx-how { display: none; }
+  .sx .rv-bottom button { flex: 1; padding: 0 6px; }
+}

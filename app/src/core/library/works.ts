@@ -126,6 +126,12 @@ export function editWork(w: Works, id: string, change: { title?: string; compose
   return { ...w, works: { ...works, [id]: next } };
 }
 
+/** A work as a choice in a list: its title and composer, since many works share a title (Symphony No. 5). */
+export function workChoiceLabel(title: string, composer = ""): string {
+  const c = composer.trim();
+  return c ? `${title} · ${c}` : title;
+}
+
 export function addToWork(w: Works, id: string, piece: string, now = Date.now()): Works {
   const x = w.works[id];
   if (!x || x.movements.includes(piece)) return w;

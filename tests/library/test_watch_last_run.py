@@ -57,3 +57,11 @@ def test_the_watcher_logs_it_on_start_and_a_clean_stop_clears_it(tmp_path, capsy
     status = json.loads((tmp_path / "requests" / watch.STATUS).read_text(encoding="utf-8"))
     assert status["state"] == "stopped"
     assert "ended unexpectedly" not in _start(tmp_path, None, capsys)
+
+
+def test_stopped_right_after_a_batch_says_so():
+    note = watch.last_run_note({"state": "converting", "heartbeat": "2026-12-16T06:16:09+00:00", "current": None,
+                                "current_files": [], "batch": {"total": 11, "done": 11},
+                                "results": [{"pdf": "romberg-b_concertino-op-51__score.pdf", "ok": True}]})
+    assert note is not None
+    assert "just finished (11 of 11 PDFs done, the last romberg-b_concertino-op-51__score.pdf)" in note

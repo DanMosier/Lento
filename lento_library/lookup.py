@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from lento_library import filelog
 from lento_library.library import Library
 
 CACHE = "organize-lookup.json"
@@ -255,6 +256,7 @@ def _save_cache(lib: Library, data: dict) -> None:
     tmp = lib.root / (CACHE + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     tmp.replace(lib.root / CACHE)
+    filelog.wrote(lib.root / CACHE, "IMSLP lookups of new downloads, so they aren't looked up again")
 
 
 def lookup_plan(lib: Library, site: Imslp | None = None, budget_s: float | None = None, limit: int | None = None,

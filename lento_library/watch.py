@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from lento_library import filelog
 from lento_library import organize
 from lento_library.library import REQUESTS, Library
 
@@ -50,6 +51,12 @@ def last_run_note(previous: dict) -> str | None:
     if state == "converting":
         files = previous.get("current_files") or ([previous["current"]] if previous.get("current") else [])
         doing = "converting " + (", ".join(map(str, files)) or "a PDF")
+        batch = previous.get("batch") if isinstance(previous.get("batch"), dict) else {}
+        results = previous.get("results") if isinstance(previous.get("results"), list) else []
+        if not files and batch.get("total") and batch.get("done") == batch.get("total"):
+            last = results[-1].get("pdf") if results and isinstance(results[-1], dict) else None
+            doing = (f"wrapping up a batch it had just finished ({batch['done']} of {batch['total']} PDFs done"
+                     + (f", the last {last}" if last else "") + "), before rebuilding library.json")
         page = previous.get("page")
         if isinstance(page, dict) and page.get("page"):
             doing += f" (page {page.get('page')}/{page.get('pages') or '?'})"
@@ -133,6 +140,31 @@ class Status:
             done.set()
             t.join(timeout=5)
             self.write("idle", [])
+
+    @contextlib.contextmanager
+    def noting(self, note: str, every: float | None = None):
+        """While a step that doesn't change the state runs (rebuilding library.json, also mid-batch), says what it is
+        in "updating" and keeps the heartbeat going, so the app shows it instead of an old state."""
+        with self.lock:
+            self.data["updating"] = note
+            self.data["heartbeat"] = now()
+            self.save()
+        done = threading.Event()
+
+        def beat() -> None:
+            while not done.wait(every or READY_EVERY):
+                self.beat()
+
+        t = threading.Thread(target=beat, name="heartbeat", daemon=True)
+        t.start()
+        try:
+            yield
+        finally:
+            done.set()
+            t.join(timeout=5)
+            with self.lock:
+                self.data.pop("updating", None)
+                self.save()
 
     def save(self) -> None:
         self.path.parent.mkdir(exist_ok=True)
@@ -276,9 +308,38 @@ def restart_asked(lib: Library, since: float) -> bool:
         when = time.time()  # unreadable: Drive may still be writing it; take it as asked now
     try:
         f.unlink()
+        filelog.removed(f, "the restart request was read")
     except OSError:
         pass
     return when >= since - 5
+
+
+class Restarter:
+    """Restart PC watcher, asked from the app. Looked for every few seconds, also while a PDF converts: idle, the
+    watcher restarts at its next look; in the middle of a batch it lets the PDF converting now finish, then stops
+    the batch there (the rest stay queued) and restarts."""
+
+    def __init__(self, lib: Library, started: float):
+        self.lib, self.started = lib, started
+        self.pending = False
+
+    def check(self, when: str = "at the next look") -> bool:
+        if not self.pending and restart_asked(self.lib, self.started):
+            self.pending = True
+            print(f"restart asked from the app: restarting {when}", flush=True)
+        return self.pending
+
+
+class Halt:
+    """What convert_pdfs watches to end a batch early: Quit in the tray (`stop`), or a restart asked from the app,
+    which takes effect as soon as the PDF converting now is done."""
+
+    def __init__(self, stop: threading.Event | None):
+        self.stop = stop
+        self.restart = False
+
+    def is_set(self) -> bool:
+        return self.restart or (self.stop is not None and self.stop.is_set())
 REBUILD_FILE = "_rebuild.json"  # written by the app's Rebuild library now (Library and Settings > Your PC)
 BATCH_INDEX_EVERY = 300.0  # during a conversion batch, rebuild library.json at most this often as pieces finish
 TIMED_INDEX_EVERY = 1800.0  # and at least this often if anything else changed meanwhile
@@ -297,6 +358,7 @@ def rebuild_asked(lib: Library, clock: Callable[[], float] = time.time) -> float
         ago = 0.0  # unreadable: Drive may still be writing it; rebuild anyway
     try:
         f.unlink()
+        filelog.removed(f, "the rebuild request was read")
     except OSError:
         pass
     return ago
@@ -315,8 +377,8 @@ class Indexer:
         self.fp: tuple | None = None  # the library's fingerprint at the last timed look
         self.wrote = False  # written here since the main loop last asked (take())
 
-    def write(self) -> None:
-        self.lib.write_index()
+    def write(self, why: str) -> None:
+        self.lib.write_index(why)
         self.last, self.dirty, self.wrote = self.clock(), False, True
 
     def take(self) -> bool:
@@ -328,8 +390,7 @@ class Indexer:
         ago = rebuild_asked(self.lib)
         if ago is None:
             return False
-        print(f"rebuild asked from the app ({ago:.0f} s ago)", flush=True)
-        self.write()
+        self.write(f"asked from the app {ago:.0f} s ago (Rebuild now)")
         return True
 
     def mid_batch(self) -> None:
@@ -338,11 +399,11 @@ class Indexer:
             return
         since = self.clock() - self.last
         if self.dirty and since >= BATCH_INDEX_EVERY:
-            self.write()
+            self.write("a piece finished converting, mid-batch: showing it before the batch is done")
         elif since >= TIMED_INDEX_EVERY:
             fp = self.lib.fingerprint()
             if self.fp is not None and fp != self.fp:
-                self.write()
+                self.write(f"files changed during the batch ({TIMED_INDEX_EVERY / 60:.0f}-minute check)")
             else:
                 self.last = self.clock()  # nothing changed: look again in TIMED_INDEX_EVERY
             self.fp = fp
@@ -545,6 +606,40 @@ class StampedLog:
     def close(self) -> None:
         with self.lock:
             self.file.close()
+
+
+CRASH_FILE = "watch-crash.log"  # in this PC's own Lento folder (drive_index.app_dir), outside Google Drive
+_crash_file = None  # kept open for faulthandler while the watcher runs
+
+
+def record_crashes() -> str:
+    """Turns on Python's crash recorder (faulthandler) for this run: if the process dies inside native code (a PDF
+    or image library, the tray icon, onnx), where no Python error can be logged, it writes which code every thread
+    was in to watch-crash.log on this PC. Returns what the last run's recorder caught ("" if it didn't crash)."""
+    global _crash_file
+    import faulthandler
+
+    from lento_library.drive_index import app_dir
+
+    path = app_dir() / CRASH_FILE
+    caught = ""
+    try:
+        caught = path.read_text(encoding="utf-8", errors="replace").strip() if path.is_file() else ""
+        if caught:
+            os.replace(path, path.with_name(path.stem + ".old" + path.suffix))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if _crash_file is None:
+            _crash_file = open(path, "w", encoding="utf-8")  # noqa: SIM115 - stays open for the whole run
+            faulthandler.enable(_crash_file, all_threads=True)
+    except OSError as e:
+        print(f"couldn't turn on the crash recorder ({e}): a crash inside native code won't be explained", flush=True)
+    return caught
+
+
+def crash_lines(caught: str, keep: int = 40) -> list[str]:
+    """The useful part of a faulthandler report, for the log: the error line and the frames, at most `keep` lines."""
+    lines = [ln.rstrip() for ln in caught.splitlines() if ln.strip()]
+    return lines[:keep] + ([f"... and {len(lines) - keep} more lines in {CRASH_FILE}.old"] if len(lines) > keep else [])
 
 
 def open_log(path: Path) -> None:
@@ -825,7 +920,7 @@ def handle_originals(lib: Library, status: Status) -> bool:
             print(f"originals {res.get('step')}: {res.get('message')}", flush=True)
             moved += bool(res.get("moved"))
         if moved:
-            lib.write_index()
+            lib.write_index("pieces were moved or deleted, as asked from the app")
             print(f"originals: {moved} of {len(results)} done, library.json written once", flush=True)
     return bool(moved)
 
@@ -927,14 +1022,26 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     elif sys.stdout is not None and sys.stdout.isatty() and not isinstance(sys.stdout, LiveConsole):
         sys.stdout = LiveConsole(sys.stdout)  # a console window: the ready line updates in place
     started = time.time()  # restart requests from before this don't count
+    caught = record_crashes()
     status = Status(lib, interval, on_status)
+    lib.index_note = lambda why: status.noting(f"updating library.json: {why}")
     note = last_run_note(status.previous)
     if note:
         print(note, flush=True)
+    if caught:
+        print("The last run crashed inside native code. Python's crash recorder caught where (send this to Claude):", flush=True)
+        for line in crash_lines(caught):
+            print(f"    {line}", flush=True)
     status.write("idle", [])  # report in at once, before the first look (which can take a while)
     ready = Ready(status)
     indexer = Indexer(lib)
-    ready.extra = indexer.asked
+    restarter = Restarter(lib, started)
+
+    def every_tick() -> None:
+        restarter.check()
+        indexer.asked()
+
+    ready.extra = every_tick
     if not once:
         report_engines(status, cmd, lib)
     next_update = time.monotonic() + min(UPDATE_EVERY, 60)
@@ -955,14 +1062,17 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     turn = 0  # which background job's turn it is, when several are due
     index_owed = False  # a background job changed what library.json shows, and it hasn't been written since
     last_index = time.monotonic() - INDEX_EVERY  # so the first change is written at once
-    print(f"watching {lib.root / REQUESTS} every {interval:g} s (Ctrl+C to stop)", flush=True)
+    from lento_library import filelog
+
+    filelog.start(lib.root)
+    print(f"watching {lib.root / REQUESTS} every {interval:g} s (Ctrl+C to stop), process {os.getpid()}", flush=True)
     try:
         while True:
             if not lib.root.is_dir():  # Google Drive quit: wait for it to come back
                 if not wait_for_library(lib, stop, on_status):
                     break
-            if not once and restart_asked(lib, started):
-                print("restart asked from the app: starting again", flush=True)
+            if not once and restarter.check():
+                print("restarting now, as asked from the app", flush=True)
                 if on_status:
                     on_status({"state": "restarting", "update": "asked from the app"})
                 status.write("restarting", [], "asked from the app")
@@ -995,7 +1105,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 for name in failed_ms:
                     status.result(name, False)
                 if exported:
-                    lib.write_index()
+                    lib.write_index("MuseScore files were exported")
                     wrote = True
                     exported_now = True
             if pdfs:
@@ -1004,6 +1114,16 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 batch = Batch(status, pdfs, lib)
                 indexer.fp = built
 
+                halt = Halt(stop)
+
+                def on_line(name: str, state: str, seconds: float, detail: str = "", batch: Batch = batch, halt: Halt = halt) -> None:
+                    batch.line(name, state, seconds, detail)
+                    if not once:
+                        restarter.check(f"now that {name} is done")
+                    if restarter.pending and not halt.restart:
+                        halt.restart = True
+                        print(f"{name} is done: stopping the batch here to restart (the rest stay queued)", flush=True)
+
                 def on_folder(i: int, n: int, folder: Path, here: list[Path], batch: Batch = batch) -> None:
                     indexer.dirty = indexer.dirty or i > 1  # the folder before is done and its requests cleared
                     batch.folder(i, n, folder, here)
@@ -1011,6 +1131,9 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
 
                 def on_tick(batch: Batch = batch) -> None:
                     batch.tick()
+                    if not once:
+                        busy = [n for n in batch.current if n not in batch.done]
+                        restarter.check(f"once {busy[0]} (converting now) is done" if busy else "after this step")
                     mid_batch()
 
                 def mid_batch() -> None:
@@ -1019,21 +1142,34 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     except Exception as e:  # noqa: BLE001 - never let it stop a conversion
                         print(f"couldn't rebuild library.json: {e}", flush=True)
 
-                failed = set(convert_pdfs(lib, pdfs, cmd, gpu, on_folder, batch.line, on_tick, requested_only=True, on_removed=batch.removed, stop=stop,
+                failed = set(convert_pdfs(lib, pdfs, cmd, gpu, on_folder, on_line, on_tick, requested_only=True, on_removed=batch.removed, stop=halt,
                                          on_page=batch.page, on_order=batch.reorder, on_engine=batch.engine))
                 if stop and stop.is_set():
                     break
+                if halt.restart:
+                    finished = {n for n in batch.order if n in batch.done}
+                    batch.order = [n for n in batch.order if n in finished]  # the rest wait in the queue, not failed
+                    batch.finish(failed & finished)
+                    from lento_library import live
+
+                    live.clear(lib)
+                    lib.write_index("the batch stopped early for a restart: showing what finished")
+                    print("restarting now, as asked from the app", flush=True)
+                    if on_status:
+                        on_status({"state": "restarting", "update": "asked from the app"})
+                    status.write("restarting", [], "asked from the app")
+                    return RESTART
                 batch.finish(failed)
                 from lento_library import live
 
                 live.clear(lib)
-                lib.write_index()
+                lib.write_index("the conversion batch is done: showing the new MusicXML")
                 wrote = True
                 print(f"done: {len(pdfs) - len(failed)} converted, {len(failed)} failed", flush=True)
             if not pdfs and not rechecked:
                 rechecked = True  # looked at once per run; requests/_checks.json keeps it to once per version
                 if recheck(lib, status, stop):
-                    lib.write_index()
+                    lib.write_index("earlier scores were rechecked")
                     wrote = True
             org_waiting = organize.organize_requests(lib)
             if org_waiting:
@@ -1125,7 +1261,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 for res in strays.handle_requests(lib):  # stray pieces filed from corrections/: plan, apply, undo
                     print(f"strays {res.get('step')}: {res.get('message')}", flush=True)
                     if res.get("moved"):
-                        lib.write_index()
+                        lib.write_index("stray pieces were filed")
                         wrote = True
             except Exception as e:  # never let it stop the watcher
                 print(f"strays: {e}", flush=True)
@@ -1138,7 +1274,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     if res["moved"] or res["problems"]:
                         print(f"rejected: {res['message']}", flush=True)
                     if res["moved"]:
-                        lib.write_index()  # once per sweep
+                        lib.write_index("rejected MusicXML was moved to Deleted (recoverable)")  # once per sweep
                         wrote = True
                 except Exception as e:  # never let it stop the watcher
                     print(f"rejected: {e}", flush=True)
@@ -1222,7 +1358,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 if not index_now(bg_left, time.monotonic() - last_index):
                     index_owed = True
                 else:
-                    _, n = lib.write_index()
+                    _, n = lib.write_index("files in the library changed" if not index_owed else "a background job changed what the app shows")
                     print(f"library changed: library.json rebuilt ({n} pieces)", flush=True)
                     index_owed, last_index = False, time.monotonic()
             built = fp

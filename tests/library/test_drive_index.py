@@ -180,7 +180,7 @@ def test_indexer_rebuilds_when_asked(tmp_path, capsys):
     ask_rebuild(tmp_path)
     assert ix.asked()
     assert (tmp_path / "library.json").is_file()
-    assert "rebuild asked from the app" in capsys.readouterr().out
+    assert "updating library.json: asked from the app" in capsys.readouterr().out
     assert ix.take() and not ix.take()
 
 
@@ -254,10 +254,10 @@ def test_a_batch_rebuilds_after_each_finished_folder(tmp_path, monkeypatch):
     seen: list[list[str]] = []
     real = Library.write_index
 
-    def spy(self):
+    def spy(self, why=""):
         index = self.index()
         seen.append(sorted(f["musicxml"] for p in index["pieces"] for f in p["files"] if f.get("musicxml")))
-        return real(self)
+        return real(self, why)
 
     monkeypatch.setattr(Library, "write_index", spy)
     watch.run(Library(tmp_path), [sys.executable, str(fake)], "no", interval=1, once=True)

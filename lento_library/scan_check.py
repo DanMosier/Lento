@@ -42,6 +42,7 @@ from typing import Callable
 
 import numpy as np
 
+from lento_library import filelog
 from lento_library.library import REQUESTS, Library
 from lento_library.split_detect import PageLayout, TextBit, analyze_page, ink_mask
 
@@ -394,6 +395,7 @@ def write_results(lib: Library, data: dict, pdfs: list[Path] | None = None) -> N
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     tmp.replace(path)
+    filelog.wrote(path, "scan grades for the app's PDF review")
 
 
 def read_weights(lib: Library) -> dict[str, float] | None:

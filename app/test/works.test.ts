@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Piece } from "../src/core/library/model";
 import {
+  workChoiceLabel,
   addToWork,
   commonTitle,
   createWork,
@@ -137,5 +138,13 @@ describe("the Library's rows with works", () => {
     expect(f1.rows.map((r) => r.p.title)).toEqual(["Symphony No. 9"]);
     const f2 = libraryRows(ps, views, none, { by: "title", desc: false }, { favorites: new Set(["beethoven_sym9-2", "elgar_salut"]) });
     expect(f2.rows.map((r) => r.label ?? r.p.title)).toEqual(["Salut d'amour", "Symphony No. 9", "2. Molto vivace"]);
+  });
+});
+
+describe("a work as a choice in Add to work", () => {
+  it("shows the composer after the title, so two Symphony No. 5s differ", () => {
+    expect(workChoiceLabel("Symphony No. 5", "Shostakovich, Dmitri")).toBe("Symphony No. 5 · Shostakovich, Dmitri");
+    expect(workChoiceLabel("Symphony No. 5", "Beethoven, Ludwig van")).toBe("Symphony No. 5 · Beethoven, Ludwig van");
+    expect(workChoiceLabel("The Planets", " ")).toBe("The Planets");
   });
 });

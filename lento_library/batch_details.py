@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from lento_library import filelog
 from lento_library import check_details as cd
 from lento_library.library import REQUESTS, Library, is_piece_name
 
@@ -69,6 +70,7 @@ def _atomic(path: Path, text: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(path)  # Drive never syncs half of it
+    filelog.wrote(path, "batch import data: what the online lookup found")
 
 
 def write_state(lib: Library, data: dict) -> None:

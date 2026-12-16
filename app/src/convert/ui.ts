@@ -584,6 +584,10 @@ function splitRow(e: SplitEntry): HTMLLIElement {
   if (!done && piece && file) {
     btn("Split", "Split", () => void openSplit(piece, file, e));
     btn("PDF", "Open the PDF of", () => void openPdf(piece, file));
+    // already converted as a whole book: split the MusicXML at bars instead (Edit MusicXML)
+    if (file.musicxml) btn("Split MusicXML", "Split the MusicXML of", () => void import("../split/xml-open").then(
+      (m) => m.editMusicXml(piece, file.musicxml!, () => changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "done"))),
+    ).catch((err) => status(`Couldn't open it: ${(err as Error).message}`, "error")));
   }
   if (done) btn("Undo", "Put back on the list:", () => {
     changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "flagged"));
@@ -609,13 +613,7 @@ export async function openSplit(piece: Piece, file: LibraryFile, e: Pick<SplitEn
   const lib = library();
   if (!lib) return;
   try {
-    const [{ openSplitter }, { changeLists }, { createSetlist, waitingEntry }, { changeWorks }, { createWork }] = await Promise.all([
-      import("../split/ui"),
-      import("../core/library/lists-store"),
-      import("../core/library/lists"),
-      import("../core/library/works-store"),
-      import("../core/library/works"),
-    ]);
+    const [{ openSplitter }, { collectPieces }] = await Promise.all([import("../split/ui"), import("../core/library/collect")]);
     await openSplitter({
       pdfName: file.name,
       title: piece.title || e.title,
@@ -625,15 +623,7 @@ export async function openSplit(piece: Piece, file: LibraryFile, e: Pick<SplitEn
       save: (folder, files, progress) => lib.saveSplit(folder, files, progress),
       saved: () => changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "done")),
       moveOriginal: () => lib.originalRequest("move", e.piece, e.pdf),
-      // a collection is a Library setlist; the pieces wait in it as inbox files until the PC files them
-      collect: (name, paths, asWork) => {
-        if (asWork) {
-          changeWorks((w) => createWork(w, name, paths.map(waitingEntry)).works);
-          return `Work “${name.trim()}” made: once your PC files the pieces, the Library shows it as one row that opens to its ${paths.length} movements.`;
-        }
-        changeLists((l) => createSetlist(l, name, paths.map(waitingEntry)).lists);
-        return `Collection “${name.trim()}” made: find it in Library › Setlists. Its pieces open from there once they're filed.`;
-      },
+      collect: collectPieces,
     });
   } catch (err) {
     status(`Couldn't open the splitter: ${(err as Error).message}`, "error");

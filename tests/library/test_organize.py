@@ -162,25 +162,71 @@ def test_names_of_downloads_without_last_first() -> None:
     assert name("chopin-nocturne-no20-for-violin-solo-original")[2] == "violin"
 
 
-def test_plan_flags_copies_and_pieces_already_filed(tmp_path: Path) -> None:
-    (tmp_path / "pieces" / "lalo_cello-concerto-in-d-minor").mkdir(parents=True)
+def test_plan_flags_copies_and_scans_without_names(tmp_path: Path) -> None:
     (tmp_path / "pieces" / "goltermann-g_concerto-no-4").mkdir(parents=True)
     new = tmp_path / "inbox" / "New downloads"
     new.mkdir(parents=True)
-    for f in ("Lalo-Concerto-in-D-minor.pdf", "Mr Crowley.pdf", "Mr Crowley (1).pdf", "img601.pdf",
-              "Goltermann Etude Op 1.pdf", "Can Can Cello.pdf"):
+    for f in ("Mr Crowley.pdf", "Mr Crowley (1).pdf", "img601.pdf", "Goltermann Etude Op 1.pdf", "Can Can Cello.pdf"):
         (new / f).write_bytes(b"%PDF")
     path, _ = org.plan(Library(tmp_path))
     rows = {r["source"].split("/")[-1]: r for r in org.read_csv(path)}
-    assert rows["Lalo-Concerto-in-D-minor.pdf"]["action"] == "check"
-    assert "lalo_cello-concerto-in-d-minor" in rows["Lalo-Concerto-in-D-minor.pdf"]["note"]
     assert rows["Mr Crowley (1).pdf"]["action"] == "check" and rows["Mr Crowley.pdf"]["action"] == "move"
     assert rows["img601.pdf"]["action"] == "check"
     assert rows["Goltermann Etude Op 1.pdf"]["piece_id"] == "goltermann-g_etude-op-1"  # the library's own prefix
+    assert rows["Goltermann Etude Op 1.pdf"]["action"] == "move"  # same composer, another piece: filed
     assert rows["Can Can Cello.pdf"]["note"].startswith("no composer")
     moved, problems = org.apply(Library(tmp_path), "inbox/New downloads", rebuild=False)
     assert not problems and len(moved) == 3  # the rows to check stay where they are
     assert (new / "img601.pdf").exists()
+
+
+def test_similar_names_are_filed_as_usual(tmp_path: Path) -> None:
+    """A name only like a piece already filed is no clash (Daniel, 2026-12-16): it is planned to move and files."""
+    (tmp_path / "pieces" / "lalo_cello-concerto-in-d-minor").mkdir(parents=True)
+    (tmp_path / "pieces" / "lalo_cello-concerto-in-d-minor" / "lalo_cello-concerto-in-d-minor__score.pdf").write_bytes(b"%PDF")
+    (tmp_path / "pieces" / "faure_elegie-op-24").mkdir(parents=True)
+    new = tmp_path / "inbox" / "New downloads"
+    new.mkdir(parents=True)
+    for f in ("Lalo-Concerto-in-D-minor.pdf", "Faure - Elegie.pdf"):
+        (new / f).write_bytes(b"%PDF")
+    path, _ = org.plan(Library(tmp_path))
+    rows = {r["source"].split("/")[-1]: r for r in org.read_csv(path)}
+    for f in ("Lalo-Concerto-in-D-minor.pdf", "Faure - Elegie.pdf"):
+        assert rows[f]["action"] == "move", rows[f]
+        assert "already" not in rows[f]["note"]
+    moved, problems = org.apply(Library(tmp_path), "inbox/New downloads", rebuild=False)
+    assert not problems and sorted(moved) == ["pieces/faure_elegie/faure_elegie__score.pdf",
+                                              "pieces/lalo_concerto-in-d-minor/lalo_concerto-in-d-minor__score.pdf"]
+
+
+def test_only_an_exact_file_name_clash_is_flagged(tmp_path: Path) -> None:
+    folder = tmp_path / "pieces" / "faure_elegie"
+    folder.mkdir(parents=True)
+    (folder / "faure_elegie__score.pdf").write_bytes(b"%PDF")
+    new = tmp_path / "inbox" / "New downloads"
+    new.mkdir(parents=True)
+    (new / "Faure - Elegie.pdf").write_bytes(b"%PDF")  # would be faure_elegie__score.pdf: taken
+    (new / "Faure - Elegie.musicxml").write_text("<score-partwise/>")  # same piece, a new file type: fine
+    (new / "Faure - Elegie (cello part).pdf").write_bytes(b"%PDF")  # same piece, another variant: fine
+    path, _ = org.plan(Library(tmp_path))
+    rows = {r["source"].split("/")[-1]: r for r in org.read_csv(path)}
+    clash = rows["Faure - Elegie.pdf"]
+    assert clash["action"] == "check"
+    assert "pieces/faure_elegie/faure_elegie__score.pdf already exists" in clash["note"]
+    assert rows["Faure - Elegie.musicxml"]["action"] == "move"
+    others = [r for f, r in rows.items() if f != "Faure - Elegie.pdf"]
+    assert all(r["action"] == "move" for r in others), others
+    moved, problems = org.apply(Library(tmp_path), "inbox/New downloads", rebuild=False)
+    assert not problems and len(moved) == 2
+    assert (new / "Faure - Elegie.pdf").exists()  # the clash stays where it is
+    # renaming the variant in the plan files it beside the other one
+    rows = org.read_csv(path)
+    for r in rows:
+        if r["source"].endswith("Faure - Elegie.pdf"):
+            r["variant"], r["action"] = "score-2", "move"
+    org.write_csv(path, org.PLAN_COLUMNS, rows)
+    moved, problems = org.apply(Library(tmp_path), "inbox/New downloads", rebuild=False)
+    assert not problems and moved == ["pieces/faure_elegie/faure_elegie__score-2.pdf"]
 
 
 def test_composer_from_inside_the_file(tmp_path: Path) -> None:
