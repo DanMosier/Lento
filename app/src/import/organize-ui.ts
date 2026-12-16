@@ -305,7 +305,7 @@ function draw(): void {
   }
 
   ui.hint.textContent = !rows?.length
-    ? "There's nothing waiting to be filed. Put new downloads in a folder in your library (like \"New downloads (to file)\"), then press Look for new files: your PC suggests a name for each. PDFs you split in PDF review show up here by themselves."
+    ? "There's nothing waiting to be filed. Put new downloads in the inbox folder of your library (like \"inbox/New downloads\"), then press Look for new files: your PC suggests a name for each. PDFs you split in PDF review show up here by themselves."
     : show === "move"
       ? go.ticked
         ? `${plural(go.rows.length, "ticked file")} first: Import moves only ${go.rows.length === 1 ? "it" : "those"}, the rest wait for later.`

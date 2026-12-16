@@ -12,7 +12,7 @@ export type Action = "move" | "check" | "skip";
 
 export interface PlanRow {
   batch: string;
-  source: string; // path inside the library folder, e.g. "New downloads (to file)/Elgar - Salut d'amour.pdf"
+  source: string; // path inside the library folder, e.g. "inbox/New downloads/Elgar - Salut d'amour.pdf"
   piece_id: string;
   variant: string;
   action: Action | string;

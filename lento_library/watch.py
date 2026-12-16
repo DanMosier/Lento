@@ -1051,7 +1051,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             if not pdfs and not org_waiting and time.monotonic() >= next_inbox:
                 next_inbox = time.monotonic() + INBOX_CHECK
                 try:
-                    if organize.unplanned_inbox(lib):  # a split saved from the app: show it in Library > To file
+                    # a split saved from the app, or a plan still listing files outside inbox/: plan again
+                    if organize.unplanned_inbox(lib) or organize.outside_inbox(lib):
                         with status.keepalive("organizing", "adding new pieces to the To file list"):
                             _, n = organize.plan(lib)
                         print(f"new files in inbox: added to the To file plan ({n} files in it)", flush=True)

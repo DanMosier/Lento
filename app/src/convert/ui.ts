@@ -143,6 +143,12 @@ function checkRow(it: Item, sel: Map<string, Item>, sub: string, onChange: () =>
       row.append(Object.assign(document.createElement("small"), { className: "cv-scan-note", textContent: scan.note }));
   }
   if (warn) row.append(Object.assign(document.createElement("small"), { className: "cv-reason", textContent: warn }));
+  // the same split hint as PDF review: flagged To split, or the PC counted several pieces in it
+  const split = splitHint(it);
+  if (split) {
+    row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: "rv-badge split", textContent: split[0] }));
+    row.append(Object.assign(document.createElement("small"), { className: "cv-split-note", textContent: split[1] }));
+  }
   const cropped = cropLine(it.file);
   if (cropped) row.append(Object.assign(document.createElement("small"), { className: "cv-crop-note", textContent: cropped }));
   const box = document.createElement("input");
@@ -163,14 +169,24 @@ function checkRow(it: Item, sel: Map<string, Item>, sub: string, onChange: () =>
   crop.setAttribute("aria-label", `Crop score area of ${t}`);
   crop.addEventListener("click", () => void cropFile(it));
   // a book of several pieces: the same splitter as To split and PDF review
-  const split = Object.assign(document.createElement("button"), { type: "button", className: "cv-split", textContent: "Split" });
-  split.title = "Split this PDF into separate pieces";
-  split.setAttribute("aria-label", `Split ${t}`);
-  split.addEventListener("click", () => void openSplit(it.piece, it.file, { piece: it.piece.id, pdf: it.file.name, title: t }));
+  const splitBtn = Object.assign(document.createElement("button"), { type: "button", className: "cv-split", textContent: "Split" });
+  splitBtn.title = "Split this PDF into separate pieces";
+  splitBtn.setAttribute("aria-label", `Split ${t}`);
+  splitBtn.addEventListener("click", () => void openSplit(it.piece, it.file, { piece: it.piece.id, pdf: it.file.name, title: t }));
   const acts = Object.assign(document.createElement("span"), { className: "cv-row-acts" });
-  acts.append(crop, split);
+  acts.append(crop, splitBtn);
   row.replaceChildren(lab, acts);
   return row;
+}
+
+/** [badge, note] when this PDF may hold several pieces (on the To split list, or the PC counted 2+), else null. */
+function splitHint(it: Item): [string, string] | null {
+  const l = currentSplit();
+  const n = it.file.split_pieces ?? 0;
+  if (!maySplit(l, it.piece.id, it.file.name, n)) return null;
+  if (isFlagged(l, it.piece.id, it.file.name))
+    return ["Flagged to split", "On your To split list: split it before converting, so each piece gets its own MusicXML."];
+  return [`${n} pieces?`, `Looks like ${n} pieces in one PDF. Split it before converting, so each piece gets its own MusicXML.`];
 }
 
 async function cropFile(it: Item): Promise<void> {
@@ -687,6 +703,7 @@ ui.originalsGo.addEventListener("click", async () => {
   }
 });
 onSplitChanged(() => {
+  if (!ui.pick.hidden) render(); // To convert shows the split flag too
   renderSplit();
   renderScan();
   if (!ui.reviews.hidden) renderReviews();
