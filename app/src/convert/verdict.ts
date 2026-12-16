@@ -9,6 +9,9 @@ import type { LibraryFile, Piece } from "../core/library/model";
 
 export type Verdict = "approved" | "rejected";
 
+/** What happens to a rejected MusicXML (lento_library/rejected.py), said after a Reject. */
+export const REJECT_NOTE = 'Your PC moves rejected MusicXML to "Deleted (recoverable)" after an hour; the PDF stays.';
+
 const stem = (name: string) => name.replace(/\.(musicxml|mxl|xml)$/i, "");
 
 /** Writes the verdict for one score. `fixes` and `note` only come from the Review window. */

@@ -81,6 +81,27 @@ def own_files(path: Path) -> list[Path]:
     return [p for p in sorted(path.parent.iterdir()) if p.is_file() and (p == path or p.name.lower().startswith(name + "."))]
 
 
+XML_EXT = (".musicxml", ".mxl", ".xml")
+XML_SIDECARS = (".quality.json", ".review.json", ".source.json")  # named by the score's stem: x.review.json for x.musicxml
+
+
+def musicxml_files(xml: Path) -> list[Path]:
+    """A MusicXML, the files made from it (own_files), and the records named by its stem that describe it: its
+    quality report, Review verdict and source record (x.quality.json, x.review.json, x.source.json, and their .prev
+    copies). Those records go only with the stem's last MusicXML: x.mxl beside x.musicxml keeps them. Never the PDF
+    beside it, nor the PDF's own records (x.import.json, x.rendered.json, x.crop.json...)."""
+    files = own_files(xml)
+    stem = xml.name[: -len(xml.suffix)]
+    if any(xml.with_name(stem + e).is_file() for e in XML_EXT if xml.with_name(stem + e) != xml):
+        return files
+    for ext in XML_SIDECARS:
+        for n in (f"{stem}{ext}", f"{stem}{ext}.prev"):
+            p = xml.with_name(n)
+            if p.is_file() and p not in files:
+                files.append(p)
+    return files
+
+
 def _dest_dir(lib: Library, pid: str, names: list[str], where: str = FOLDER) -> Path:
     """Originals (pre-split)/<piece_id>, or <piece_id> (2)... when one of these names is already there."""
     base = folder(lib, where) / pid
@@ -124,6 +145,8 @@ def move(lib: Library, pid: str, pdf_name: str, where: str = FOLDER) -> dict:
         files = [p for p in sorted(pdf.parent.iterdir()) if p.is_file()]
     elif pdf.suffix.lower() == ".pdf":
         files = companions(pdf)
+    elif pdf.suffix.lower() in XML_EXT:
+        files = musicxml_files(pdf)
     else:
         files = own_files(pdf)
     dest = _dest_dir(lib, pid, [p.name for p in files], where)

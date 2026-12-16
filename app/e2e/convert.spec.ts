@@ -147,7 +147,7 @@ test("Review tab: select all and reject, then select all rejected and reconvert"
   await expect(page.locator("#cv-rv-count")).toHaveText("2 selected");
   await expect(page.locator(".cv-rv-box:checked")).toHaveCount(2);
   await page.click("#cv-rv-reject");
-  await expect(page.locator("#cv-status")).toHaveText("Rejected 2.");
+  await expect(page.locator("#cv-status")).toHaveText(/^Rejected 2\. Your PC moves rejected MusicXML to "Deleted \(recoverable\)"/);
   await expect(page.locator("#cv-rv-list")).toContainText("Nothing left to review.");
   await expect(page.locator("#cv-rv-acts")).toBeHidden();
 

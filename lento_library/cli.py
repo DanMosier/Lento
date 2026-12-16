@@ -37,6 +37,10 @@
       options: lists them in requests/stray-pieces-plan.csv, nothing moves (the watcher makes this list by itself).
       --apply moves what that list holds to "Deleted (recoverable)"; --undo puts it back.
 
+  lento-library rejected [--apply | --undo] [--root FOLDER]
+      MusicXML rejected in Import › Convert › Review. Lists what goes to "Deleted (recoverable)" (the PDF stays);
+      the watcher moves them by itself; --apply moves them now; --undo puts back all it moved.
+
   lento-library organize plan | status | apply BATCH | undo BATCH [--root FOLDER]
       Files an existing, unorganized score folder into pieces/, one batch (top folder) at a time. "plan" writes
       organize-plan.csv (nothing moves; edit ids there, or set action to skip); "status" lists the batches;
@@ -146,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
                  "check-details", "split-scan", "scan-check", "start-fresh", "originals", "make-pdfs", "corrections",
-                 "homr-train", "headers", "rename", "batch-details", "strays"):
+                 "homr-train", "headers", "rename", "batch-details", "strays", "rejected"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -230,6 +234,9 @@ def main(argv: list[str] | None = None) -> int:
         if name == "strays":
             p.add_argument("--apply", action="store_true", help="move what the last plan listed to Deleted (recoverable)")
             p.add_argument("--undo", action="store_true", help="put back what the last --apply moved")
+        if name == "rejected":
+            p.add_argument("--apply", action="store_true", help="move rejected MusicXML to Deleted (recoverable) now")
+            p.add_argument("--undo", action="store_true", help="put back every MusicXML this cleanup moved")
         if name == "corrections":
             p.add_argument("--again", action="store_true", help="compare every corrected score again, even those up to date")
             p.add_argument("--fix", nargs=2, metavar=("RULE", "on|off|auto"),
@@ -321,6 +328,8 @@ def main(argv: list[str] | None = None) -> int:
             return rename_cmd(lib, args)
         if args.cmd == "strays":
             return strays_cmd(lib, args)
+        if args.cmd == "rejected":
+            return rejected_cmd(lib, args)
         if args.cmd == "homr-train":
             from lento_convertpdf import homr_training
 
@@ -371,6 +380,25 @@ def strays_cmd(lib: Library, args: argparse.Namespace) -> int:
     c = data["counts"]
     print(f"{c['pieces']} stray pieces, {c['partly']} pieces with stray files, {c['records']} learning record folders, "
           f"{c['files']} files; nothing moved. List: {lib.root / 'requests' / strays.PLAN_CSV}")
+    return 0
+
+
+def rejected_cmd(lib: Library, args: argparse.Namespace) -> int:
+    """lento-library rejected: MusicXML rejected in Review. Lists what would move; --apply moves it; --undo puts it back."""
+    from lento_library import rejected
+
+    if args.apply or args.undo:
+        res = rejected.apply(lib) if args.apply else rejected.undo(lib)
+        if res.get("moved"):
+            lib.write_index()
+        print(res["message"])
+        return 0 if res["ok"] else 1
+    entries = rejected.write_plan(lib)
+    for e in entries:
+        print(f"{e['action']:5} {e['piece_id']}/{e['musicxml']} ({len(e['files'])} files)" + (f"  [{e['note']}]" if e["note"] else ""))
+    n = {a: sum(1 for e in entries if e["action"] == a) for a in ("move", "wait", "skip")}
+    print(f"{n['move']} to move, {n['wait']} waiting, {n['skip']} left alone; nothing moved. "
+          f"List: {lib.root / 'requests' / rejected.PLAN_CSV}")
     return 0
 
 

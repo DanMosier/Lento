@@ -11,7 +11,7 @@ import type { LibraryFile, LibraryIndex, Piece } from "../core/library/model";
 import { approvedWord, flatOut, fold, isOutOfCredits, musicxmlOf, pcOnline, pcSeen, requestName, requestNameOf, type PcStatus } from "../core/library/model";
 import { applyPriority, buildQueue, duration, item, namesOf, tidyPriority, type Names, type QueueItem } from "./queue";
 import type { ReviewItem } from "./review";
-import { saveVerdict, type Verdict } from "./verdict";
+import { REJECT_NOTE, saveVerdict, type Verdict } from "./verdict";
 import { flagged, isFlagged, maySplit, recentlyDone, setSplit, type SplitEntry, type SplitList } from "./split-list";
 import { changeSplit, currentSplit, onSplitChanged, splitSyncNote, syncSplit } from "./split-store";
 import { lastPc, secondsAgo } from "../core/pc";
@@ -475,7 +475,7 @@ async function batchVerdict(v: Verdict): Promise<void> {
       rvSelected.delete(it.xml.name);
       done++;
     }
-    status(`${word}ed ${done}.`);
+    status(`${word}ed ${done}.${v === "rejected" ? ` ${REJECT_NOTE}` : ""}`);
   } catch (e) {
     status(`${word}ed ${done} of ${items.length}, then: ${(e as Error).message}`, "error");
   } finally {
