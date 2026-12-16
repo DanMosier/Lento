@@ -50,6 +50,17 @@ export class Drive {
     return files[0] ?? null;
   }
 
+  /** A file's details by id, or null if it is gone or in the bin. `fresh` skips the browser's HTTP cache. */
+  async meta(id: string, fresh = false): Promise<DriveFile | null> {
+    try {
+      const url = `${API}/${encodeURIComponent(id)}?${new URLSearchParams({ fields: `${FIELDS},trashed`, supportsAllDrives: "true" })}`;
+      const f = (await (await this.request(url, fresh ? { cache: "no-store" } : {})).json()) as DriveFile & { trashed?: boolean };
+      return f.trashed ? null : f;
+    } catch {
+      return null;
+    }
+  }
+
   /** Files called `name` anywhere in the user's Drive (not in the bin), newest first, with their folders. */
   async find(name: string): Promise<(DriveFile & { parents?: string[] })[]> {
     const q = `name = '${quote(name)}' and trashed = false and mimeType != 'application/vnd.google-apps.folder'`;

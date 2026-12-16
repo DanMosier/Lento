@@ -70,13 +70,17 @@ class Names:
     """PDF file name -> "Title, Composer", from library.json (read again only when it changes)."""
 
     def __init__(self, root: Path):
+        self.root = root
         self.path = root / INDEX_NAME
-        self.stamp: float | None = None
+        self.stamp: tuple | None = None
         self.names: dict[str, str] = {}
 
     def __call__(self, file: str) -> str:
         try:
-            stamp = self.path.stat().st_mtime
+            from lento_library.library import Library
+
+            self.path = Library(self.root).index_path()  # this PC's own copy once it uploads the index itself
+            stamp = (self.path, self.path.stat().st_mtime)
             if stamp != self.stamp:
                 self.stamp = stamp
                 pieces = json.loads(self.path.read_text(encoding="utf-8")).get("pieces", [])

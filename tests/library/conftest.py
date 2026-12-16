@@ -21,3 +21,10 @@ def no_pdf_maker(monkeypatch: pytest.MonkeyPatch) -> None:
     from lento_library import make_pdfs
 
     monkeypatch.setattr(make_pdfs, "find_maker", lambda *a, **k: (None, "no PDF maker in tests"))
+
+
+@pytest.fixture(autouse=True)
+def own_app_dir(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The PC's own Lento folder (Drive sign-in, local library.json) is a fresh one per test, so a real sign-in on
+    the machine running the tests is never used and nothing is uploaded."""
+    monkeypatch.setenv("LENTO_APP_DIR", str(tmp_path_factory.mktemp("lento-app")))

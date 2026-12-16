@@ -26,6 +26,7 @@ const ui = {
   xml: $<HTMLSelectElement>("lib-xml"),
   clear: $<HTMLButtonElement>("lib-clear"),
   refresh: $<HTMLButtonElement>("lib-refresh"),
+  rebuild: $<HTMLButtonElement>("lib-rebuild"),
   status: $("lib-status"),
   table: $("lib-table"),
   head: $("lib-head"),
@@ -115,6 +116,39 @@ async function refresh(): Promise<void> {
     status((e as Error).message, "error");
   } finally {
     ui.refresh.disabled = false;
+  }
+}
+
+const REBUILD_WAIT_MS = 180_000; // how long to keep looking for the PC's new library.json
+const REBUILD_LOOK_MS = 5_000;
+
+/** Asks the PC to rebuild library.json now, then looks for the new one every few seconds and shows it on arrival. */
+async function rebuildNow(): Promise<void> {
+  const lib = setup();
+  if (!lib) return;
+  ui.rebuild.disabled = true;
+  try {
+    await lib.askRebuild();
+  } catch {
+    status("Couldn't send the request (offline, or not signed in to Google Drive).", "error");
+    ui.rebuild.disabled = false;
+    return;
+  }
+  const asked = Date.now();
+  status("Asked your PC to rebuild the library. It shows here by itself when it arrives.");
+  try {
+    while (Date.now() - asked < REBUILD_WAIT_MS) {
+      await new Promise((r) => setTimeout(r, REBUILD_LOOK_MS));
+      const fresh = await lib.newerIndex(true).catch(() => null);
+      if (fresh) {
+        await loaded(fresh);
+        status(`Library updated, ${Math.round((Date.now() - asked) / 1000)} s after asking.`);
+        return;
+      }
+    }
+    status("No new library yet after 3 minutes. Is the PC on? Settings › Your PC shows what it is doing.", "error");
+  } finally {
+    ui.rebuild.disabled = false;
   }
 }
 
@@ -820,6 +854,7 @@ onWorksChanged(() => {
 });
 window.addEventListener("resize", fitTable, { passive: true });
 ui.refresh.addEventListener("click", () => void refresh());
+ui.rebuild.addEventListener("click", () => void rebuildNow());
 ui.connect.addEventListener("click", async () => {
   ui.connect.disabled = true;
   status("Looking for your library in Google Drive…");

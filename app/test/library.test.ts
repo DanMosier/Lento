@@ -87,6 +87,11 @@ function fakeDrive(files: Record<string, { id: string; body?: string; modifiedTi
       if (range) calls.push(`range ${range[1]}`);
       return new Response(range ? body.slice(Number(range[1])) : body, { status: f ? (range ? 206 : 200) : 404 }); // files may be changed by a test
     }
+    if (!url.searchParams.get("q")) {
+      const f = byId.get(decodeURIComponent(url.pathname.split("/").pop()!));
+      if (!f) return new Response(JSON.stringify({ error: { message: "File not found" } }), { status: 404 });
+      return new Response(JSON.stringify({ id: f.id, name: f.path, mimeType: "x", modifiedTime: files[f.path]?.modifiedTime ?? f.modifiedTime }), { status: 200 });
+    }
     const m = url.searchParams.get("q")!.match(/^'(.+)' in parents and name = '(.+)' and trashed = false$/)!;
     const parent = m[1] === "ROOT" ? "" : byId.get(m[1])!.path + "/";
     const f = files[parent + m[2].replace(/\\'/g, "'")];
@@ -335,3 +340,43 @@ describe("the PC watcher's log in Drive", () => {
   });
 });
 
+
+describe("the library file the PC uploads itself", () => {
+  const live = (pieces: number, at: string) => ({ id: "LIVE", body: JSON.stringify({ ...INDEX, pieces: INDEX.pieces.slice(0, pieces) }), modifiedTime: at });
+
+  it("reads whichever library file is newer, and follows the PC's file as it changes", async () => {
+    const d = fakeDrive({
+      "library.json": { id: "IDX", body: JSON.stringify(INDEX), modifiedTime: "2026-12-15T16:10:59.000Z" },
+      requests: { id: "R" },
+      "requests/_live_index.json": { id: "PTR", body: JSON.stringify({ file_id: "LIVE" }) },
+      "Lento app data/library.json": live(1, "2026-12-16T05:00:00.000Z"),
+    });
+    const lib = new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache());
+    expect((await lib.loadIndex()).pieces).toHaveLength(1); // the PC's newer upload
+    expect(await lib.newerIndex(true)).toBeNull();
+    d.files["Lento app data/library.json"].modifiedTime = "2026-12-16T05:05:00.000Z";
+    d.files["Lento app data/library.json"].body = JSON.stringify(INDEX);
+    expect((await lib.newerIndex(true))?.pieces).toHaveLength(2);
+  });
+
+  it("keeps using library.json when it is the newer one, or the pointer names a file that's gone", async () => {
+    const d = fakeDrive({
+      "library.json": { id: "IDX", body: JSON.stringify(INDEX), modifiedTime: "2026-12-16T06:00:00.000Z" },
+      requests: { id: "R" },
+      "requests/_live_index.json": { id: "PTR", body: JSON.stringify({ file_id: "LIVE" }) },
+      "Lento app data/library.json": live(1, "2026-12-16T05:00:00.000Z"),
+    });
+    const lib = new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache());
+    expect((await lib.loadIndex()).pieces).toHaveLength(2);
+    d.files["requests/_live_index.json"].body = JSON.stringify({ file_id: "GONE" });
+    const fresh = new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache());
+    expect((await fresh.loadIndex()).pieces).toHaveLength(2);
+  });
+
+  it("asks the PC to rebuild", async () => {
+    const d = fakeDrive({ requests: { id: "R" } });
+    const lib = new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache());
+    await lib.askRebuild();
+    expect(JSON.parse(d.files["requests/_rebuild.json"].body!)).toMatchObject({ from: "app" });
+  });
+});

@@ -65,6 +65,7 @@ const ui = {
   pcBeat: $("set-pc-beat"),
   pcCheck: $<HTMLButtonElement>("set-pc-check"),
   pcRestart: $<HTMLButtonElement>("set-pc-restart"),
+  pcRebuild: $<HTMLButtonElement>("set-pc-rebuild"),
   pcAsked: $("set-pc-asked"),
   logOpen: $<HTMLAnchorElement>("set-log-open"),
   log: $("set-log"),
@@ -203,6 +204,20 @@ ui.pcRestart.addEventListener("click", async () => {
     say(ui.pcAsked, "Couldn't send the request (offline, or not signed in to Google Drive).");
   } finally {
     ui.pcRestart.disabled = false;
+  }
+});
+
+ui.pcRebuild.addEventListener("click", async () => {
+  const lib = library();
+  if (!lib) return say(ui.pcAsked, "Connect your Google Drive library above first.");
+  ui.pcRebuild.disabled = true;
+  try {
+    await lib.askRebuild();
+    say(ui.pcAsked, "Asked. Your PC rebuilds the library within seconds of Google Drive bringing the request over, even mid-conversion; the Library tab picks it up on its next Refresh (or use Rebuild now there, which waits for it).");
+  } catch {
+    say(ui.pcAsked, "Couldn't send the request (offline, or not signed in to Google Drive).");
+  } finally {
+    ui.pcRebuild.disabled = false;
   }
 });
 

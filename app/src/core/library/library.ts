@@ -1,6 +1,6 @@
 /** A library folder in Google Drive: reads library.json and fetches files, keeping offline copies. */
 import { Drive, type DriveFile, type FileCache } from "./drive";
-import { PC_RESTART, parseIndex, requestName, requestNameOf, type LibraryFile, type LibraryIndex, type PcStatus, type Piece } from "./model";
+import { LIVE_POINTER, PC_REBUILD, PC_RESTART, parseIndex, requestName, requestNameOf, type LibraryFile, type LibraryIndex, type PcStatus, type Piece } from "./model";
 
 export const INDEX_KEY = "library.json";
 /** The PC watcher's log, in requests/ (written by lento_library/watch.py). */
@@ -39,6 +39,9 @@ export async function openPieceFolder(lib: DriveLibrary, pieceId: string, opener
   }
 }
 
+/** What the saved copy of the index was made from: which file, and when it changed. */
+const stamp = (f: DriveFile): string => `${f.id}@${f.modifiedTime ?? ""}`;
+
 export class DriveLibrary {
   private ids = new Map<string, string>(); // path -> Drive folder id, for this session
 
@@ -58,24 +61,71 @@ export class DriveLibrary {
    * The index from Drive only if it is newer than this device's copy (one small metadata call when it isn't), else
    * null. For checking quietly in the background.
    */
-  async newerIndex(): Promise<LibraryIndex | null> {
-    const f = await this.drive.child(this.rootId, INDEX_KEY);
+  async newerIndex(fresh = false): Promise<LibraryIndex | null> {
+    const f = await this.indexFile(fresh);
     if (!f) return null;
     const saved = await this.cache.get(INDEX_KEY);
-    if (saved && saved.modifiedTime && saved.modifiedTime === f.modifiedTime) return null;
-    return this.loadIndex();
+    if (saved && saved.modifiedTime && saved.modifiedTime === stamp(f)) return null;
+    return this.loadIndex(f);
   }
 
   /** Fetches library.json from Drive and saves it for offline use. */
-  async loadIndex(): Promise<LibraryIndex> {
-    const f = await this.drive.child(this.rootId, INDEX_KEY);
+  async loadIndex(known?: DriveFile): Promise<LibraryIndex> {
+    const f = known ?? (await this.indexFile());
     if (!f) throw new Error("There is no library.json in that folder yet. Run lento-library build on your PC first.");
     const saved = await this.cache.get(INDEX_KEY);
-    if (saved && saved.modifiedTime && saved.modifiedTime === f.modifiedTime) return parseIndex(new TextDecoder().decode(saved.data));
-    const data = await this.drive.download(f.id);
+    if (saved && saved.modifiedTime && saved.modifiedTime === stamp(f)) return parseIndex(new TextDecoder().decode(saved.data));
+    const data = await this.drive.download(f.id, true);
     const index = parseIndex(new TextDecoder().decode(data)); // check before saving over a good copy
-    await this.cache.put(INDEX_KEY, { data, modifiedTime: f.modifiedTime });
+    await this.cache.put(INDEX_KEY, { data, modifiedTime: stamp(f) });
     return index;
+  }
+
+  /**
+   * The newer of the two library files: library.json in the library folder (synced by Google Drive for Desktop),
+   * and the one the PC uploads itself once signed in, named in requests/_live_index.json.
+   */
+  private async indexFile(fresh = false): Promise<DriveFile | null> {
+    const [main, live] = await Promise.all([this.drive.child(this.rootId, INDEX_KEY, fresh), this.liveIndexFile()]);
+    if (!live || !main) return live ?? main;
+    return (live.modifiedTime ?? "") > (main.modifiedTime ?? "") ? live : main;
+  }
+
+  private liveId = ""; // the PC's own library file, once found (it keeps the same id)
+
+  private async liveIndexFile(): Promise<DriveFile | null> {
+    if (this.liveId) {
+      const f = await this.drive.meta(this.liveId, true);
+      if (f) return f;
+      this.liveId = ""; // gone (made again under a new id): read the pointer again
+    }
+    try {
+      const requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+      if (!requests) return null;
+      this.ids.set("requests", requests);
+      const pointer = await this.drive.child(requests, LIVE_POINTER, true);
+      if (!pointer) return null;
+      const id = (JSON.parse(new TextDecoder().decode(await this.drive.download(pointer.id, true))) as { file_id?: unknown }).file_id;
+      const f = typeof id === "string" && id ? await this.drive.meta(id, true) : null;
+      if (f) this.liveId = f.id;
+      return f;
+    } catch {
+      return null; // no pointer, or it can't be read: library.json in the folder still works
+    }
+  }
+
+  /**
+   * Asks the PC's watcher to rebuild library.json now (requests/_rebuild.json). It checks every 10 s, also while it
+   * converts; once the PC uploads the index itself (drive-login) the new one is in Drive seconds later.
+   */
+  async askRebuild(): Promise<void> {
+    let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+    if (!requests) requests = (await this.drive.create(this.rootId, "requests")).id;
+    this.ids.set("requests", requests);
+    const body = { asked: new Date().toISOString(), from: "app" };
+    const had = await this.drive.child(requests, PC_REBUILD, true);
+    if (had) await this.drive.update(had.id, body);
+    else await this.drive.create(requests, PC_REBUILD, body);
   }
 
   /**
