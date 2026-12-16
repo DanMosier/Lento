@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from lento_library import filelog
 from lento_library.library import CLEANED, IMPORT_SUFFIX, REQUESTS, Library, import_status, is_rendered
 
 RESULTS = "_cleaned.json"
@@ -52,6 +53,7 @@ def write_results(lib: Library, data: dict) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     tmp.replace(path)
+    filelog.wrote(path, "cleaned copies of poor scans for PDF review")
 
 
 def _has_musicxml(pdf: Path) -> bool:

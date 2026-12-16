@@ -267,7 +267,7 @@ def test_several_detail_edits_write_library_json_once(tmp_path: Path, monkeypatc
         (lib.root / "requests" / f"details__e{i}.json").write_text(json.dumps({"id": f"e{i}", "step": "lock", "pieces": {pid: {}}}))
     writes = []
     real = Library.write_index
-    monkeypatch.setattr(Library, "write_index", lambda self: writes.append(1) or real(self))
+    monkeypatch.setattr(Library, "write_index", lambda self, why="": writes.append(1) or real(self, why))
     results = cd.handle_requests(lib)
     assert len(results) == 2 and all(r["ok"] and r["rebuilt"] for r in results)
     assert len(writes) == 1

@@ -178,8 +178,9 @@ class Tray:
             def go() -> None:
                 try:
                     work()
-                except Exception:
+                except BaseException:  # noqa: BLE001 - an error, or something asking Python to exit: either way, say so in the log
                     traceback.print_exc()
+                    print("the watcher stopped after the error above", flush=True)
                     self.set("stopped", "Lento: watcher stopped after an error (see the log)")
                     self.notify("Lento watcher stopped", "It hit an error. The log has the details.")
                 finally:

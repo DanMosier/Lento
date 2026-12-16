@@ -16,6 +16,7 @@ Layout (see docs/library.md):
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import datetime
 import json
@@ -29,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from lento_library import filelog
 from lento_library.instruments import MAX_LISTED, instrumentation, read_instruments
 
 ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*(_[a-z0-9]+(-[a-z0-9]+)*){1,2}$")
@@ -80,6 +82,7 @@ class Library:
         self.pieces = self.root / "pieces"
         self.catalog_path = self.root / "catalog.csv"
         self.tags_path = self.root / "tags.md"
+        self.index_note = None  # the watcher's Status.noting: "updating library.json" in the status while it rebuilds
 
     # ---- reading ----
 
@@ -112,6 +115,7 @@ class Library:
             w.writeheader()
             w.writerows(rows)
         tmp.replace(self.catalog_path)
+        filelog.wrote(self.catalog_path, f"the catalog, {len(rows)} rows")
 
     def append_catalog(self, rows: list[dict[str, str]]) -> None:
         """Adds rows to catalog.csv, first bringing an older file's header up to date so columns stay aligned."""
@@ -206,6 +210,7 @@ class Library:
         dest.parent.mkdir(parents=True, exist_ok=True)
         waiting = self._inbox_entry(src)
         shutil.move(str(src), dest)
+        filelog.moved(src, dest, f"filed as {piece_id}, {variant}")
         if waiting:
             self.link_waiting(waiting, piece_id)
         if kind == "pdf":
@@ -262,6 +267,7 @@ class Library:
             tmp = path.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
             os.replace(tmp, path)
+            filelog.wrote(path, f"setlists: {changed} list(s) point at the filed piece now")
         return changed
 
     # ---- the index ----
@@ -408,8 +414,11 @@ class Library:
         return sorted({p.stem.removeprefix("failed__") for p in d.glob("failed__*.json")}) if d.is_dir() else []
 
     def clear_request(self, stem: str) -> None:
-        (self.root / REQUESTS / f"failed__{stem}.json").unlink(missing_ok=True)
-        (self.root / REQUESTS / f"convert__{stem}.json").unlink(missing_ok=True)
+        for name in (f"failed__{stem}.json", f"convert__{stem}.json"):
+            p = self.root / REQUESTS / name
+            if p.is_file():
+                p.unlink(missing_ok=True)
+                filelog.removed(p, "the request is done: the MusicXML is there")
 
     def reconvert_requested(self, stem: str) -> bool:
         """The request asks to convert a PDF again although it already has MusicXML (Reconvert in the app)."""
@@ -495,6 +504,7 @@ class Library:
             data["error"] = error[:300]
             try:
                 dest.write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
+                filelog.wrote(dest, f"set aside: the conversion failed, {error[:120]}")
             except OSError:
                 pass
 
@@ -598,6 +608,7 @@ class Library:
                     if not original.exists():
                         shutil.copy2(target, original)
                     os.replace(fixed, target)
+                    filelog.moved(fixed, target, "the fixed score from the app's Review replaces the reading; the old one is kept as .original")
                     applied.append(f"{folder.name}/{target.name}")
                 except OSError:
                     continue  # in use or still syncing: tried again next look
@@ -645,6 +656,7 @@ class Library:
                     write_source(target, "soundslice")
                     (folder / f"{stem}{REVIEW_SUFFIX}").unlink(missing_ok=True)
                     found.unlink()
+                    filelog.wrote(target, f"put in place from {found.name}, read by {OUTSIDE_READERS[tag]}")
                     applied.append(f"{folder.name}/{target.name} ({OUTSIDE_READERS[tag]})")
                 except Exception as e:  # in use, still syncing, or not MusicXML: tried again next look
                     print(f"couldn't use {folder.name}/{found.name}: {e}", flush=True)
@@ -688,6 +700,7 @@ class Library:
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(json.dumps({"version": CHECKS_VERSION, "scores": len(scores), "with_findings": len(found)}),
                           encoding="utf-8")
+        filelog.wrote(marker, f"rechecked {len(scores)} earlier scores with the converter's latest checks")
         return found
 
     def fingerprint(self) -> tuple:
@@ -722,13 +735,19 @@ class Library:
             pass
         return mine
 
-    def write_index(self) -> tuple[Path, int]:
+    def write_index(self, why: str = "") -> tuple[Path, int]:
         """Rebuilds library.json. Once this PC is signed in to Drive (lento-library drive-login), it is uploaded
         straight to Drive and checked there (drive_index.py), and Drive for Desktop isn't asked to sync it; otherwise,
         or if that fails, it is written into the library folder as before. Logs one line with the timings."""
+        started = time.monotonic()
+        why = why or "rebuilding the list of pieces the app shows"
+        print(f"updating library.json: {why}", flush=True)
+        with self.index_note(why) if self.index_note else contextlib.nullcontext():
+            return self._write_index(started)
+
+    def _write_index(self, started: float) -> tuple[Path, int]:
         from lento_library import drive_index
 
-        started = time.monotonic()
         data = self.index()
         text = json.dumps(data, ensure_ascii=False, indent=1) + "\n"
         built = time.monotonic() - started
@@ -846,6 +865,7 @@ class SizeCache:
             tmp = self.path.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(self.new, separators=(",", ":")), encoding="utf-8")
             tmp.replace(self.path)
+            filelog.wrote(self.path, f"instrument and bar counts of {len(self.new)} scores, so rebuilds needn't read them again")
         except OSError:
             pass  # only a cache: the next rebuild reads the scores again
 
@@ -926,6 +946,7 @@ class Discovered:
             tmp = self.path.with_suffix(".json.tmp")
             tmp.write_text(json.dumps({"version": 1, "files": self.new}, separators=(",", ":")), encoding="utf-8")
             tmp.replace(self.path)
+            filelog.wrote(self.path, f"when each of {len(self.new)} files was first found")
         except OSError:
             pass  # the next build dates new files again, from their creation time
 
@@ -1036,6 +1057,7 @@ def write_source(xml: Path, by: str, engine: str = "") -> None:
     data = {"by": by, **({"engine": engine} if engine else {}), "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
     try:
         xml.with_name(f"{xml.stem}{SOURCE_SUFFIX}").write_text(json.dumps(data) + "\n", encoding="utf-8")
+        filelog.wrote(xml.with_name(f"{xml.stem}{SOURCE_SUFFIX}"), f"who made {xml.name}: {by}{' (' + engine + ')' if engine else ''}")
     except OSError:
         pass
 
