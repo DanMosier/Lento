@@ -152,6 +152,44 @@ of the library folder and press **Connect to Google Drive**. Details: [library.m
 
 To test the whole chain, open **Import** in the app, queue one PDF, and watch the tray icon turn amber.
 
+## 7. Fast library updates (optional, once)
+
+Without this step the app still gets every library update, through Google Drive for Desktop, which can fall far behind
+on the big `library.json`. With it, the watcher uploads `library.json` to Drive itself, checks Drive's copy against
+its own (a checksum), and the app shows a rebuild within about half a minute. Drive for Desktop then no longer syncs
+`library.json` at all.
+
+**a. Make a sign-in for the PC** (in the same Google Cloud project as the app's sign-in):
+
+1. Open [console.cloud.google.com/apis/credentials](https://console.cloud.google.com/apis/credentials) and pick
+   that project at the top.
+2. **Create credentials > OAuth client ID**. Application type: **Desktop app**. Name: `Lento PC`. **Create**.
+3. **Download JSON** and save it, for example as `Downloads\lento-pc-client.json`.
+4. Under **OAuth consent screen** (Audience), if the publishing status says **Testing**, Google ends the PC's sign-in
+   after 7 days. Press **Publish app** to keep it. It asks only for `drive.file`: access to the files it makes itself,
+   nothing else in your Drive.
+
+**b. Sign the PC in**, in PowerShell:
+
+```powershell
+C:\Code\Lento\.venv\Scripts\lento-library.exe drive-login --client "$env:USERPROFILE\Downloads\lento-pc-client.json"
+```
+
+Your browser opens Google's page. Choose your account and allow it. The PC keeps the sign-in in
+`%LOCALAPPDATA%\Lento` (never in Drive). The watcher picks it up at its next rebuild; nothing needs restarting.
+It makes a folder **Lento app data** in My Drive with its own `library.json`; leave it there. The app reads whichever
+library file is newer.
+
+Each rebuild then logs one line, such as
+`library.json rebuilt: 1,432 pieces in 12.4 s, uploaded to Drive in 2.1 s, checksum matches`. If an upload fails
+(offline, or the sign-in expired), that rebuild goes through Drive for Desktop as before and the line says why. To
+undo it all: `lento-library drive-login --logout`.
+
+**When the library is rebuilt:** right after a conversion batch and whenever score files change; during a long batch
+after each finished piece (at most every 5 minutes); and at once when you press **Rebuild now** in the Library (it
+waits for the new list and shows it) or **Rebuild library now** in Settings > Your PC. The watcher looks for that
+request every 10 seconds, even while it converts.
+
 ## Updating
 
 The installed watcher updates itself. Every five minutes while it is idle it asks GitHub whether anything new has been
@@ -195,6 +233,7 @@ How to read it:
 | No tray icon at all | The watcher isn't running. Run step 5 again, including the line that starts it now. |
 | The app says "Waiting for Google Drive" | The watcher is probably fine, but Google Drive for Desktop on the PC hasn't uploaded its newest `_status.json` yet (it can fall 20+ minutes behind while busy with big files). Click the Drive icon by the clock to see if it's still syncing; quitting and reopening Drive gets a stuck upload going. **Settings → Your PC → Restart PC watcher** asks a running watcher to start afresh and report in. |
 | The app says the PC is offline | No word for 45 minutes: the PC is off, asleep, or the watcher stopped. Start it again with the `Start-Process` line in step 5. The app decides from the heartbeat in `_status.json`, renewed every 10 seconds while idle and during a conversion. |
+| The log says "the PC's Google sign-in has expired" | Run step 7b again. Until then library updates go through Google Drive for Desktop (slower, but nothing is lost). If it happens every week, publish the app on the OAuth consent screen (step 7a.4). |
 | The log says "the last run ended unexpectedly" | The watcher was stopped from outside without a chance to log anything: Windows restarted or shut down (often for an update), you signed out, or it was ended in Task Manager. The line says when it was last heard from and what it was doing. A homr crash doesn't do this: homr runs as a separate program, so its file just fails and the watcher carries on. Anything it was converting is still queued and runs again. |
 | A PDF shows "last try failed" | homr couldn't read it. The reason is in the app, the log and `requests\failed__<name>.json`. Queue it again to retry once. |
 | `homr` says CUDA or the GPU is missing | Update the NVIDIA driver, then run `poetry run homr --gpu force --init` in the homr folder again. |

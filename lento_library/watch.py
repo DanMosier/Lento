@@ -279,6 +279,75 @@ def restart_asked(lib: Library, since: float) -> bool:
     except OSError:
         pass
     return when >= since - 5
+REBUILD_FILE = "_rebuild.json"  # written by the app's Rebuild library now (Library and Settings > Your PC)
+BATCH_INDEX_EVERY = 300.0  # during a conversion batch, rebuild library.json at most this often as pieces finish
+TIMED_INDEX_EVERY = 1800.0  # and at least this often if anything else changed meanwhile
+
+
+def rebuild_asked(lib: Library, clock: Callable[[], float] = time.time) -> float | None:
+    """The app asked for library.json to be rebuilt now (requests/_rebuild.json): seconds since it asked (0 if it
+    can't say), or None if it didn't. The request is removed."""
+    f = lib.root / REQUESTS / REBUILD_FILE
+    if not f.is_file():
+        return None
+    try:
+        asked = json.loads(f.read_text(encoding="utf-8")).get("asked", "")
+        ago = max(0.0, clock() - datetime.datetime.fromisoformat(str(asked).replace("Z", "+00:00")).timestamp())
+    except (OSError, ValueError, TypeError, AttributeError):
+        ago = 0.0  # unreadable: Drive may still be writing it; rebuild anyway
+    try:
+        f.unlink()
+    except OSError:
+        pass
+    return ago
+
+
+class Indexer:
+    """When library.json is rebuilt outside the watcher's ordinary looks: at once when the app asks (checked every
+    few seconds, also in the middle of a conversion batch), and during a batch after each finished piece folder (at
+    most every BATCH_INDEX_EVERY) or every TIMED_INDEX_EVERY if files changed, so new MusicXML shows in the app
+    before the whole batch is done."""
+
+    def __init__(self, lib: Library, clock: Callable[[], float] = time.monotonic):
+        self.lib, self.clock = lib, clock
+        self.last = clock()  # when library.json was last written
+        self.dirty = False  # a piece folder finished converting since then
+        self.fp: tuple | None = None  # the library's fingerprint at the last timed look
+        self.wrote = False  # written here since the main loop last asked (take())
+
+    def write(self) -> None:
+        self.lib.write_index()
+        self.last, self.dirty, self.wrote = self.clock(), False, True
+
+    def take(self) -> bool:
+        """True once after a write here, so the main loop counts library.json as up to date."""
+        wrote, self.wrote = self.wrote, False
+        return wrote
+
+    def asked(self) -> bool:
+        ago = rebuild_asked(self.lib)
+        if ago is None:
+            return False
+        print(f"rebuild asked from the app ({ago:.0f} s ago)", flush=True)
+        self.write()
+        return True
+
+    def mid_batch(self) -> None:
+        """Every heartbeat and at each new folder while a batch converts."""
+        if self.asked():
+            return
+        since = self.clock() - self.last
+        if self.dirty and since >= BATCH_INDEX_EVERY:
+            self.write()
+        elif since >= TIMED_INDEX_EVERY:
+            fp = self.lib.fingerprint()
+            if self.fp is not None and fp != self.fp:
+                self.write()
+            else:
+                self.last = self.clock()  # nothing changed: look again in TIMED_INDEX_EVERY
+            self.fp = fp
+
+
 UPDATE_EVERY = 300.0  # seconds between looks for updates on GitHub (--auto-update), while idle
 INBOX_CHECK = 30.0  # seconds between looks in inbox/ for pieces the app's splitter saved, to put in the To file plan
 WAIT_CHECK = 10.0  # seconds between looks for a library folder that isn't there yet
@@ -361,6 +430,7 @@ class Ready:
         self.logged_at: float | None = None  # when the last ready line went into the log
         self.lines_then = -1  # the output's line count just after that line
         self.ticks = 0  # heartbeats since that line
+        self.extra: Callable[[], object] | None = None  # also run every tick (a rebuild asked from the app)
 
     def _lines(self) -> int | None:
         return getattr(sys.stdout, "lines", None)
@@ -385,6 +455,11 @@ class Ready:
         """Every READY_EVERY seconds while waiting: renew the heartbeat and the live line."""
         self.ticks += 1
         self.status.beat()
+        if self.extra:
+            try:
+                self.extra()
+            except Exception as e:  # noqa: BLE001 - never let it stop the watcher
+                print(f"couldn't rebuild library.json: {e}", flush=True)
         self.show()
 
     def show(self) -> None:
@@ -858,6 +933,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
         print(note, flush=True)
     status.write("idle", [])  # report in at once, before the first look (which can take a while)
     ready = Ready(status)
+    indexer = Indexer(lib)
+    ready.extra = indexer.asked
     if not once:
         report_engines(status, cmd, lib)
     next_update = time.monotonic() + min(UPDATE_EVERY, 60)
@@ -891,6 +968,11 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 status.write("restarting", [], "asked from the app")
                 return RESTART
             wrote = False  # library.json written during this look
+            if not once:
+                try:
+                    indexer.asked()
+                except Exception as e:  # noqa: BLE001 - never let it stop the watcher
+                    print(f"couldn't rebuild library.json: {e}", flush=True)
             bg_left = False  # the background job run this look (grading, cleaning, headers, PDFs) has more to do
             stems = lib.requests()
             pdfs = [p for p in (lib.pdf_for(s) for s in stems) if p]
@@ -920,7 +1002,24 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 pdfs.sort(key=lambda p: (str(p.parent), p.name))  # the order convert_pdfs works in
                 print(f"{len(pdfs)} PDF(s) queued", flush=True)
                 batch = Batch(status, pdfs, lib)
-                failed = set(convert_pdfs(lib, pdfs, cmd, gpu, batch.folder, batch.line, batch.tick, requested_only=True, on_removed=batch.removed, stop=stop,
+                indexer.fp = built
+
+                def on_folder(i: int, n: int, folder: Path, here: list[Path], batch: Batch = batch) -> None:
+                    indexer.dirty = indexer.dirty or i > 1  # the folder before is done and its requests cleared
+                    batch.folder(i, n, folder, here)
+                    mid_batch()
+
+                def on_tick(batch: Batch = batch) -> None:
+                    batch.tick()
+                    mid_batch()
+
+                def mid_batch() -> None:
+                    try:
+                        indexer.mid_batch()
+                    except Exception as e:  # noqa: BLE001 - never let it stop a conversion
+                        print(f"couldn't rebuild library.json: {e}", flush=True)
+
+                failed = set(convert_pdfs(lib, pdfs, cmd, gpu, on_folder, batch.line, on_tick, requested_only=True, on_removed=batch.removed, stop=stop,
                                          on_page=batch.page, on_order=batch.reorder, on_engine=batch.engine))
                 if stop and stop.is_set():
                     break
@@ -1114,8 +1213,10 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             fp = lib.fingerprint()
             if fp != built and built is not None:  # files added, moved or renamed: grade and read the new ones soon
                 next_scan_check = next_split_auto = next_clean = next_pdfs = next_headers = 0.0
+            wrote = indexer.take() or wrote  # asked from the app, or during the batch
             if wrote:
                 index_owed, last_index = False, time.monotonic()
+                indexer.last = time.monotonic()
             elif fp != built or index_owed:
                 if not index_now(bg_left, time.monotonic() - last_index):
                     index_owed = True

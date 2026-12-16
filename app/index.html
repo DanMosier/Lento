@@ -268,6 +268,7 @@
       <div class="bar">
         <input id="lib-search" type="search" placeholder="Search title, composer, genre, technique" aria-label="Search the library" />
         <button id="lib-refresh" type="button">Refresh</button>
+        <button id="lib-rebuild" type="button" title="Ask your PC to rebuild the library now; it shows here by itself when it arrives">Rebuild now</button>
       </div>
       <div class="lib-views">
         <div class="cv-tabs lib-tabs" role="tablist" aria-label="Show">
@@ -691,7 +692,7 @@
           <span id="set-pc-text">Connect your Google Drive library above to see which PC works for it.</span>
           <span id="set-pc-beat" class="pc-beat" aria-hidden="true" hidden></span>
         </div>
-        <div class="tools"><button id="set-pc-check" type="button">Check now</button><button id="set-pc-restart" type="button">Restart PC watcher</button><a id="set-log-open" class="button" target="_blank" rel="noopener" hidden>Open log in Drive</a><a class="button" href="https://github.com/DanMosier/Lento/blob/main/docs/pc-setup.md" target="_blank" rel="noopener">PC setup guide</a></div>
+        <div class="tools"><button id="set-pc-check" type="button">Check now</button><button id="set-pc-restart" type="button">Restart PC watcher</button><button id="set-pc-rebuild" type="button">Rebuild library now</button><a id="set-log-open" class="button" target="_blank" rel="noopener" hidden>Open log in Drive</a><a class="button" href="https://github.com/DanMosier/Lento/blob/main/docs/pc-setup.md" target="_blank" rel="noopener">PC setup guide</a></div>
         <p id="set-pc-asked" class="hint" role="status"></p>
         <details class="advanced pc-help">
           <summary>PC looks off?</summary>
@@ -699,6 +700,7 @@
           <ul class="hint">
             <li><strong>Check now</strong> reads the newest status straight from Drive, and looks once more a few seconds later.</li>
             <li><strong>Restart PC watcher</strong> asks a running watcher to start afresh and report in at once.</li>
+            <li><strong>Rebuild library now</strong> asks the watcher to rebuild the library list at once, even in the middle of converting. With <code>lento-library drive-login</code> done on the PC it reaches the app in well under a minute.</li>
             <li>On the PC, click the Google Drive icon by the clock: if it says it's still syncing, the app catches up when it's done. Quitting and reopening Google Drive there gets a stuck upload going again.</li>
             <li>No Lento icon by the clock means the watcher isn't running. Start it from PowerShell on the PC with:<br><code>Start-Process wscript.exe "`"$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\Lento library watcher.vbs`""</code></li>
           </ul>

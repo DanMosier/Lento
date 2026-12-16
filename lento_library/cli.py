@@ -26,6 +26,12 @@
       unless --no-tray; --uninstall removes that. --auto-update (on when installed, unless --no-auto-update) pulls
       changes merged on GitHub while idle and restarts with them, so a PR merged from the phone reaches the PC.
 
+  lento-library drive-login [--client CLIENT.json] [--no-browser] [--logout]
+      Signs this PC in to Google Drive, once, so the watcher uploads library.json to Drive itself and the app sees
+      each rebuild within seconds (Google Drive for Desktop can fall far behind on that big file). It asks only for
+      access to files it makes itself. Give --client the first time: the OAuth client file (type "Desktop app")
+      downloaded from Google Cloud Console, in the same project as the app's sign-in. See docs/pc-setup.md.
+
   lento-library recheck [--root FOLDER] [--force]
       Puts MusicXML converted earlier through the converter's latest checks: slurs, ties, octave lines and other
       marks that start and never end (or end and never start) are left out, and notes the instrument can't play
@@ -150,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
                  "check-details", "split-scan", "scan-check", "start-fresh", "originals", "make-pdfs", "corrections",
-                 "homr-train", "headers", "rename", "batch-details", "strays", "rejected"):
+                 "homr-train", "headers", "rename", "batch-details", "strays", "rejected", "drive-login"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -237,6 +243,10 @@ def main(argv: list[str] | None = None) -> int:
         if name == "rejected":
             p.add_argument("--apply", action="store_true", help="move rejected MusicXML to Deleted (recoverable) now")
             p.add_argument("--undo", action="store_true", help="put back every MusicXML this cleanup moved")
+        if name == "drive-login":
+            p.add_argument("--client", help="the OAuth client JSON (type Desktop app) downloaded from Google Cloud Console")
+            p.add_argument("--no-browser", action="store_true", help="print the sign-in address instead of opening the browser")
+            p.add_argument("--logout", action="store_true", help="forget the sign-in: library.json goes through Drive for Desktop again")
         if name == "corrections":
             p.add_argument("--again", action="store_true", help="compare every corrected score again, even those up to date")
             p.add_argument("--fix", nargs=2, metavar=("RULE", "on|off|auto"),
@@ -257,6 +267,10 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     lib = Library(args.root)
 
+    if args.cmd == "drive-login":
+        from lento_library import drive_index
+
+        return drive_index.main_login(args)
     try:
         if args.cmd == "build":
             path, n = lib.write_index()

@@ -65,6 +65,15 @@ export interface LibraryFile {
 /** requests/_restart.json: the app asks the PC's watcher to restart itself (lento_library/watch.py restart_asked). */
 export const PC_RESTART = "_restart.json";
 
+/** requests/_rebuild.json: the app asks the PC's watcher to rebuild library.json now (lento_library/watch.py rebuild_asked). */
+export const PC_REBUILD = "_rebuild.json";
+
+/**
+ * requests/_live_index.json: which Drive file holds the library.json the PC uploads itself once signed in
+ * (lento_library/drive_index.py). The app reads whichever library file is newer.
+ */
+export const LIVE_POINTER = "_live_index.json";
+
 /** requests/_status.json, written by `lento-library watch` on the PC. */
 export interface PcStatus {
   pc: string;

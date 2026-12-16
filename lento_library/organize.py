@@ -743,7 +743,7 @@ def undo(lib: Library, batch: str) -> list[str]:
     if names and lib.catalog_path.is_file():
         rows = [r for r in lib.catalog() if r["file"] not in names]
         lib.write_catalog(rows)
-    if (lib.root / INDEX_NAME).exists() or back:
+    if (lib.root / INDEX_NAME).exists() or lib.index_path().exists() or back:
         lib.write_index()
     return back
 

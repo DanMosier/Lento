@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -707,13 +708,56 @@ class Library:
             out.append((str(p.relative_to(self.root)), st.st_size, st.st_mtime_ns))
         return tuple(sorted(out))
 
+    def index_path(self) -> Path:
+        """Where this PC's newest library.json is: its own copy (drive_index.local_index) once it uploads the index to
+        Drive itself, else the one in the library folder."""
+        from lento_library import drive_index
+
+        local = drive_index.local_index()
+        mine = self.root / INDEX_NAME
+        try:
+            if local.is_file() and (not mine.is_file() or local.stat().st_mtime >= mine.stat().st_mtime):
+                return local
+        except OSError:
+            pass
+        return mine
+
     def write_index(self) -> tuple[Path, int]:
+        """Rebuilds library.json. Once this PC is signed in to Drive (lento-library drive-login), it is uploaded
+        straight to Drive and checked there (drive_index.py), and Drive for Desktop isn't asked to sync it; otherwise,
+        or if that fails, it is written into the library folder as before. Logs one line with the timings."""
+        from lento_library import drive_index
+
+        started = time.monotonic()
         data = self.index()
+        text = json.dumps(data, ensure_ascii=False, indent=1) + "\n"
+        built = time.monotonic() - started
+        n = len(data["pieces"])
+        count = f"{n:,} piece{'' if n == 1 else 's'}"
+        self.last_index = {"pieces": n, "build_s": built, "uploaded": False}
+        why = ""
+        if drive_index.signed_in():
+            raw = text.encode("utf-8")
+            local = drive_index.local_index()
+            try:
+                local.parent.mkdir(parents=True, exist_ok=True)
+                tmp = local.with_suffix(".json.tmp")
+                tmp.write_bytes(raw)
+                tmp.replace(local)
+                info = drive_index.upload(raw)
+                drive_index.write_pointer(self.root / REQUESTS, info)
+                self.last_index.update(uploaded=True, upload_s=info["seconds"])
+                print(f"library.json rebuilt: {count} in {built:.1f} s, uploaded to Drive in {info['seconds']:.1f} s, "
+                      "checksum matches", flush=True)
+                return local, n
+            except (drive_index.DriveError, OSError) as e:
+                why = f"; couldn't upload it to Drive ({e}), so it goes through Google Drive for Desktop this time"
         path = self.root / INDEX_NAME
         tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        tmp.write_text(text, encoding="utf-8")
         tmp.replace(path)  # atomic, so Drive never syncs a half-written index
-        return path, len(data["pieces"])
+        print(f"library.json rebuilt: {count} in {built:.1f} s{why}", flush=True)
+        return path, n
 
 
 _SCORE_PART = re.compile(rb"<score-part[\s>]")
