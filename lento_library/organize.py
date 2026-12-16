@@ -24,6 +24,7 @@ from pathlib import Path
 
 from lento_library.library import (
     CLEANED,
+    CORRECTIONS,
     COLUMNS,
     ID_RE,
     INDEX_NAME,
@@ -39,7 +40,7 @@ LOG = "organize-log.csv"
 PLAN_COLUMNS = ["batch", "source", "piece_id", "variant", "action", "composer", "title", "note", "added"]
 LOG_COLUMNS = ["batch", "source", "dest", "moved"]
 SCORE_EXT = set(KINDS) | set(MUSESCORE)
-SKIP_TOP = {"pieces", REQUESTS, CLEANED, "Originals (pre-split)", "Deleted (recoverable)"}  # _cleaned: copies made for Import; Originals: books already split (lento_library.originals)
+SKIP_TOP = {"pieces", REQUESTS, CLEANED, CORRECTIONS, "Originals (pre-split)", "Deleted (recoverable)"}  # _cleaned: copies made for Import; corrections: homr's readings and Daniel's fixes kept for learning, never pieces; Originals: books already split (lento_library.originals)
 INBOX = "inbox"  # the app's splitter saves pieces in inbox/<PDF name> (split)/: each such folder is its own batch
 
 

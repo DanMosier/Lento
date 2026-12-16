@@ -490,3 +490,34 @@ def test_filing_split_pieces_updates_their_work_and_undo_puts_it_back(tmp_path: 
     org.undo(lib, "inbox/Bach Suites (split)")
     work = json.loads((tmp_path / "lento-works.json").read_text(encoding="utf-8"))["works"]["w1"]
     assert work["movements"][0].startswith("inbox:inbox/Bach Suites (split)/01")
+
+
+def test_plan_skips_the_corrections_folder(tmp_path: Path) -> None:
+    """corrections/ holds homr's readings and the corrected copies kept for learning (lento_library/corrections.py):
+    they are not new pieces, and the plan once listed them as "... score.reading" and "... score.corrected"."""
+    messy(tmp_path)
+    kept = tmp_path / "corrections" / "bach_suite1_prelude"
+    kept.mkdir(parents=True)
+    (kept / "bach_suite1_prelude__score.reading.musicxml").write_text("<score-partwise/>")
+    (kept / "bach_suite1_prelude__score.corrected.musicxml").write_text("<score-partwise/>")
+    (kept / "bach_suite1_prelude__score.json").write_text("{}")
+    lib = Library(tmp_path)
+    assert not [p for p in org.scan(lib) if "corrections" in p.parts]
+    path, n = org.plan(lib)
+    assert n == 4
+    assert not [r for r in org.read_csv(path) if r["source"].startswith("corrections/")]
+
+
+def test_old_plan_rows_for_corrections_drop_off(tmp_path: Path) -> None:
+    """A plan written before the fix keeps its corrections/ rows only until the next plan run."""
+    messy(tmp_path)
+    kept = tmp_path / "corrections" / "bach_suite1_prelude"
+    kept.mkdir(parents=True)
+    (kept / "bach_suite1_prelude__score.reading.musicxml").write_text("<score-partwise/>")
+    lib = Library(tmp_path)
+    stale = {"batch": "corrections", "source": "corrections/bach_suite1_prelude/bach_suite1_prelude__score.reading.musicxml",
+             "piece_id": "bach_suite1-prelude-score-reading", "variant": "score", "action": "move", "composer": "Bach",
+             "title": "Suite1 Prelude Score.reading", "note": "", "added": ""}
+    org.write_csv(tmp_path / org.PLAN, org.PLAN_COLUMNS, [stale])
+    path, _ = org.plan(lib)
+    assert not [r for r in org.read_csv(path) if r["source"].startswith("corrections/")]

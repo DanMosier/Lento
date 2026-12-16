@@ -117,3 +117,18 @@ Then, from the Lento folder:
 
 Tests: `tests/convertpdf/test_learned_fixes.py`, `tests/convertpdf/test_homr_training.py`,
 `tests/library/test_corrections.py` (run with `.\run-tests.ps1` as usual, see [TESTING.md](TESTING.md)).
+
+## Stray pieces from corrections/ (fixed in PR #128)
+
+Before PR #128, Import › Import new PDFs read the `corrections/` folder too, so homr's learning copies
+(`<stem>.reading.musicxml`, `<stem>.corrected.musicxml`) were listed as new pieces and, when a plan was applied,
+filed into `pieces/` as "… score reading" / "… score corrected". Import now skips `corrections/`.
+
+To clean up the ones already filed (`lento_library/strays.py`):
+
+- The PC watcher writes the list by itself: `requests/stray-pieces-plan.csv` in the library folder. Nothing moves.
+  Strays whose names don't say "reading" or "corrected" are listed first, flagged in the `check` column.
+- `lento-library strays --apply` (or a `requests/strays__<id>.json` file with `{"step": "apply"}`) moves what that
+  list holds, and only that, to `Deleted (recoverable)`, the same place a delete in the app goes. homr's learning
+  records made from the strays go to `Deleted (recoverable)/corrections/`. The real `corrections/` copies stay.
+- `lento-library strays --undo` (or `{"step": "undo"}`) puts it all back.

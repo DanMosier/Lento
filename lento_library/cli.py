@@ -32,6 +32,11 @@
       are noted. Findings go into each score's quality report, so it shows in Review. The watcher does this by
       itself once for each new version of the checks; --force does it again.
 
+  lento-library strays [--apply | --undo] [--root FOLDER]
+      homr's learning copies (corrections/) that Import filed as pieces by mistake ("... score reading"). Without
+      options: lists them in requests/stray-pieces-plan.csv, nothing moves (the watcher makes this list by itself).
+      --apply moves what that list holds to "Deleted (recoverable)"; --undo puts it back.
+
   lento-library organize plan | status | apply BATCH | undo BATCH [--root FOLDER]
       Files an existing, unorganized score folder into pieces/, one batch (top folder) at a time. "plan" writes
       organize-plan.csv (nothing moves; edit ids there, or set action to skip); "status" lists the batches;
@@ -141,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
                  "check-details", "split-scan", "scan-check", "start-fresh", "originals", "make-pdfs", "corrections",
-                 "homr-train", "headers", "rename", "batch-details"):
+                 "homr-train", "headers", "rename", "batch-details", "strays"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -222,6 +227,9 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--apply", action="store_true", help="rename as planned (without it: only the plan)")
             p.add_argument("--undo", action="store_true", help="put the last applied rename back")
             p.add_argument("--force", action="store_true", help="--apply/--undo even though the watcher seems to be running")
+        if name == "strays":
+            p.add_argument("--apply", action="store_true", help="move what the last plan listed to Deleted (recoverable)")
+            p.add_argument("--undo", action="store_true", help="put back what the last --apply moved")
         if name == "corrections":
             p.add_argument("--again", action="store_true", help="compare every corrected score again, even those up to date")
             p.add_argument("--fix", nargs=2, metavar=("RULE", "on|off|auto"),
@@ -311,6 +319,8 @@ def main(argv: list[str] | None = None) -> int:
             return corrections_cmd(lib, args)
         if args.cmd == "rename":
             return rename_cmd(lib, args)
+        if args.cmd == "strays":
+            return strays_cmd(lib, args)
         if args.cmd == "homr-train":
             from lento_convertpdf import homr_training
 
@@ -342,6 +352,26 @@ def main(argv: list[str] | None = None) -> int:
         print("PROBLEM:", p)
     print(f"{len(rep.problems)} problem(s), {len(rep.notes)} note(s)")
     return 1 if rep.problems else 0
+
+
+def strays_cmd(lib: Library, args: argparse.Namespace) -> int:
+    """lento-library strays: homr's learning copies filed as pieces by mistake. Lists them; --apply / --undo."""
+    from lento_library import strays
+
+    if args.apply or args.undo:
+        res = strays.apply(lib) if args.apply else strays.undo(lib)
+        if res.get("moved"):
+            lib.write_index()
+        print(res["message"])
+        return 0 if res["ok"] else 1
+    data = strays.write_plan(lib)
+    for e in data["plan"]:
+        flag = "  [no reading/corrected in the name]" if e.get("unsuffixed") else ""
+        print(f"{e['kind']:8} {e['piece']} ({len(e['files'])} files){flag}")
+    c = data["counts"]
+    print(f"{c['pieces']} stray pieces, {c['partly']} pieces with stray files, {c['records']} learning record folders, "
+          f"{c['files']} files; nothing moved. List: {lib.root / 'requests' / strays.PLAN_CSV}")
+    return 0
 
 
 def corrections_cmd(lib: Library, args: argparse.Namespace) -> int:
