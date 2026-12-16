@@ -1,7 +1,7 @@
 """Filing an existing, unorganized score folder into the library layout, one batch at a time.
 
-  plan   scans every score file outside pieces/ and writes organize-plan.csv: for each file, its batch (the top
-         folder it is in), the piece_id and variant it would get, and action "move". Nothing is moved. Edit the
+  plan   scans every score file in inbox/ and writes organize-plan.csv: for each file, its batch (the folder
+         it is in inside inbox/), the piece_id and variant it would get, and action "move". Nothing is moved. Edit the
          CSV in Excel or Sheets: fix ids, set action to "skip" for anything that should stay where it is.
   apply  moves the files of one batch as the plan says, adds catalog rows for the PDFs, and logs every move to
          organize-log.csv, so that batch can be put back with `undo`.
@@ -23,8 +23,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from lento_library.library import (
-    CLEANED,
-    CORRECTIONS,
     COLUMNS,
     ID_RE,
     INDEX_NAME,
@@ -40,7 +38,6 @@ LOG = "organize-log.csv"
 PLAN_COLUMNS = ["batch", "source", "piece_id", "variant", "action", "composer", "title", "note", "added"]
 LOG_COLUMNS = ["batch", "source", "dest", "moved"]
 SCORE_EXT = set(KINDS) | set(MUSESCORE)
-SKIP_TOP = {"pieces", REQUESTS, CLEANED, CORRECTIONS, "Originals (pre-split)", "Deleted (recoverable)"}  # _cleaned: copies made for Import; corrections: homr's readings and Daniel's fixes kept for learning, never pieces; Originals: books already split (lento_library.originals)
 INBOX = "inbox"  # the app's splitter saves pieces in inbox/<PDF name> (split)/: each such folder is its own batch
 
 
@@ -349,14 +346,19 @@ def embedded_title(path: Path) -> str:
 
 
 def scan(lib: Library) -> list[Path]:
-    out = []
-    for p in sorted(lib.root.rglob("*")):
-        rel = p.relative_to(lib.root)
-        if len(rel.parts) > 1 and rel.parts[0] in SKIP_TOP:
-            continue
-        if p.is_file() and p.suffix.lower() in SCORE_EXT:
-            out.append(p)
-    return out
+    """The score files waiting to be filed: everything in inbox/, and nothing else. The library reads only inbox/
+    and pieces/, so other folders in the library (corrections/, Lento Example Pieces/, Originals (pre-split)/, ...)
+    and loose files at its top never show up in Import new PDFs. New downloads go in inbox/."""
+    inbox = lib.root / INBOX
+    if not inbox.is_dir():
+        return []
+    return [p for p in sorted(inbox.rglob("*")) if p.is_file() and p.suffix.lower() in SCORE_EXT]
+
+
+def outside_inbox(lib: Library) -> bool:
+    """True when organize-plan.csv still lists a file outside inbox/ (from a plan made before Import read only
+    inbox/), so the watcher plans again and those rows drop out. Nothing is moved."""
+    return any(not r.get("source", "").startswith(f"{INBOX}/") for r in read_csv(lib.root / PLAN))
 
 
 _KINDS_WITHOUT_COMPOSER = ("unknown", "exercises", "excerpts", "traditional")
@@ -618,11 +620,11 @@ def _naming_parts(parts: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def unplanned_inbox(lib: Library) -> bool:
-    """True when inbox/ (or New downloads (to file)) holds a score file that organize-plan.csv doesn't list yet and
+    """True when inbox/ holds a score file that organize-plan.csv doesn't list yet and
     that wasn't filed already (new downloads, pieces the app's splitter just saved), so the watcher can look for new
     files without being asked."""
-    found = [p for d in (lib.root / INBOX, lib.root / DOWNLOADS) if d.is_dir()
-             for p in d.rglob("*") if p.is_file() and p.suffix.lower() in SCORE_EXT]
+    inbox = lib.root / INBOX
+    found = [p for p in inbox.rglob("*") if p.is_file() and p.suffix.lower() in SCORE_EXT] if inbox.is_dir() else []
     if not found:
         return False
     known = {r["source"] for r in read_csv(lib.root / PLAN)}
@@ -921,12 +923,9 @@ def write_csv(path: Path, columns: list[str], rows: list[dict[str, str]]) -> Non
 SETTLE_S = 60.0  # a file in inbox/ untouched this long is whole (Google Drive for Desktop may still be writing it)
 
 
-DOWNLOADS = "New downloads (to file)"  # Daniel's own drop folder for downloads: filed by itself like inbox/
-
-
 def is_inbox(batch: str) -> bool:
-    """Batches filed by themselves: inbox/ (and each split saved in it) and the New downloads (to file) folder."""
-    return batch in (INBOX, DOWNLOADS) or batch.startswith(f"{INBOX}/") or batch.startswith(f"{DOWNLOADS}/")
+    """Batches filed by themselves: inbox/ and each folder in it (a split saved there, a folder of downloads)."""
+    return batch == INBOX or batch.startswith(f"{INBOX}/")
 
 
 def _resolve(lib: Library, rows: list[dict[str, str]]) -> list[str]:
@@ -962,7 +961,7 @@ def auto_file(lib: Library, settle_s: float = SETTLE_S, now: float | None = None
     import time as _time
 
     out: dict = {"moved": [], "notes": [], "problems": []}
-    if not (lib.root / INBOX).is_dir() and not (lib.root / DOWNLOADS).is_dir():
+    if not (lib.root / INBOX).is_dir():
         return out
     if unplanned_inbox(lib):
         plan(lib)

@@ -856,7 +856,19 @@ ui.detail.addEventListener("close", () => {
   open = null;
   openFrom = null;
   openWorkId = null;
+  if (home && ui.detail.parentElement !== home) home.append(ui.detail); // back into the Library view
 });
+
+const home = ui.detail.parentElement; // where the window lives in the Library view
+
+/**
+ * Opens a piece's window, the same one the Library shows, from another screen (Import › Convert › To convert). The
+ * Library view is hidden there, so the window moves to the page while it's open and goes back when it closes.
+ */
+export function showPiece(p: Piece): void {
+  if (ui.detail.closest("[hidden]")) document.body.append(ui.detail);
+  showDetail(p);
+}
 ui.tabAll.addEventListener("click", () => showView("all"));
 ui.tabFav.addEventListener("click", () => showView("fav"));
 ui.setsOpen.addEventListener("click", () => openSetlists());

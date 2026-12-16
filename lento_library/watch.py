@@ -1189,7 +1189,9 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 try:
                     # new downloads and split pieces are filed by themselves: no one checks their names first. The
                     # scan grade, split check and cleaned copy follow in the background jobs below.
-                    if (lib.root / organize.INBOX).is_dir() or (lib.root / organize.DOWNLOADS).is_dir():
+                    if organize.outside_inbox(lib):  # a plan from before Import read only inbox/
+                        organize.plan(lib)
+                    if (lib.root / organize.INBOX).is_dir():
                         with status.keepalive("organizing", "filing new PDFs from inbox"):
                             res = organize.auto_file(lib)
                         for line in res["notes"]:

@@ -422,3 +422,19 @@ test("the PC's scan grade shows beside a PDF waiting to convert, and in Review",
   await page.click("#cv-tab-review");
   await expect(page.locator("#cv-rv-list li", { hasText: "saint" }).first()).toContainText("Check scan");
 });
+
+test("tapping a piece in To convert opens its window, as in the Library; the checkbox still ticks it", async ({ page }) => {
+  const row = page.locator("#cv-todo li", { hasText: "Elgar Salut" });
+  await row.locator('input[type="checkbox"]').check();
+  await expect(page.locator("#cv-go")).toBeEnabled();
+  await expect(page.locator("#lib-detail")).not.toBeVisible();
+  await row.locator(".cv-row-info").click();
+  await expect(page.locator("#lib-detail")).toBeVisible();
+  await expect(page.locator("#lib-detail-body")).toContainText("Elgar Salut");
+  await expect(page.locator("#lib-detail .lib-edit-btn")).toBeVisible();
+  if (process.env.LENTO_SHOTS) await page.screenshot({ path: `${process.env.LENTO_SHOTS}/piece-window-${test.info().project.name}.png` });
+  await page.click("#lib-detail-close");
+  await expect(page.locator("#lib-detail")).not.toBeVisible();
+  await expect(row.locator('input[type="checkbox"]')).toBeChecked(); // the tap didn't change the tick
+  await expect(page.locator("#view-library #lib-detail")).toHaveCount(1); // back where the Library keeps it
+});
