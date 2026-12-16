@@ -33,6 +33,35 @@ def now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
+def last_run_note(previous: dict) -> str | None:
+    """A log line when the last run didn't stop on its own: its status file still says it was working or waiting,
+    which happens when Windows restarts or shuts down, the user signs out, or the process is ended from outside.
+    Says when it was last heard from (the PC's local time) and what it was doing. None after a normal stop."""
+    state = previous.get("state")
+    if not state or state in ("stopped", "restarting"):
+        return None
+    when = "an unknown time"
+    try:
+        beat = datetime.datetime.fromisoformat(str(previous.get("heartbeat")))
+        when = beat.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        pass
+    doing = {"idle": "waiting for work", "exporting": "exporting MuseScore files"}.get(state, str(state))
+    if state == "converting":
+        files = previous.get("current_files") or ([previous["current"]] if previous.get("current") else [])
+        doing = "converting " + (", ".join(map(str, files)) or "a PDF")
+        page = previous.get("page")
+        if isinstance(page, dict) and page.get("page"):
+            doing += f" (page {page.get('page')}/{page.get('pages') or '?'})"
+        engine = previous.get("engine")
+        if isinstance(engine, dict) and engine.get("engine"):
+            doing += f" with {engine['engine']}"
+    # "Warning" turns the line red in the app's log box
+    return (f"Warning: the last run ended unexpectedly. It was last heard from at {when}, while {doing}. "
+            "No error was logged, so it was most likely stopped from outside: a Windows restart or shutdown, "
+            "signing out, or the program being ended.")
+
+
 class Status:
     """requests/_status.json: what the PC is doing, for the app to show.
 
@@ -48,10 +77,12 @@ class Status:
         self.lock = threading.RLock()  # keepalive() beats from another thread
         self.data: dict = {"format": "lento-watch", "version": 2, "pc": platform.node(), "interval_s": interval,
                            "beat_s": READY_EVERY, "results": []}
+        self.previous: dict = {}  # the last run's status as it left it, for last_run_note()
         try:  # keep earlier results across restarts
             old = json.loads(self.path.read_text(encoding="utf-8"))
+            self.previous = old if isinstance(old, dict) else {}
             self.data["results"] = list(old.get("results", []))[-KEEP_RESULTS:]
-        except (OSError, ValueError):
+        except (OSError, ValueError, AttributeError):
             pass
 
     def write(self, state: str, queue: list[str], current: str | None = None, **extra) -> None:
@@ -816,6 +847,9 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
         sys.stdout = LiveConsole(sys.stdout)  # a console window: the ready line updates in place
     started = time.time()  # restart requests from before this don't count
     status = Status(lib, interval, on_status)
+    note = last_run_note(status.previous)
+    if note:
+        print(note, flush=True)
     status.write("idle", [])  # report in at once, before the first look (which can take a while)
     ready = Ready(status)
     if not once:
@@ -1072,6 +1106,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             built = fp
             status.write("idle", [])
             if once:
+                status.write("stopped", [])  # a one-off look ends on purpose: not an unexpected stop next time
                 return 0
             if not scan_left:
                 ready.idle()
@@ -1081,6 +1116,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 next_update = time.monotonic() + UPDATE_EVERY
                 subject = update.check()
                 if subject:
+                    status.write("restarting", [], subject)  # so the next run knows this stop was on purpose
                     if on_status:
                         on_status({"state": "restarting", "update": subject})
                     return RESTART
