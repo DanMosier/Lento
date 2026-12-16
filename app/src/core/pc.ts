@@ -66,14 +66,15 @@ export function pcSummary(s: PcStatus | null, now = Date.now()): { state: PcStat
       text: `Haven't heard from ${name} for ${ago(s.heartbeat, now).replace(" ago", "")}. It's most likely still on and Google Drive on it is behind on uploading: jobs you send still go through. It counts as off after ${Math.round(PC_OFF_AFTER_MS / 60_000)} min without a word.`,
       beat: `Waiting for Google Drive · last heartbeat ${secondsAgo(s.heartbeat, now)}`,
     };
+  const also = s.updating ? ` Now ${s.updating}.` : "";
   const busy = s.state === "converting" || s.state === "exporting" || s.state === "checking";
   const doing = s.state === "converting" ? "converting PDFs" : s.state === "exporting" ? "exporting MuseScore files" : "checking earlier conversions";
-  if (busy) return { state: "busy", name, text: `${name} is on and ${doing}.`, beat: `Working · last heartbeat ${secondsAgo(s.heartbeat, now)}` };
-  if (s.state !== "idle") return { state: "busy", name, text: `${name} is on and working${s.current ? `: ${s.current}` : ""}.`, beat: `Working · last heartbeat ${secondsAgo(s.heartbeat, now)}` };
+  if (busy) return { state: "busy", name, text: `${name} is on and ${doing}.${also}`, beat: `Working · last heartbeat ${secondsAgo(s.heartbeat, now)}` };
+  if (s.state !== "idle") return { state: "busy", name, text: `${name} is on and working${s.current ? `: ${s.current}` : ""}.${also}`, beat: `Working · last heartbeat ${secondsAgo(s.heartbeat, now)}` };
   return {
     state: "on",
     name,
-    text: `${name} is on and watching. New jobs start within ${Math.round(s.interval_s || 30)} s.`,
+    text: s.updating ? `${name} is on and ${s.updating}.` : `${name} is on and watching. New jobs start within ${Math.round(s.interval_s || 30)} s.`,
     beat: `${READY} · last check ${secondsAgo(s.heartbeat, now)}`,
   };
 }

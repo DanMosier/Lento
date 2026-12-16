@@ -32,6 +32,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
+from lento_library import filelog
 from lento_library import lookup
 from lento_library.library import COLUMNS, KINDS, REQUESTS, Library, is_piece_name, score_stem, variant_of
 
@@ -241,6 +242,7 @@ def write_checks(lib: Library, data: dict) -> None:
     tmp = lib.root / (CHECK_FILE + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     tmp.replace(lib.root / CHECK_FILE)  # atomic, so Drive never syncs half of it
+    filelog.wrote(lib.root / CHECK_FILE, "online details checks of library pieces")
 
 
 def is_locked(rows: list[dict[str, str]]) -> bool:

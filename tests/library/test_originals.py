@@ -203,7 +203,7 @@ def test_a_batch_delete_writes_library_json_once_and_keeps_the_heartbeat(tmp_pat
         (tmp_path / REQUESTS / f"original__b{i}.json").write_text(json.dumps({"id": f"b{i}", "step": "delete-piece", "piece": pid}))
     writes = []
     real = Library.write_index
-    monkeypatch.setattr(Library, "write_index", lambda self: writes.append(1) or real(self))
+    monkeypatch.setattr(Library, "write_index", lambda self, why="": writes.append(1) or real(self, why))
     status = watch.Status(lib, 30)
     states = []
     real_write = watch.Status.write

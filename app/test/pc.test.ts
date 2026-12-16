@@ -107,3 +107,13 @@ describe("what homr has learned", () => {
     expect(fixLabel("clef:bassoon:G2>C4")).toBe("bassoon tenor clefs read as treble");
   });
 });
+
+describe("a step the PC is doing on top of its state", () => {
+  it("says when the PC is updating library.json, idle or mid-batch", () => {
+    expect(pcSummary(status({ updating: "updating library.json: asked from the app 4 s ago (Rebuild now)" }), NOW).text).toBe(
+      "CELLO-PC is on and updating library.json: asked from the app 4 s ago (Rebuild now).",
+    );
+    const mid = pcSummary(status({ state: "converting", updating: "updating library.json: a piece finished converting" }), NOW);
+    expect(mid.text).toContain("converting PDFs. Now updating library.json: a piece finished converting.");
+  });
+});

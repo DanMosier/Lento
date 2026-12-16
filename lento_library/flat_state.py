@@ -26,6 +26,7 @@ import re
 import time
 from pathlib import Path
 
+from lento_library import filelog
 from lento_library.library import REQUESTS, Library
 
 FILE = "_flat.json"
@@ -72,6 +73,7 @@ def _write(lib: Library, data: dict) -> None:
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         tmp.replace(p)
+        filelog.wrote(p, "Flat's credit state")
     except OSError as e:  # Drive holding the file: next time
         print(f"couldn't write {p.name}: {e}", flush=True)
 

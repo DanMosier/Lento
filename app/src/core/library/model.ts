@@ -76,6 +76,8 @@ export const LIVE_POINTER = "_live_index.json";
 
 /** requests/_status.json, written by `lento-library watch` on the PC. */
 export interface PcStatus {
+  /** A step that doesn't change the state, running now ("updating library.json: asked from the app"). */
+  updating?: string;
   pc: string;
   state: "idle" | "converting" | "exporting" | "checking" | "stopped" | string;
   /** While checking earlier conversions: [scores checked so far, scores in all]. */

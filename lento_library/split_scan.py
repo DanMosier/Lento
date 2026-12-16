@@ -28,6 +28,7 @@ from typing import Callable
 
 import numpy as np
 
+from lento_library import filelog
 from lento_library.library import REQUESTS, Library
 from lento_library.split_detect import PageLayout, TextBit, analyze_page, suggest_cuts
 
@@ -178,6 +179,7 @@ def write_results(lib: Library, data: dict, pdfs: list[Path] | None = None) -> N
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     tmp.replace(path)  # whole, so Drive never syncs half a file
+    filelog.wrote(path, "which PDFs look like books to split")
 
 
 def library_pdfs(lib: Library) -> list[Path]:
