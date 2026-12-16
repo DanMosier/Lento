@@ -433,6 +433,11 @@ file gives itself (`work-title`, `movement-title`; placeholders like "Untitled s
 for the PDF of the same name too, when it says more than the file name. When the file name says more, it is kept
 and the note column shows the title inside the file.
 
+**Rows to check** are left where they are until you change them to move: a second download ("Elegie (1).pdf"
+beside "Elegie.pdf"), a scan without a name ("img601.pdf"), or a file whose name in `pieces/` is already taken
+(the exact same `piece_id`, variant and file type). Change its variant, such as `score-2`, to file it beside the
+other one. A name that is only similar to a piece you already have is no clash and is filed as usual.
+
 **Looked up online:** the watcher also looks each planned file up on [IMSLP](https://imslp.org) by itself while
 it has nothing else to do (about 3 seconds a file, a few files at a time, so the app's requests never wait long;
 `lento-library organize lookup` does them all now). The title words, and the composer when the plan has one, are

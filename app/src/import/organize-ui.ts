@@ -311,7 +311,7 @@ function draw(): void {
         ? `${plural(go.rows.length, "ticked file")} first: Import moves only ${go.rows.length === 1 ? "it" : "those"}, the rest wait for later.`
         : "Each file gets the name in bold (files sharing a piece_id share a folder). Tap one to change it, or tick some to file just those."
       : show === "check"
-        ? "These aren't imported until you change them to Import: a second download, a piece you may already have, or a scan without a name."
+        ? "These aren't imported until you change them to Import: a second download, a file whose name is already taken in your library, or a scan without a name."
         : show === "skip"
           ? "These stay where they are."
           : show === "problems"
