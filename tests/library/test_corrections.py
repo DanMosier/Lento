@@ -61,7 +61,7 @@ def test_approved_reading_counts_as_all_right(tmp_path):
     lib, folder = make_lib(tmp_path)
     score = folder / f"{PID}__cello.musicxml"
     score.write_text(xml(note("C", 3) * 4))
-    (folder / f"{PID}__cello.musicxml.review.json").write_text(json.dumps({"status": "approved"}))
+    (folder / f"{PID}__cello.review.json").write_text(json.dumps({"status": "approved"}))
     corrections.update(lib, None)
     rec = json.loads((tmp_path / "corrections" / PID / f"{PID}__cello.json").read_text())
     assert rec["how"] == "approved" and rec["mistakes"] == 0 and rec["approved"]
@@ -88,7 +88,7 @@ def test_fix_undone_twice_is_turned_off(tmp_path):
         score.write_text(xml(note("E", 4) * 4, clef="C3") if k < 2 else xml(note("C", 4) * 4, clef="C4"))
         (folder / f"{pid}__cello.quality.json").write_text(json.dumps(
             {"learned_fixes": [{"rule": "clef:cello:C3>C4", "bars": [1, 1]}]}))
-        (folder / f"{pid}__cello.musicxml.review.json").write_text(json.dumps({"status": "approved"}))
+        (folder / f"{pid}__cello.review.json").write_text(json.dumps({"status": "approved"}))
     corrections.update(lib, None)
     rules = {r["id"]: r for r in json.loads((tmp_path / "corrections" / "rules.json").read_text())["rules"]}
     cello = rules["clef:cello:C3>C4"]
@@ -165,10 +165,24 @@ def test_zipped_mxl_score_is_compared(tmp_path):
         z.writestr("META-INF/container.xml",
                    '<container><rootfiles><rootfile full-path="score.xml"/></rootfiles></container>')
         z.writestr("score.xml", xml(note("C", 3) * 4))
-    (folder / f"{PID}__score.mxl.review.json").write_text(json.dumps({"status": "approved"}))
+    (folder / f"{PID}__score.review.json").write_text(json.dumps({"status": "approved"}))
     out = corrections.update(lib, None)
     assert out["updated"] == 1
     rec = json.loads((tmp_path / "corrections" / PID / f"{PID}__score.json").read_text())
     assert rec["mistakes"] == 0 and rec["staves"] == 1 and rec["clefs"]
     kept = tmp_path / "corrections" / PID / f"{PID}__score.corrected.musicxml"
     assert ET.parse(kept).getroot().tag == "score-partwise"
+
+
+def test_approved_in_the_apps_review_teaches_homr(tmp_path):
+    """The app saves the verdict as <stem>.review.json (verdict.ts); an older <name>.review.json still counts."""
+    lib, folder = make_lib(tmp_path)
+    for stem, review in (("__cello", f"{PID}__cello.review.json"), ("__piano", f"{PID}__piano.musicxml.review.json")):
+        (folder / f"{PID}{stem}.musicxml").write_text(xml(note("C", 3) * 4))
+        (folder / f"{PID}{stem}.source.json").write_text(json.dumps({"by": "lento", "engine": "homr"}))
+        (folder / review).write_text(json.dumps({"status": "approved", "at": "2026-12-01T00:00:00Z"}))
+    assert corrections.update(lib, None)["updated"] == 2
+    for stem in ("__cello", "__piano"):
+        rec = json.loads((tmp_path / "corrections" / PID / f"{PID}{stem}.json").read_text())
+        assert rec["how"] == "approved" and rec["approved"] and rec["engine"] == "homr"
+        assert (tmp_path / "corrections" / PID / f"{PID}{stem}.corrected.musicxml").is_file()
