@@ -85,6 +85,13 @@ let choice: PartChoice | null = null;
 const accompParts = new Map<string, Score>(); // the other heard parts, by id, each parsed the first time it plays
 let fileName = "";
 let pieceId: string | null = null; // the library piece the score came from, if any
+/** Whether the open score is one of the example pieces that ship with the app: read-only, never saved anywhere. */
+let fromExample = false;
+/**
+ * The name a score's settings on this device are kept under (parts, transpose and clef, marks, best tempos). An
+ * example piece's are kept apart, so a library score with the same file name never shares them.
+ */
+const prefName = (name: string, example = fromExample): string => (example ? `example:${name}` : name);
 let liveVideo: YouTubeLink | null = null; // that piece's YouTube recording, for "Hear it live"
 let view: ScoreView = PLAIN_VIEW; // transposition and clef, saved per score
 let score: Score | null = null;
@@ -318,13 +325,13 @@ function loadSounds(): void {
 }
 
 /** Opens a file the user just picked: for a score with several parts, asks which parts first. */
-async function openFile(name: string, text: string, from: string | null = null, youtube?: string): Promise<void> {
+async function openFile(name: string, text: string, from: string | null = null, youtube?: string, example = false): Promise<void> {
   text = withoutCheckMarks(text); // the converter's notes for the Review window
   const parts = quickPartList(text);
   let picked: PartChoice | undefined;
   if (parts.length > 1) {
     const first = defaultPart(parts).id;
-    const saved = store.get<PartChoice>(`parts:${name}`);
+    const saved = store.get<PartChoice>(`parts:${prefName(name, example)}`);
     const c = await pickParts(parts, (saved && cleanChoice(parts, saved)) ?? { practise: first, shown: [first] });
     if (!c) {
       status(score ? "Kept the score you had open." : "Open a score to start.");
@@ -333,6 +340,7 @@ async function openFile(name: string, text: string, from: string | null = null, 
     picked = c;
   }
   pieceId = from;
+  fromExample = example;
   liveVideo = parseYouTube(youtube);
   await openScore(name, text, picked);
   ui.accomp.checked = !!score && !!choice && heardOthers(score.parts, choice).length > 0; // as set in the picker
@@ -359,7 +367,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   const title = name.replace(/\.[^.]+$/, "");
   const reuse = text === xml && fullDoc !== null;
   const keep = reuse && score ? [+ui.from.value, +ui.to.value] : null; // same score again: keep the chosen measures
-  const v = cleanView(store.get<ScoreView>(`view:${name}`));
+  const v = cleanView(store.get<ScoreView>(`view:${prefName(name)}`));
   const s = await timed("parse-score", () => readScore(reuse ? fullDoc! : new DOMParser().parseFromString(text, "application/xml"), v, title, picked));
   fullDoc = s.full;
   view = v;
@@ -380,6 +388,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   ui.partsBtn.hidden = s.parts.length < 2;
   ui.marksBtn.hidden = false;
   ui.driveBtn.hidden = !pieceId; // only a score from the library has a folder in Drive
+  ui.tempoSave.hidden = fromExample; // an example piece is read-only: its tempo is never written back
   ui.ytBtn.hidden = !liveVideo;
   if (liveVideo) ui.ytBtn.title = `Hear this piece played on YouTube${liveVideo.start ? `, from ${formatTime(liveVideo.start)}` : ""} (set in Library › piece › Edit)`;
   ui.partsBtn.textContent = choiceLabel(s.parts, choice);
@@ -398,7 +407,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   const shown = isPlain(v) ? "" : ` Shown ${[v.transpose ? transposeLabel(v.transpose).toLowerCase() : "", v.clef !== "written" ? `in ${CLEF_LABELS[v.clef].toLowerCase()} clef` : ""].filter(Boolean).join(", ")}.`;
   const skipped = skippedNote();
   status(s.notes.length ? `${s.partName}: ${s.notes.length} notes in ${s.measures.length} measures.${shown}${skipped}` : "This part has no notes.");
-  if (s.parts.length > 1) store.set(`parts:${name}`, choice);
+  if (s.parts.length > 1) store.set(`parts:${prefName(name)}`, choice);
 }
 
 ui.scoreFile.addEventListener("change", async () => {
@@ -436,7 +445,7 @@ $("examples-btn").addEventListener("click", () => {
       if (waiting()) stopWait();
       try {
         status(`Opening ${name}…`);
-        await openFile(name, scoreText(name, data));
+        await openFile(name, scoreText(name, data), null, undefined, true);
       } catch (e) {
         status(`Could not open ${name}: ${(e as Error).message}`, "error");
       }
@@ -470,7 +479,7 @@ ui.partsBtn.addEventListener("click", async () => {
 function setMix(c: PartChoice): void {
   if (!score) return;
   choice = c;
-  store.set(`parts:${fileName}`, c);
+  store.set(`parts:${prefName(fileName)}`, c);
   ui.partsBtn.textContent = choiceLabel(score.parts, c);
   ui.accompLabel.hidden = !heardOthers(score.parts, c).length;
   loadSounds();
@@ -486,7 +495,7 @@ let savingTempo = false;
 ui.tempoSave.addEventListener("click", () => void saveDefaultTempo());
 
 async function saveDefaultTempo(): Promise<void> {
-  if (!score || !fullDoc || !choice || savingTempo) return;
+  if (!score || !fullDoc || !choice || savingTempo || fromExample) return;
   const pct = +ui.tempo.value;
   if (pct === 100) return;
   if (training()) stopTrainer();
@@ -1277,7 +1286,7 @@ function trainerConfig(): TrainerConfig {
 }
 
 /** The fastest clean pass saved for these measures of this score. */
-const bestKey = () => `trainer:${fileName}:${ui.from.value}-${ui.to.value}`;
+const bestKey = () => `trainer:${prefName(fileName)}:${ui.from.value}-${ui.to.value}`;
 function showBest(): void {
   const b = score ? store.get<number>(bestKey()) : null;
   tr.best.textContent = b ? `Fastest clean pass for these measures so far: ${b}%.` : "";
@@ -1402,7 +1411,7 @@ let pushTimer = 0;
 let lastTouched: string | null = null;
 
 const sidecarName = () => `${fileName.replace(/\.[^.]+$/, "")}.marks.json`;
-const localKey = () => `marks:${pieceId ?? "device"}:${fileName}`;
+const localKey = () => `marks:${pieceId ?? "device"}:${prefName(fileName)}`;
 
 /** Loads this score's marks: this device's copy and the library's, whichever was changed last. */
 async function loadMarks(): Promise<void> {
@@ -1533,7 +1542,7 @@ async function changeView(): Promise<void> {
   if (training()) stopTrainer();
   if (player?.playing) stopPlayback();
   if (waiting()) stopWait();
-  store.set(`view:${fileName}`, next);
+  store.set(`view:${prefName(fileName)}`, next);
   status(next.transpose !== view.transpose ? "Transposing…" : "Changing the clef…");
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); // let the message show first
   await openScore(fileName, xml, choice).catch((e) => status((e as Error).message, "error"));
@@ -1602,6 +1611,8 @@ export function closeScore(): void {
   ui.marksBtn.hidden = true;
   ui.driveBtn.hidden = true;
   ui.ytBtn.hidden = true;
+  ui.tempoSave.hidden = false;
+  fromExample = false;
   liveVideo = null;
   setMarking(false);
   marks = null;

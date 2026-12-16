@@ -91,3 +91,18 @@ test("opens a Beethoven 9 movement in full score with the cellos chosen", async 
   await expect(page.locator("#parts-btn")).toContainText("Violoncelli");
   expect(errors).toEqual([]);
 });
+
+test("an example piece is read-only and keeps its settings apart from a library score", async ({ page }) => {
+  await page.click("#examples-btn");
+  await page.locator("#examples-dialog .ex-card", { hasText: "Minuet in G" }).getByRole("button", { name: "Practice" }).click();
+  await scoreReady(page);
+  // nothing that writes a score back: no Save as default tempo, no Drive folder
+  await expect(page.locator("#tempo-save")).toBeHidden();
+  await expect(page.locator("#drive-btn")).toBeHidden();
+  // a transpose is kept on this device under the example's own name, never the bare file name
+  await page.selectOption("#transpose", "2");
+  await scoreReady(page);
+  const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes("minuet-in-g")));
+  expect(keys.some((k) => k.includes("view:example:minuet-in-g.musicxml"))).toBe(true);
+  expect(keys.some((k) => /view:minuet-in-g/.test(k))).toBe(false);
+});
