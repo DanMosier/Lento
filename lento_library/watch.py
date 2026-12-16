@@ -761,6 +761,12 @@ def originals_requests(lib: Library) -> list[Path]:
     return originals.requests(lib)
 
 
+def rejected_every() -> float:
+    from lento_library import rejected
+
+    return float(rejected.SWEEP_EVERY)
+
+
 def strays_requests(lib: Library) -> list[Path]:
     from lento_library import strays
 
@@ -859,6 +865,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     built: tuple | None = None  # the library's fingerprint when library.json was last written
     told_organize = False  # requests/_organize.json written once this run
     next_lookup = 0.0  # when to look new downloads up online again
+    next_rejected = 0.0  # when to move rejected MusicXML to Deleted (recoverable) again (lento_library/rejected.py)
     next_details = 0.0  # when to check library pieces' details online again
     next_inbox = 0.0  # when to look in inbox/ for files not in the To file plan yet
     rechecked = False  # scores converted earlier have been put through the converter's latest checks
@@ -1022,6 +1029,19 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         wrote = True
             except Exception as e:  # never let it stop the watcher
                 print(f"strays: {e}", flush=True)
+            if time.monotonic() >= next_rejected:
+                next_rejected = time.monotonic() + rejected_every()
+                try:
+                    from lento_library import rejected
+
+                    res = rejected.apply(lib)  # MusicXML rejected in Review: to Deleted (recoverable), the PDF stays
+                    if res["moved"] or res["problems"]:
+                        print(f"rejected: {res['message']}", flush=True)
+                    if res["moved"]:
+                        lib.write_index()  # once per sweep
+                        wrote = True
+                except Exception as e:  # never let it stop the watcher
+                    print(f"rejected: {e}", flush=True)
             if scanning:  # asked for in the app, so before the background jobs
                 scan_left = scan_for_splits(lib, stop)
             elif batching:  # asked for in the app too

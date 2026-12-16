@@ -18,7 +18,7 @@ import { beatAt, beatPlaces, type BeatPlace } from "../core/tap";
 import { DEFAULT_TEMPO, scoreText } from "../core/score";
 import { isFlagged, setSplit } from "./split-list";
 import { cropOf, openCrop } from "../import/crop";
-import { saveVerdict } from "./verdict";
+import { REJECT_NOTE, saveVerdict } from "./verdict";
 import { changeSplit, currentSplit, onSplitChanged } from "./split-store";
 import { barPage, CLEFS, hasTwoStaves, INSTRUMENTS, KEYS, measureCount, measureNumber, pageXml, serialize, setClef, setInstrument, setKey, setTempo, setTime, splitPart, staves, tempoAt, unknownParts, warnings, type Clef } from "./fixes";
 
@@ -616,7 +616,7 @@ async function decide(verdict: "approved" | "rejected"): Promise<void> {
     onDone(it.xml.name, verdict);
     changes = [];
     history = [];
-    const saved = verdict === "approved" ? (fixes.length ? `Approved with ${fixes.length} fix${fixes.length > 1 ? "es" : ""}; your PC puts them into the MusicXML.` : "Approved.") : "Rejected.";
+    const saved = verdict === "approved" ? (fixes.length ? `Approved with ${fixes.length} fix${fixes.length > 1 ? "es" : ""}; your PC puts them into the MusicXML.` : "Approved.") : `Rejected. ${REJECT_NOTE}`;
     if (at < items.length - 1) {
       await load(at + 1);
       status(`${saved} Here's the next one.`);
