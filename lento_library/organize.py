@@ -479,26 +479,14 @@ def _library_prefixes(lib: Library) -> tuple[dict[str, str], dict[str, set[str]]
     return best, titles
 
 
-def _similar(pid: str, titles: dict[str, set[str]]) -> str | None:
-    """A piece already in pieces/ by the same composer whose title has nearly the same words."""
-    prefix, _, title = pid.partition("_")
-    mine = _words(title)
-    if not mine or prefix in _KINDS_WITHOUT_COMPOSER:
-        return titles.get(pid) is not None and pid or None
-    for other, words in titles.items():
-        if other.split("_")[0].split("-")[0] != prefix.split("-")[0] or not words:
-            continue
-        if len(mine & words) / len(mine | words) >= 0.6 or other == pid:
-            return other
-    return None
-
-
 def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
     """Writes organize-plan.csv, keeping the rows of a plan already there (so edits survive a re-run) unless
     `fresh`. Files already moved (in organize-log.csv) are never planned again.
 
-    Rows marked "check" are not moved by apply: a second download of the same file, a file that looks like a piece
-    already in pieces/, or a scan without a name. The note column says which; change action to "move" to file it."""
+    Rows marked "check" are not moved by apply: a second download of the same file, a file whose name in pieces/
+    is already taken (the exact same piece_id, variant and file type), or a scan without a name. The note column
+    says which; change action to "move" to file it. A name that is only similar to a piece already filed is fine:
+    it is filed as usual."""
     path = lib.root / PLAN
     if fresh:
         from lento_library import lookup
@@ -506,7 +494,7 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
         lookup.forget(lib)  # new guesses for every file: look them all up again
     old = {} if fresh else {r["source"]: r for r in read_csv(path)}
     files = scan(lib)
-    prefixes, titles = _library_prefixes(lib)
+    prefixes, _ = _library_prefixes(lib)
     # composers the library already has, by the composer column of catalog.csv (piece ids alone are not enough:
     # some begin with a title word, like "can-can_")
     try:
@@ -592,8 +580,6 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
         copy = re.match(r"^(.*?)\s*\(\d\)$", p.stem)
         if copy and (p.parent, copy.group(1).lower(), ext) in stems:
             action, note = "check", f"second download of {copy.group(1)}{p.suffix}"
-        elif (same := _similar(pid, titles)):
-            action, note = "check", f"may already be in the library as {same}"
         elif re.fullmatch(r"(img|scan|image|doc)[\s_-]*\d+", p.stem, re.IGNORECASE):
             action, note = "check", "a scan without a name: open it and give it one"
         elif comp == "unknown":
@@ -608,6 +594,10 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
         while (pid, variant, ext) in taken:  # two files would get the same name: number the later one
             variant, n = f"{base}-{n}", n + 1
         taken.add((pid, variant, ext))
+        name = f"{pid}__{variant}{ext}"
+        if action == "move" and (lib.pieces / pid / name).exists():  # only an exact clash: similar names are filed
+            action = "check"
+            note = "; ".join(filter(None, [f"pieces/{pid}/{name} already exists: change the variant to file it beside", note]))
         rows.append({"batch": batch, "source": rel, "piece_id": pid, "variant": variant, "action": action,
                      "composer": nm.composer, "title": nm.title, "note": note, "added": _added(p)})
     rows.sort(key=lambda r: (r["batch"], r["source"]))

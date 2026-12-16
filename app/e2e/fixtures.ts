@@ -85,7 +85,7 @@ export const ORGANIZE_PLAN =
     ["Popper - Hungarian Rhapsody Op.68.mxl", "popper_hungarian-rhapsody-op-68", "score", "move", "Popper", "Hungarian Rhapsody Op.68", ""],
     ["Major scales 2 octave.pdf", "exercises_major-scales-2-octave", "score", "move", "", "Major scales 2 octave", ""],
     ["Gabriel's Oboe.mxl", "unknown_gabriels-oboe", "score", "move", "", "Gabriel's Oboe", "no composer found: add one to piece_id and composer if it has one"],
-    ["Faure - Elegie.pdf", "faure_elegie", "score", "check", "Fauré", "Elegie", "may already be in the library as faure_elegie"],
+    ["Faure - Elegie.pdf", "faure_elegie", "score", "check", "Fauré", "Elegie", "pieces/faure_elegie/faure_elegie__score.pdf already exists: change the variant to file it beside"],
     ["IMG_0042.pdf", "unknown_img-0042", "score", "check", "", "IMG_0042", "a scan without a name: open it and give it one"],
   ]
     .map(([f, ...rest]) => ["New downloads (to file)", `New downloads (to file)/${f}`, ...rest].map((c) => (/[",]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(","))
