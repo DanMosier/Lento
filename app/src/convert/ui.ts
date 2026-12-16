@@ -23,6 +23,7 @@ import { isApproved, sourceLabel, tidyApproved } from "../import/stage";
 import { renderLive } from "./live";
 import { bindOrder, fileKeys, order, qualityRank, qualityVerdict, type Keys } from "../import/order";
 import { cropLine, openCrop } from "../import/crop";
+import { closeOnBackdrop } from "../core/backdrop";
 
 const SHOWN = 200;
 const PDF_KEYS = fileKeys<{ piece: Piece; file: LibraryFile }>();
@@ -698,9 +699,7 @@ ui.splitOpen.addEventListener("click", () => {
 });
 initScan({ index: () => index, split: (piece, file, e, cuts) => void openSplit(piece, file, e, cuts), pdf: (piece, file) => void openPdf(piece, file) });
 $("cv-split-close").addEventListener("click", () => ui.split.close());
-ui.split.addEventListener("click", (e) => {
-  if (e.target === ui.split) ui.split.close(); // a tap on the backdrop
-});
+closeOnBackdrop(ui.split);
 
 async function openAt(list: ReviewItem[], i: number): Promise<void> {
   try {

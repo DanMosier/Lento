@@ -19,6 +19,7 @@ import {
   waitingName,
 } from "../core/library/lists";
 import { changeLists, currentLists, onListsChanged, syncNote } from "../core/library/lists-store";
+import { closeOnBackdrop } from "../core/backdrop";
 
 interface Host {
   pieces(): Piece[];
@@ -250,9 +251,7 @@ ui.back.addEventListener("click", () => {
   draw();
 });
 ui.close.addEventListener("click", () => ui.dialog.close());
-ui.dialog.addEventListener("click", (e) => {
-  if (e.target === ui.dialog) ui.dialog.close(); // a tap on the backdrop
-});
+closeOnBackdrop(ui.dialog);
 onListsChanged(() => {
   if (!ui.dialog.open) return;
   // keep the search box (and the keyboard) while adding pieces: redraw the rest

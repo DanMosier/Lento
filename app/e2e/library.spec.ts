@@ -48,6 +48,18 @@ test("a piece's window opens and closes (✕, and a tap outside it)", async ({ p
   await expect(page.locator("#lib-detail")).toBeHidden();
 });
 
+test("selecting text in a piece's window and letting go outside it keeps the window open", async ({ page }) => {
+  await page.locator(".lib-body .lib-row", { hasText: "Elgar Salut" }).click();
+  const box = (await page.locator("#lib-detail .lib-facts").boundingBox())!;
+  await page.mouse.move(box.x + 4, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(2, 2, { steps: 5 }); // drag out over the backdrop
+  await page.mouse.up();
+  await expect(page.locator("#lib-detail")).toBeVisible();
+  await page.mouse.click(2, 2); // a real tap outside still closes it
+  await expect(page.locator("#lib-detail")).toBeHidden();
+});
+
 test("a piece can be added to Favorites and shows on that tab", async ({ page }) => {
   await page.locator(".lib-body .lib-row", { hasText: "Bach Suite" }).click();
   await page.click("#lib-detail .lib-fav-btn");
