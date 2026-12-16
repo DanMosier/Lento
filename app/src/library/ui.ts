@@ -11,7 +11,7 @@ import { hearLabel, openYouTube, parseYouTube } from "../core/library/youtube";
 import { addToSetlist, createSetlist, favoriteIds, isFavorite, markPlayed, setFavorite, setlists } from "../core/library/lists";
 import { changeLists, currentLists, onListsChanged, syncLists } from "../core/library/lists-store";
 import { closeSetlists, initSetlists, openSetlists } from "./sets-ui";
-import { addToWork, liveWorks, movementLabel, suggestionFor, WORK_KEY, workOfPiece, workViews, type WorkView } from "../core/library/works";
+import { addToWork, liveWorks, movementLabel, workChoiceLabel, suggestionFor, WORK_KEY, workOfPiece, workViews, type WorkView } from "../core/library/works";
 import { changeWorks, currentWorks, onWorksChanged, syncWorks } from "../core/library/works-store";
 import { closeOnBackdrop } from "../core/backdrop";
 
@@ -497,7 +497,7 @@ function workLine(p: Piece): HTMLElement {
     pick.setAttribute("aria-label", "Add to work");
     pick.append(new Option("Add to work…", ""));
     const mine = works.filter((x) => views.get(x.id)!.piece.composer === p.composer);
-    for (const x of [...mine, ...works.filter((x) => !mine.includes(x))]) pick.append(new Option(x.title, x.id));
+    for (const x of [...mine, ...works.filter((x) => !mine.includes(x))]) pick.append(new Option(workChoiceLabel(x.title, views.get(x.id)!.piece.composer), x.id));
     pick.addEventListener("change", () => {
       if (!pick.value) return;
       const id = pick.value;
