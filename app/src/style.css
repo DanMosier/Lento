@@ -153,6 +153,12 @@ body {
 /* "Crop score area" beside a PDF waiting to convert */
 .cv-list li:has(> .cv-row-acts) { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; }
 .cv-row-acts { display: flex; flex-direction: column; gap: 6px; }
+/* To convert: checkbox | title and notes (opens the piece's window) | Crop, Split */
+.cv-list li:has(> .cv-row-info) { grid-template-columns: auto 1fr auto; }
+.cv-list li:has(> .cv-row-info) > .cv-row { grid-template-columns: 28px; min-height: 44px; }
+.cv-row-info { display: flex; flex-direction: column; align-items: flex-start; text-align: start; gap: 2px; min-width: 0; min-height: 44px; padding: 4px 0;
+  background: none; border: 0; border-radius: 6px; color: inherit; font: inherit; cursor: pointer; }
+.cv-row-info:hover > span:first-child { text-decoration: underline; }
 .cv-crop, .cv-split { min-height: 40px; padding: 0 12px; }
 .cv-list small.cv-crop-note { color: var(--accent); }
 .cv-box summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }

@@ -175,7 +175,14 @@ function checkRow(it: Item, sel: Map<string, Item>, sub: string, onChange: () =>
   splitBtn.addEventListener("click", () => void openSplit(it.piece, it.file, { piece: it.piece.id, pdf: it.file.name, title: t }));
   const acts = Object.assign(document.createElement("span"), { className: "cv-row-acts" });
   acts.append(crop, splitBtn);
-  row.replaceChildren(lab, acts);
+  // the title and notes open the piece's window, as in the Library; the checkbox alone ticks it
+  const info = Object.assign(document.createElement("button"), { type: "button", className: "cv-row-info" });
+  info.setAttribute("aria-label", `Details of ${t}`);
+  info.title = "Show this piece's details";
+  info.append(...Array.from(lab.childNodes).filter((n) => n !== box));
+  info.addEventListener("click", () => void openPiece(it.piece));
+  lab.replaceChildren(box);
+  row.replaceChildren(lab, info, acts);
   return row;
 }
 
@@ -187,6 +194,16 @@ function splitHint(it: Item): [string, string] | null {
   if (isFlagged(l, it.piece.id, it.file.name))
     return ["Flagged to split", "On your To split list: split it before converting, so each piece gets its own MusicXML."];
   return [`${n} pieces?`, `Looks like ${n} pieces in one PDF. Split it before converting, so each piece gets its own MusicXML.`];
+}
+
+/** The piece's window from the Library (its module loads the first time). */
+async function openPiece(p: Piece): Promise<void> {
+  try {
+    const { showPiece } = await import("../library/ui");
+    showPiece(p);
+  } catch (e) {
+    status(`Couldn't open the piece's details: ${(e as Error).message}`, "error");
+  }
 }
 
 async function cropFile(it: Item): Promise<void> {
