@@ -93,6 +93,14 @@ def _quality(xml: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def review_file(xml: Path) -> Path:
+    """The Review verdict of a score: <stem>.review.json, the name the app writes (app/src/convert/verdict.ts) and the
+    library index reads. An older <name>.review.json is still read when it is the only one."""
+    path = xml.with_name(f"{xml.stem}{REVIEW_SUFFIX}")
+    old = xml.with_name(xml.name + REVIEW_SUFFIX)
+    return old if not path.is_file() and old.is_file() else path
+
+
 def what_corrected(xml: Path) -> tuple[Path, str] | None:
     """The engine's reading of a score and how it was corrected, or None when there is nothing to learn from yet.
 
@@ -100,7 +108,7 @@ def what_corrected(xml: Path) -> tuple[Path, str] | None:
     - a score approved in Review as it was is its own reading, and every bar of it was right.
     """
     orig = xml.with_name(xml.name + ORIGINAL_SUFFIX)
-    status = review_status(xml.with_name(xml.name + REVIEW_SUFFIX))
+    status = review_status(review_file(xml))
     if orig.is_file():
         if any(xml.with_suffix(ext).is_file() for ext in MUSESCORE):
             return orig, "musescore"
@@ -205,7 +213,7 @@ def build_record(lib: Library, xml: Path, force: bool = False) -> dict[str, Any]
     if not found:
         return None
     reading, how = found
-    review = xml.with_name(xml.name + REVIEW_SUFFIX)
+    review = review_file(xml)
     stamp = _stamp(xml, reading, review)
     path = record_path(lib, xml)
     if not force and path.is_file():
