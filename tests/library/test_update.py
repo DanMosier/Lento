@@ -82,7 +82,8 @@ def test_watcher_restarts_after_updating_while_idle(tmp_path: Path, monkeypatch)
     seen: list[dict] = []
     code = watch.run(Library(tmp_path), ["true"], "no", interval=30, on_status=seen.append, auto_update=True)
     assert code == watch.RESTART and seen[-1] == {"state": "restarting", "update": "Tray: show pages"}
-    assert json.loads((tmp_path / "requests" / "_status.json").read_text(encoding="utf-8"))["state"] == "idle"
+    # "restarting", not "idle": the next run knows this stop was on purpose (watch.last_run_note)
+    assert json.loads((tmp_path / "requests" / "_status.json").read_text(encoding="utf-8"))["state"] == "restarting"
 
 
 def test_install_turns_auto_update_on(tmp_path: Path, monkeypatch) -> None:

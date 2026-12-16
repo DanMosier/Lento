@@ -140,7 +140,7 @@ def test_watch_once_converts_queue_and_reports_status(tmp_path: Path) -> None:
     assert (req / "failed__fail_piece__imslp.json").is_file()
     assert (req / "failed__gone_piece__imslp.json").is_file()  # its PDF doesn't exist
     status = json.loads((req / "_status.json").read_text(encoding="utf-8"))
-    assert status["state"] == "idle" and status["heartbeat"]
+    assert status["state"] == "stopped" and status["heartbeat"]  # a one-off look ends on purpose
     assert {r["pdf"]: r["ok"] for r in status["results"]} == {
         "gone_piece__imslp.pdf": False,
         "faure_elegie_op24__imslp.pdf": True,
