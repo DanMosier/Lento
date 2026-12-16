@@ -13,6 +13,7 @@ import { changeLists, currentLists, onListsChanged, syncLists } from "../core/li
 import { closeSetlists, initSetlists, openSetlists } from "./sets-ui";
 import { addToWork, liveWorks, movementLabel, suggestionFor, WORK_KEY, workOfPiece, workViews, type WorkView } from "../core/library/works";
 import { changeWorks, currentWorks, onWorksChanged, syncWorks } from "../core/library/works-store";
+import { closeOnBackdrop } from "../core/backdrop";
 
 const ROW = 48; // px, matches --row in style.css
 const OVERSCAN = 8;
@@ -783,9 +784,7 @@ function closeDetail(): void {
   if (ui.detail.open) ui.detail.close();
 }
 ui.detailClose.addEventListener("click", closeDetail);
-ui.detail.addEventListener("click", (e) => {
-  if (e.target === ui.detail) closeDetail(); // a tap on the backdrop
-});
+closeOnBackdrop(ui.detail, closeDetail);
 ui.detail.addEventListener("close", () => {
   open = null;
   openFrom = null;
