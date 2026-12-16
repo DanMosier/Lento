@@ -410,7 +410,7 @@ class Indexer:
 
 
 UPDATE_EVERY = 300.0  # seconds between looks for updates on GitHub (--auto-update), while idle
-INBOX_CHECK = 30.0  # seconds between looks in inbox/ for pieces the app's splitter saved, to put in the To file plan
+INBOX_CHECK = 30.0  # seconds between looks in inbox/ for new PDFs to file in the library by themselves
 WAIT_CHECK = 10.0  # seconds between looks for a library folder that isn't there yet
 
 
@@ -1187,11 +1187,21 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             if not pdfs and not org_waiting and time.monotonic() >= next_inbox:
                 next_inbox = time.monotonic() + INBOX_CHECK
                 try:
-                    if organize.unplanned_inbox(lib):  # a split saved from the app: show it in Library > To file
-                        with status.keepalive("organizing", "adding new pieces to the To file list"):
-                            _, n = organize.plan(lib)
-                        print(f"new files in inbox: added to the To file plan ({n} files in it)", flush=True)
-                        next_lookup = 0.0
+                    # new downloads and split pieces are filed by themselves: no one checks their names first. The
+                    # scan grade, split check and cleaned copy follow in the background jobs below.
+                    if (lib.root / organize.INBOX).is_dir() or (lib.root / organize.DOWNLOADS).is_dir():
+                        with status.keepalive("organizing", "filing new PDFs from inbox"):
+                            res = organize.auto_file(lib)
+                        for line in res["notes"]:
+                            print(f"inbox: {line}", flush=True)
+                        for dest in res["moved"]:
+                            print(f"inbox: filed {dest}", flush=True)
+                        for line in res["problems"]:
+                            print(f"inbox: not filed: {line}", flush=True)
+                        if res["moved"]:
+                            lib.write_index(f"{len(res['moved'])} new file(s) from inbox were filed")
+                            wrote = True
+                            next_scan_check = next_split_auto = next_clean = 0.0  # check the new PDFs soon
                 except OSError as e:
                     print(f"couldn't look in inbox: {e}", flush=True)
             if not told_organize:

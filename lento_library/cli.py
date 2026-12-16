@@ -956,7 +956,8 @@ def convert_pdfs(lib: Library, pdfs: list[Path], cmd: list[str], gpu: str, on_fo
             if e:
                 special.setdefault(e, []).append(pdf.name)
         held = special.pop("", [])  # not run at all: they fail below with the reason
-        as_is = [pdf.name for pdf in here if not lib.requested_engine(pdf.stem) and lib.import_choice(pdf).get("use") == "original"]
+        # poor scans are always cleaned first now: an "original" chosen in the old PDF review no longer counts
+        as_is: list[str] = []
         for e, names in sorted(special.items()):
             if stop is not None and stop.is_set():
                 break

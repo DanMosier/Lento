@@ -1,29 +1,26 @@
 /**
- * Import › Convert: queue PDFs approved in PDF review for your PC, follow the queue, and review each MusicXML.
+ * Convert: queue the library's PDFs for your PC, follow the queue, and review each MusicXML. New PDFs need no
+ * approval: the PC files them from inbox/ and checks them by itself (lento_library/organize.py auto_file).
  * The conversion itself (homr, which needs the PC's graphics card) runs there with `lento-library convert`;
  * this tab writes the small request files it picks up and shows what is waiting and what is done. It also loads the
- * library index for the whole Import screen (import/ui.ts reads it through currentIndex).
+ * library index for the whole screen.
  */
 import { $, store } from "../core/app";
 import { library, libraryChanged, onLibraryChanged, reconvertHere, requestedHere, reviewedHere } from "../core/library/connection";
 import { timed } from "../core/perf";
 import type { LibraryFile, LibraryIndex, Piece } from "../core/library/model";
-import { approvedWord, flatOut, fold, isOutOfCredits, musicxmlOf, pcOnline, pcSeen, requestName, requestNameOf, type PcStatus } from "../core/library/model";
+import { approvedWord, FLAT_CLOSED_KEY, flatOut, fold, isOutOfCredits, musicxmlOf, pcOnline, pcSeen, requestName, requestNameOf, type PcStatus } from "../core/library/model";
 import { applyPriority, buildQueue, duration, item, namesOf, tidyPriority, type Names, type QueueItem } from "./queue";
 import type { ReviewItem } from "./review";
 import { REJECT_NOTE, saveVerdict, type Verdict } from "./verdict";
-import { flagged, isFlagged, maySplit, recentlyDone, setSplit, type SplitEntry, type SplitList } from "./split-list";
-import { changeSplit, currentSplit, onSplitChanged, splitSyncNote, syncSplit } from "./split-store";
+import { maySplit } from "./split-list";
+import { currentSplit, onSplitChanged, syncSplit } from "./split-store";
 import { lastPc, secondsAgo } from "../core/pc";
-import type { Cut } from "../split/plan";
-import { initScan, openScan, renderScan } from "./split-scan-ui";
 import { scanBadge } from "./scan-grade";
-import { approvedHere, deletedHere } from "../import/approved";
-import { isApproved, sourceLabel, tidyApproved } from "../import/stage";
+import { sourceLabel } from "../import/stage";
 import { renderLive } from "./live";
 import { bindOrder, fileKeys, order, qualityRank, qualityVerdict, type Keys } from "../import/order";
 import { cropLine, openCrop } from "../import/crop";
-import { closeOnBackdrop } from "../core/backdrop";
 
 const SHOWN = 200;
 const PDF_KEYS = fileKeys<{ piece: Piece; file: LibraryFile }>();
@@ -58,14 +55,6 @@ const ui = {
   rvApprove: $<HTMLButtonElement>("cv-rv-approve"),
   rvReject: $<HTMLButtonElement>("cv-rv-reject"),
   rvRedo: $<HTMLButtonElement>("cv-rv-redo"),
-  splitOpen: $<HTMLButtonElement>("cv-split-open"),
-  split: $<HTMLDialogElement>("cv-split"),
-  splitTitle: $("cv-split-title"),
-  splitList: $<HTMLUListElement>("cv-split-list"),
-  splitNote: $("cv-split-note"),
-  originals: $("cv-originals"),
-  originalsGo: $<HTMLButtonElement>("cv-originals-go"),
-  originalsNote: $("cv-originals-note"),
   splitFile: $<HTMLInputElement>("cv-split-file"),
   pick: $("cv-pick"),
   queue: $("cv-queue"),
@@ -79,6 +68,8 @@ const ui = {
   qPickup: $<HTMLUListElement>("cv-q-pickup"),
   qRecent: $<HTMLUListElement>("cv-q-recent"),
   qFlat: $("cv-q-flat"),
+  qFlatText: $("cv-q-flat-text"),
+  qFlatX: $<HTMLButtonElement>("cv-q-flat-x"),
   qAll: $<HTMLButtonElement>("cv-q-all"),
   qNone: $<HTMLButtonElement>("cv-q-none"),
   qRemove: $<HTMLButtonElement>("cv-q-remove"),
@@ -162,11 +153,11 @@ function checkRow(it: Item, sel: Map<string, Item>, sub: string, onChange: () =>
   crop.title = "Crop score area: choose the part of the PDF to convert";
   crop.setAttribute("aria-label", `Crop score area of ${t}`);
   crop.addEventListener("click", () => void cropFile(it));
-  // a book of several pieces: the same splitter as To split and PDF review
+  // a book of several pieces: the same splitter as the Library's "n pieces?"
   const split = Object.assign(document.createElement("button"), { type: "button", className: "cv-split", textContent: "Split" });
   split.title = "Split this PDF into separate pieces";
   split.setAttribute("aria-label", `Split ${t}`);
-  split.addEventListener("click", () => void openSplit(it.piece, it.file, { piece: it.piece.id, pdf: it.file.name, title: t }));
+  split.addEventListener("click", () => void openSplit(it.piece, it.file));
   const acts = Object.assign(document.createElement("span"), { className: "cv-row-acts" });
   acts.append(crop, split);
   row.replaceChildren(lab, acts);
@@ -197,21 +188,17 @@ function prune(sel: Map<string, Item>, offer: Item[]): void {
 function render(): void {
   if (!index) return;
   const mine = requestedHere.all();
-  const approved = approvedHere.all();
-  const gone = deletedHere.all();
-  let inReview = 0;
   const todo: Item[] = [];
   const failed: Item[] = [];
   const waiting: Item[] = [];
   let done = 0;
   for (const piece of index.pieces)
     for (const file of piece.files) {
-      if (file.kind !== "pdf" || file.name in gone) continue; // deleted in PDF review, the index not caught up yet
+      if (file.kind !== "pdf") continue;
       const xml = musicxmlOf(file);
       if (xml) done++;
       else if ((file.requested || mine.has(requestName(file))) && !removedHere.has(file.name)) waiting.push({ piece, file });
       else if (file.convert_failed) failed.push({ piece, file }); // set apart, so "Select all shown" can't pick them
-      else if (file.from !== "musescore" && !isApproved(file, approved)) inReview++; // still in PDF review
       else todo.push({ piece, file });
     }
   const q = fold(ui.search.value.trim());
@@ -224,14 +211,13 @@ function render(): void {
   updateGo();
 
   ui.counts.textContent =
-    `${todo.length} approved PDFs to convert · ${waiting.length} waiting for your PC · ${done} converted` +
+    `${todo.length} PDFs to convert · ${waiting.length} waiting for your PC · ${done} converted` +
     (failed.length ? ` · ${failed.length} failed` : "") +
-    (inReview ? ` · ${inReview} still in PDF review` : "") +
     (pickOrder.check !== "all" && todo.length ? ` · ${shown.length} match the filter` : "");
   ui.todo.replaceChildren(...allVisible.map((it) => checkRow(it, selected, label(it)[1], updateGo)));
   if (shown.length > SHOWN) ui.todo.append(li(`…and ${shown.length - SHOWN} more. Search to narrow the list.`));
   if (!todo.length)
-    ui.todo.append(li(inReview ? "Nothing approved to convert. Approve PDFs in PDF review and they show up here." : failed.length ? "Every other PDF has MusicXML." : "Every PDF in the library has MusicXML."));
+    ui.todo.append(li(failed.length ? "Every other PDF has MusicXML." : "Every PDF in the library has MusicXML."));
 
   const failedShown = order(failed.filter(match), pickOrder.sort, pickOrder.check, PDF_KEYS);
   ui.failedBox.hidden = !failed.length;
@@ -321,14 +307,19 @@ function flatBadge(why: string): HTMLSpanElement {
 /** The Queue's banner while Flat is out of credits on the PC. */
 function renderFlatFlag(): void {
   const f = flatOut(pc);
-  ui.qFlat.hidden = !f;
+  ui.qFlat.hidden = !f || (store.get<string>(FLAT_CLOSED_KEY) ?? null) === (f.since ?? "");
   if (!f) return;
   const when = f.since ? ago(f.since) : "";
-  ui.qFlat.textContent =
+  ui.qFlatText.textContent =
     `Flat is out of credits${when ? ` (ran out ${when}${f.pdf ? `, on ${item(f.pdf, names).title}` : ""})` : ""}. ` +
     "Your PC skips Flat for now: PDFs go to the next engine in Settings, and anything sent to Flat fails at once instead of waiting. " +
     "Buy a page pack at flat.io, then press Try Flat again in Settings › PDF conversion engines (your PC also notices new credits by itself within 10 minutes).";
 }
+
+ui.qFlatX.addEventListener("click", () => {
+  store.set(FLAT_CLOSED_KEY, flatOut(pc)?.since ?? "");
+  ui.qFlat.hidden = true;
+});
 
 function renderReviews(): void {
   const mine = reviewedHere.all();
@@ -344,7 +335,6 @@ function renderReviews(): void {
   const here = tidyReconvert(all);
   const todo = all.filter((it) => !verdict(it, mine, here) && !reconverting(it, here)).length;
   ui.tabReview.textContent = todo ? `Review (${todo})` : "Review";
-  renderSplitButton();
   if (ui.reviews.hidden) return;
   void timed("review-list", () => drawReviews(all, mine, here));
 }
@@ -353,7 +343,7 @@ function drawReviews(all: ReviewItem[], mine: Record<string, string>, here: Reco
   const want = ui.rvFilter.value;
   const q = fold(ui.search.value.trim());
   const l = currentSplit();
-  const toSplit = (it: ReviewItem) => !!it.pdf && isFlagged(l, it.piece.id, it.pdf.name);
+  const toSplit = (it: ReviewItem) => !!it.pdf && maySplit(l, it.piece.id, it.pdf.name, it.pdf.split_pieces);
   const hide = ui.rvNoSplit.checked;
   const v = (it: ReviewItem) => verdict(it, mine, here);
   let hidden = 0;
@@ -385,8 +375,8 @@ function drawReviews(all: ReviewItem[], mine: Record<string, string>, here: Reco
     const verdictNow = v(it);
     const badge = redo ? "reconverting" : verdictNow || (it.xml.quality === "UNRELIABLE" ? "unreliable" : it.xml.quality === "REVIEW" ? "review" : "");
     const n = it.pdf?.split_pieces ?? 0;
-    if (toSplit(it) || (it.pdf && n >= 2 && maySplit(l, it.piece.id, it.pdf.name, n)))
-      row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: "rv-badge split", textContent: toSplit(it) ? "To split" : `${n} pieces?` }));
+    if (it.pdf && n >= 2 && toSplit(it))
+      row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: "rv-badge split", textContent: `${n} pieces?` }));
     const scan = scanBadge(it.pdf);
     if (scan && scan.grade !== "good")
       row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: `rv-badge scan-${scan.grade}`, textContent: scan.label, title: scan.note }));
@@ -532,164 +522,19 @@ async function batchReconvert(): Promise<void> {
   }
 }
 
-// ---- the To split list (in the Review tab) ----
-
-function splitRow(e: SplitEntry): HTMLLIElement {
-  const done = e.state === "done";
-  const when = new Date(done ? e.at : e.flagged).toLocaleDateString();
-  const row = li(e.title, `${e.pdf} · ${done ? "split" : "flagged"} ${when}`);
-  if (done) row.className = "done";
-  const acts = Object.assign(document.createElement("span"), { className: "cv-split-acts" });
-  const btn = (text: string, aria: string, fn: () => void) => {
-    const b = Object.assign(document.createElement("button"), { type: "button", textContent: text });
-    b.setAttribute("aria-label", `${aria} ${e.title}`);
-    b.addEventListener("click", fn);
-    acts.append(b);
-  };
-  const piece = index?.pieces.find((p) => p.id === e.piece);
-  const file = piece?.files.find((f) => f.name === e.pdf);
-  if (!done && piece && file) {
-    btn("Split", "Split", () => void openSplit(piece, file, e));
-    btn("PDF", "Open the PDF of", () => void openPdf(piece, file));
-    // already converted as a whole book: split the MusicXML at bars instead (Edit MusicXML)
-    if (file.musicxml) btn("Split MusicXML", "Split the MusicXML of", () => void import("../split/xml-open").then(
-      (m) => m.editMusicXml(piece, file.musicxml!, () => changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "done"))),
-    ).catch((err) => status(`Couldn't open it: ${(err as Error).message}`, "error")));
-  }
-  if (done) btn("Undo", "Put back on the list:", () => {
-    changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "flagged"));
-    // not in the library any more: it was moved to Originals (pre-split) after the split, so ask for it back
-    if (index && !file) void library()?.originalRequest("put-back", e.piece, e.pdf).then(
-      () => status(`Your PC puts ${e.pdf} back in the library from Originals (pre-split). It shows here after the next Refresh.`),
-      (err) => status(`Couldn't ask your PC to put it back: ${(err as Error).message}`, "error"),
-    );
-  });
-  else {
-    btn("Done", "Mark as split:", () => changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "done")));
-    btn("Unflag", "Take off the list:", () => changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "off")));
-  }
-  row.append(acts);
-  return row;
-}
-
-/**
- * Opens the splitter (its own module, loaded now) on a flagged PDF, or one the PC's scan suggested (with the cuts it
- * found already in place); saving marks it done.
- */
-export async function openSplit(piece: Piece, file: LibraryFile, e: Pick<SplitEntry, "piece" | "pdf" | "title">, cuts?: Cut[]): Promise<void> {
-  const lib = library();
-  if (!lib) return;
+/** Opens the splitter on a PDF (its own module, loaded now); saving marks it split. */
+async function openSplit(piece: Piece, file: LibraryFile): Promise<void> {
   try {
-    const [{ openSplitter }, { collectPieces }] = await Promise.all([import("../split/ui"), import("../core/library/collect")]);
-    await openSplitter({
-      pdfName: file.name,
-      title: piece.title || e.title,
-      composer: piece.composer,
-      cuts,
-      load: () => lib.downloadPdf(piece, file),
-      save: (folder, files, progress) => lib.saveSplit(folder, files, progress),
-      saved: () => changeSplit((l) => setSplit(l, e.piece, e.pdf, e.title, "done")),
-      moveOriginal: () => lib.originalRequest("move", e.piece, e.pdf),
-      collect: collectPieces,
-    });
+    const { openBook } = await import("../split/open-book");
+    await openBook(piece, file);
   } catch (err) {
     status(`Couldn't open the splitter: ${(err as Error).message}`, "error");
   }
 }
 
-async function openPdf(piece: Piece, file: LibraryFile): Promise<void> {
-  const lib = library();
-  if (!lib) return;
-  const w = window.open("", "_blank"); // opened during the tap, so the browser doesn't block it
-  try {
-    const { link } = await lib.open(piece, file, false);
-    if (!link) throw new Error("no link");
-    if (w) w.location.href = link;
-    else window.open(link, "_blank");
-  } catch {
-    w?.close();
-    status("Couldn't open the PDF (offline?).", "error");
-  }
-}
-
-/** The button in the Review tab that opens the To split screen, with how many are waiting. */
-function renderSplitButton(): void {
-  const l = currentSplit();
-  const n = flagged(l).length;
-  ui.splitOpen.hidden = false; // always there: it also splits a PDF from this device
-  ui.splitOpen.textContent = n ? `To split (${n})` : "To split";
-}
-
-/** The To split screen: drawn only while it's open. */
-function renderSplit(): void {
-  if (!ui.split.open) return;
-  const l = currentSplit();
-  const todo = flagged(l);
-  const done = recentlyDone(l);
-  ui.splitTitle.textContent = todo.length ? `To split (${todo.length})` : "To split";
-  ui.splitList.replaceChildren(...todo.map(splitRow), ...done.map(splitRow));
-  if (!todo.length) ui.splitList.prepend(li(done.length ? "Nothing left to split." : "Nothing flagged. Flag a PDF from its review window."));
-  ui.splitNote.textContent = splitSyncNote();
-  renderOriginals(l);
-}
-
-// ---- originals of PDFs already split, still in the library (a one-time tidy; new splits move theirs) ----
-
-let originalsArmed = false;
-
-/** PDFs marked split whose original is still in the library index. */
-function splitOriginals(l: SplitList): SplitEntry[] {
-  if (!index) return [];
-  const have = new Set(index.pieces.flatMap((p) => p.files.map((f) => `${p.id}/${f.name}`)));
-  return Object.values(l.entries).filter((e) => e.state === "done" && have.has(`${e.piece}/${e.pdf}`));
-}
-
-function renderOriginals(l: SplitList): void {
-  const n = splitOriginals(l).length;
-  ui.originals.hidden = n === 0;
-  if (!n) originalsArmed = false;
-  ui.originalsGo.textContent = originalsArmed
-    ? `Tap again to move ${n} PDF${n === 1 ? "" : "s"}`
-    : `Move ${n} split original${n === 1 ? "" : "s"} out of the library`;
-  ui.originalsGo.classList.toggle("danger", originalsArmed);
-}
-
-ui.originalsGo.addEventListener("click", async () => {
-  const lib = library();
-  if (!lib) return;
-  const n = splitOriginals(currentSplit()).length;
-  if (!originalsArmed) {
-    originalsArmed = true; // a second tap goes ahead: moving many files at once deserves a look first
-    renderOriginals(currentSplit());
-    ui.originalsNote.textContent = `This moves the ${n} whole PDF${n === 1 ? "" : "s"} you already split, with their MusicXML, to Originals (pre-split) in your library folder. Nothing is deleted, and Undo on a row puts one back.`;
-    return;
-  }
-  originalsArmed = false;
-  ui.originalsGo.disabled = true;
-  try {
-    await lib.originalRequest("move-split");
-    ui.originalsNote.textContent = `Asked your PC to move ${n} PDF${n === 1 ? "" : "s"}. They leave the library within a minute or so; press Refresh after that.`;
-  } catch (e) {
-    ui.originalsNote.textContent = `Couldn't ask your PC: ${(e as Error).message}`;
-  } finally {
-    ui.originalsGo.disabled = false;
-    renderOriginals(currentSplit());
-  }
-});
 onSplitChanged(() => {
-  renderSplit();
-  renderScan();
   if (!ui.reviews.hidden) renderReviews();
-  else renderSplitButton();
 });
-ui.splitOpen.addEventListener("click", () => {
-  ui.split.showModal();
-  renderSplit();
-  openScan();
-});
-initScan({ index: () => index, split: (piece, file, e, cuts) => void openSplit(piece, file, e, cuts), pdf: (piece, file) => void openPdf(piece, file) });
-$("cv-split-close").addEventListener("click", () => ui.split.close());
-closeOnBackdrop(ui.split);
 
 async function openAt(list: ReviewItem[], i: number): Promise<void> {
   try {
@@ -776,10 +621,6 @@ async function load(fromDrive: boolean): Promise<void> {
     if (fromDrive) status("Loading the library from Google Drive…");
     index = fromDrive ? await lib.loadIndex() : await lib.cachedIndex();
     names = namesOf(index);
-    if (index) {
-      approvedHere.save(tidyApproved(approvedHere.all(), index.pieces));
-      deletedHere.tidy(index.pieces);
-    }
     for (const fn of indexListeners) fn();
     if (!index) status("Press Refresh to load your library from Google Drive.");
     else {
@@ -1102,7 +943,7 @@ onLibraryChanged(() => {
 let stale = true;
 const indexListeners = new Set<() => void>();
 
-/** The library index the Import screen works from (null before it is loaded). */
+/** The library index the Convert screen works from (null before it is loaded). */
 export const currentIndex = (): LibraryIndex | null => index;
 /** Called after the index is loaded or reloaded. */
 export function onIndex(fn: () => void): void {
@@ -1110,12 +951,7 @@ export function onIndex(fn: () => void): void {
 }
 /** Loads the index from Drive again (Refresh, or after the PC filed or locked something). */
 export const reloadIndex = (): Promise<void> => load(true);
-/** Approvals changed in PDF review: redraw the To convert list. */
-export function approvalsChanged(): void {
-  render();
-}
-
-/** Called when the Import screen opens: show the saved index straight away (works offline). */
+/** Called when the Convert screen opens: show the saved index straight away (works offline). */
 export function enterConvert(): void {
   updateTimers();
   if (queueVisible() && !stale) void loadPc();

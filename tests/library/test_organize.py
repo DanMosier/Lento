@@ -567,3 +567,42 @@ def test_old_plan_rows_for_corrections_drop_off(tmp_path: Path) -> None:
     org.write_csv(tmp_path / org.PLAN, org.PLAN_COLUMNS, [stale])
     path, _ = org.plan(lib)
     assert not [r for r in org.read_csv(path) if r["source"].startswith("corrections/")]
+
+
+def test_inbox_is_filed_by_itself_once_the_files_have_settled(tmp_path: Path) -> None:
+    """Import has no review step: new PDFs in inbox/ go into pieces/ on their own, with the plan's names."""
+    import time as _time
+
+    _split(tmp_path)
+    messy(tmp_path)  # files in other top folders are never filed by themselves
+    lib = Library(tmp_path)
+    t = _time.time()
+    res = org.auto_file(lib, now=t)  # just arrived: Drive may still be writing them
+    assert res["moved"] == []
+    res = org.auto_file(lib, now=t + org.SETTLE_S + 1)
+    assert sorted(res["moved"]) == ["pieces/bach_cello-suite-no-1/bach_cello-suite-no-1__score.pdf",
+                                    "pieces/bach_cello-suite-no-2/bach_cello-suite-no-2__score.pdf"]
+    assert (tmp_path / "Siklós, Albert" / "Etude.pdf").is_file()
+    assert not (tmp_path / "inbox" / "Bach Suites (split)").exists()  # emptied folders go
+    assert {r["file"] for r in lib.catalog()} >= {"bach_cello-suite-no-1__score.pdf"}
+    # the New downloads (to file) folder is filed the same way
+    (tmp_path / org.DOWNLOADS).mkdir()
+    (tmp_path / org.DOWNLOADS / "Popper - Requiem.pdf").write_bytes(b"%PDF")
+    assert org.auto_file(lib, now=t + 999)["moved"] == ["pieces/popper_requiem/popper_requiem__score.pdf"]
+    assert org.auto_file(lib, now=t + 999)["moved"] == []  # nothing left
+
+
+def test_inbox_name_clash_is_filed_beside_with_a_numbered_variant(tmp_path: Path) -> None:
+    import time as _time
+
+    (tmp_path / "pieces" / "bach_cello-suite-no-1").mkdir(parents=True)
+    (tmp_path / "pieces" / "bach_cello-suite-no-1" / "bach_cello-suite-no-1__score.pdf").write_bytes(b"%PDF")
+    (tmp_path / "inbox").mkdir()
+    (tmp_path / "inbox" / "Bach - Cello Suite No. 1.pdf").write_bytes(b"%PDF new")
+    (tmp_path / "inbox" / "Bach - Cello Suite No. 1 (1).pdf").write_bytes(b"%PDF again")
+    lib = Library(tmp_path)
+    res = org.auto_file(lib, now=_time.time() + 3600)
+    assert sorted(res["moved"]) == ["pieces/bach_cello-suite-no-1/bach_cello-suite-no-1__score-2.pdf",
+                                    "pieces/bach_cello-suite-no-1/bach_cello-suite-no-1__score-3.pdf"]
+    assert res["notes"] and not res["problems"]
+    assert (tmp_path / "pieces" / "bach_cello-suite-no-1" / "bach_cello-suite-no-1__score.pdf").read_bytes() == b"%PDF"

@@ -1,5 +1,5 @@
 /**
- * Settings › Start fresh: asks the PC to clear every approval in Import (PDF review, Convert › Review) and every
+ * Settings › Start fresh: asks the PC to clear every approval in Convert › Review and every
  * details lock, and, if ticked, to delete the MusicXML Lento's own engines made, after backing it all up
  * (lento_library/reset.py). Two taps, because it undoes a lot of approving; this device forgets its own
  * not-yet-synced verdicts too, so nothing old comes back from here.
@@ -76,11 +76,9 @@ ui.go.addEventListener("click", async () => {
     const musicxml = ui.xml.checked;
     await lib.sendRequest(freshRequest(id), { id, step: "start-fresh", verdicts: true, locks: true, musicxml, asked: new Date().toISOString() });
     reviewedHere.save({});
-    const { approvedHere } = await import("../import/approved");
-    approvedHere.save({});
     say(
       "Asked your PC. It backs up, clears them" + (musicxml ? ", deletes Lento's MusicXML" : "") +
-        " and rebuilds the library list within a minute or two while it's on. Everything then waits in Import › PDF review again.",
+        " and rebuilds the library list within a minute or two while it's on. Conversions then wait in Convert › Review again.",
     );
   } catch {
     say("Couldn't reach Google Drive. Nothing changed; try again.", "error");

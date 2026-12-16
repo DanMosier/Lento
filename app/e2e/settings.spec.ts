@@ -369,6 +369,13 @@ test("Flat out of credits: flagged under the engines, and Try Flat again tells t
     await page.locator('#set-eng-list li[data-engine="flat"]').evaluate((el) => el.scrollIntoView({ block: "start" }));
     await page.screenshot({ path: `${process.env.LENTO_SHOTS}/settings-flat-out-${info.project.name}${process.env.LENTO_DARK ? "-dark" : ""}.png` });
   }
+  // ✕ closes the box; the note by Flat in the list stays
+  await page.locator("#set-flat-x").click();
+  await expect(flag).toBeHidden();
+  await expect(page.locator('#set-eng-list li[data-engine="flat"]')).toContainText("Out of credits: skipped");
+  await page.evaluate(() => localStorage.removeItem("lento.flat.closed"));
+  await page.locator("#set-pc-check").click();
+  await expect(flag).toBeVisible();
   await page.locator("#set-flat-retry").click();
   await expect(flag).toBeHidden();
   await expect(page.locator("#set-flat-status")).toContainText("Asked your PC to use Flat again");

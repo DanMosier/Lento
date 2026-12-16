@@ -51,7 +51,10 @@ describe("library table", () => {
     const Q = P.map((p, i) => ({ ...p, discovered: ["2026-12-03T10:00:00Z", "2024-01-05T00:00:00Z", undefined, "2026-12-04T00:17:14Z"][i] }));
     expect(rows(Q, none, { by: "discovered", desc: true }).map((p) => p.id)).toEqual(["d", "a", "b", "c"]);
     expect(rows(Q, none, { by: "discovered", desc: false }).map((p) => p.id)).toEqual(["b", "a", "d", "c"]);
-    expect(cell(Q[1], "discovered")).toBe(shortDate("2024-01-05T00:00:00Z"));
+    // a PDF the PC hasn't checked yet says Importing beside its date
+    expect(cell(Q[1], "discovered")).toBe(`${shortDate("2024-01-05T00:00:00Z")} · Importing`);
+    const checked = { ...Q[1], files: Q[1].files.map((f) => ({ ...f, scan: "good", split_checked: true })) };
+    expect(cell(checked, "discovered")).toBe(shortDate("2024-01-05T00:00:00Z"));
     expect(cell(Q[1], "discovered")).toMatch(/2024/);
     expect(cell(Q[2], "discovered")).toBe("");
   });

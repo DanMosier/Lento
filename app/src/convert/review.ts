@@ -16,10 +16,8 @@ import { guardRenderer, skippedNote, takeSkipped } from "../core/osmd-safety";
 import { timed } from "../core/perf";
 import { beatAt, beatPlaces, type BeatPlace } from "../core/tap";
 import { DEFAULT_TEMPO, scoreText } from "../core/score";
-import { isFlagged, setSplit } from "./split-list";
 import { cropOf, openCrop } from "../import/crop";
 import { REJECT_NOTE, saveVerdict } from "./verdict";
-import { changeSplit, currentSplit, onSplitChanged } from "./split-store";
 import { barPage, CLEFS, hasTwoStaves, INSTRUMENTS, KEYS, measureCount, measureNumber, pageXml, serialize, setClef, setInstrument, setKey, setTempo, setTime, splitPart, staves, tempoAt, unknownParts, warnings, type Clef } from "./fixes";
 
 export interface ReviewItem {
@@ -62,7 +60,6 @@ const ui = {
   note: $<HTMLInputElement>("rv-note"),
   edit: $<HTMLButtonElement>("rv-edit"),
   drive: $<HTMLButtonElement>("rv-drive"),
-  split: $<HTMLButtonElement>("rv-split"),
   crop: $<HTMLButtonElement>("rv-crop"),
   flat: $<HTMLButtonElement>("rv-flat"),
   soundslice: $<HTMLButtonElement>("rv-soundslice"),
@@ -386,32 +383,16 @@ ui.undo.addEventListener("click", () => {
   void draw();
 });
 
-/** Shows whether the score on screen is flagged for splitting (only a PDF can be split). */
-function showSplit(): void {
+/** The PDF-only buttons (Send to Flat, Soundslice, Crop) for the score on screen. */
+function showPdfTools(): void {
   const it = items[at];
-  const on = !!it?.pdf && isFlagged(currentSplit(), it.piece.id, it.pdf.name);
-  ui.split.disabled = !it?.pdf;
   ui.flat.disabled = ui.soundslice.disabled = ui.crop.disabled = !it?.pdf;
   ui.crop.textContent = it?.pdf && cropOf(it.pdf) ? "Crop score area ✓" : "Crop score area";
   if (flatArmed && flatArmed !== it?.pdf?.name) {
     flatArmed = "";
     ui.flat.textContent = "Send to Flat";
   }
-  ui.split.setAttribute("aria-pressed", String(on));
-  ui.split.textContent = on ? "To split ✓" : "Flag for splitting";
 }
-
-function toggleSplit(): void {
-  const it = items[at];
-  if (!it?.pdf) return;
-  const pdf = it.pdf;
-  const on = isFlagged(currentSplit(), it.piece.id, pdf.name);
-  changeSplit((l) => setSplit(l, it.piece.id, pdf.name, it.piece.title, on ? "off" : "flagged"));
-  status(on ? "Taken off the To split list." : "Added to the To split list (its button is in the Review tab). Split it from there, or on your PC.");
-}
-onSplitChanged(() => {
-  if (ui.dialog.open) showSplit();
-});
 
 let flatArmed = ""; // the PDF a first press of Send to Flat was for: the second press sends it
 
@@ -500,7 +481,7 @@ async function load(i: number): Promise<void> {
   ui.found.hidden = !it.xml.quality_note;
   ui.found.removeAttribute("data-open");
   ui.fix.hidden = !canFix(it);
-  showSplit();
+  showPdfTools();
   status("Loading…");
   osmd?.clear();
   fillStaffs();
@@ -701,11 +682,10 @@ ui.crop.addEventListener("click", () => {
   const it = items[at];
   if (!it?.pdf) return;
   openCrop(it.piece, it.pdf, (said) => {
-    showSplit();
+    showPdfTools();
     status(`${said} To convert it again ${said.startsWith("Crop saved") ? "with only that part" : "in full"}, tick it in the Review list and press Reconvert.`);
   }).catch((e: Error) => status(`Couldn't open the crop window: ${e.message}`, "error"));
 });
-ui.split.addEventListener("click", toggleSplit);
 ui.flat.addEventListener("click", () => void sendToFlat());
 ui.soundslice.addEventListener("click", () => void toSoundslice());
 ui.play.addEventListener("click", () => void togglePlay());

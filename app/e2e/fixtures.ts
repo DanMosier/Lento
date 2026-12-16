@@ -204,10 +204,10 @@ export async function openScreen(page: Page, screen: (typeof SCREENS)[number]): 
 }
 
 /** Opens the Import screen on one of its three tabs. */
-export async function openImport(page: Page, stage: "new" | "review" | "convert"): Promise<void> {
+/** Opens the Convert screen (it was Import, with three tabs; Convert is all that's left). */
+export async function openImport(page: Page, _stage: "convert" = "convert"): Promise<void> {
   await openScreen(page, "convert");
-  await page.click(`#imp-tab-${stage}`);
-  await expect(page.locator(`#imp-${stage}`)).toBeVisible();
+  await expect(page.locator("#imp-convert")).toBeVisible();
 }
 
 /** Presses Home (and "Close score and go home" if Practice asks) and checks the home screen shows. */

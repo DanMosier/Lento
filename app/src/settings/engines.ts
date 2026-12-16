@@ -3,7 +3,7 @@
  * the next when a result looks wrong. Saved on this device at once, then to lento-convert.json in the library folder
  * for the PC's watcher. The rules live in core/convert-engines.ts.
  */
-import { $ } from "../core/app";
+import { $, store } from "../core/app";
 import { auth, library } from "../core/library/connection";
 import {
   ENGINE_SETTINGS_FILE,
@@ -23,12 +23,11 @@ import {
   type Fallback,
 } from "../core/convert-engines";
 import { lastPc } from "../core/pc";
-import { flatOut } from "../core/library/model";
+import { FLAT_CLOSED_KEY, flatOut } from "../core/library/model";
 
 const ui = {
   list: $<HTMLOListElement>("set-eng-list"),
   fallback: $<HTMLSelectElement>("set-eng-fallback"),
-  cleanup: $<HTMLInputElement>("set-eng-cleanup"),
   cross: $<HTMLInputElement>("set-eng-cross"),
   status: $("set-eng-status"),
   flatToken: $<HTMLInputElement>("set-flat-token"),
@@ -38,6 +37,7 @@ const ui = {
   flatFlag: $("set-flat-flag"),
   flatFlagText: $("set-flat-flag-text"),
   flatRetry: $<HTMLButtonElement>("set-flat-retry"),
+  flatX: $<HTMLButtonElement>("set-flat-x"),
 };
 
 /** In requests/: Try Flat again (lento_library/flat_state.py handle_retries). */
@@ -95,7 +95,6 @@ function render(): void {
   ui.list.replaceChildren(frag);
   renderFlatFlag();
   ui.fallback.value = current.fallback;
-  ui.cleanup.checked = current.cleanup;
   ui.cross.checked = current.crosscheck;
 }
 
@@ -144,7 +143,6 @@ function change(next: EngineSettings, focusId?: string, dir?: "up" | "down"): vo
 }
 
 ui.fallback.addEventListener("change", () => change({ ...current, fallback: ui.fallback.value as Fallback }));
-ui.cleanup.addEventListener("change", () => change({ ...current, cleanup: ui.cleanup.checked }));
 ui.cross.addEventListener("change", () => change({ ...current, crosscheck: ui.cross.checked }));
 
 function flagShown() {
@@ -160,7 +158,7 @@ function when(iso: string): string {
 /** The red box under the engine list while Flat is out of credits on the PC. */
 function renderFlatFlag(): void {
   const f = flagShown();
-  ui.flatFlag.hidden = !f;
+  ui.flatFlag.hidden = !f || (store.get<string>(FLAT_CLOSED_KEY) ?? null) === (f.since ?? "");
   if (!f) return;
   const balance = f.credits != null ? ` Flat said ${f.credits} credit${f.credits === 1 ? "" : "s"} left${f.checked ? ` at ${when(f.checked)}` : ""}.` : "";
   ui.flatFlagText.textContent =
@@ -169,6 +167,12 @@ function renderFlatFlag(): void {
     balance +
     " Your PC checks Flat's balance every 10 minutes and turns Flat back on by itself; Try Flat again does it now.";
 }
+
+// the ✕: the box goes until Flat runs out again (the "Out of credits: skipped" note by Flat stays)
+ui.flatX.addEventListener("click", () => {
+  store.set(FLAT_CLOSED_KEY, flagShown()?.since ?? "");
+  ui.flatFlag.hidden = true;
+});
 
 ui.flatRetry.addEventListener("click", async () => {
   const lib = library();

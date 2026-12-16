@@ -143,26 +143,3 @@ test("the Review window crops the PDF of a converted score, ready to reconvert",
   await expect(page.locator("#rv-status")).toContainText("press Reconvert");
   await expect(page.locator("#rv-crop")).toHaveText("Crop score area ✓");
 });
-
-test("PDF review shows a PDF's crop and clears it", async ({ page }, info) => {
-  await useFakeLibrary(page, {
-    ...IMPORT_LIBRARY,
-    pieces: IMPORT_LIBRARY.pieces.map((p) => (p.id === "popper_rhapsody" ? { ...p, files: p.files.map((f) => ({ ...f, crop: "pages 3-7 of 12 (part of page 3)" })) } : p)),
-  });
-  await usePdf(page);
-  await openImport(page, "review");
-  await page.locator("#lib-det-list .org-row", { hasText: "Popper" }).click();
-  const note = page.locator("#lib-det .det-crop-note");
-  await expect(note).toContainText("Crop: your PC converts only pages 3-7 of 12 (part of page 3) of popper_rhapsody__score.pdf");
-  await expect(page.locator("#lib-det .det-crop")).toHaveText("Crop ✓");
-  if (SHOTS) {
-    await page.locator("#lib-det .det-crop").evaluate((e) => e.scrollIntoView({ block: "center" }));
-    await page.screenshot({ path: shot("5-pdf-review", info.project.name) });
-  }
-  await note.getByRole("button", { name: "Clear crop" }).click();
-  await expect(page.locator("#lib-det-status")).toContainText("Crop cleared for Popper Rhapsody");
-  await expect(page.locator("#lib-det .det-crop-note")).toHaveCount(0);
-  expect(await savedNote(page, "popper_rhapsody", "popper_rhapsody__score.crop.json")).toMatchObject({ status: "cleared" });
-  await page.locator("#lib-det .det-crop").click();
-  await expect(page.locator("#sp-name")).toHaveText("Crop: Popper Rhapsody");
-});

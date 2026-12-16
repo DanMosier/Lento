@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryFile, Piece } from "../src/core/library/model";
-import { checkSteps, lentoConverted, pdfStage, pieceStage, sortStages, sourceLabel, tidyApproved, toApprove } from "../src/import/stage";
+import { lentoConverted, sourceLabel } from "../src/import/stage";
+import { isImporting, pieceImporting } from "../src/core/library/model";
 import { applyPriority, tidyPriority, type QueueView } from "../src/convert/queue";
 import { lastBars, parseLive } from "../src/convert/live-model";
 
@@ -8,48 +9,17 @@ import { lastBars, parseLive } from "../src/convert/live-model";
 const pdf = (name: string, extra: Partial<LibraryFile> = {}): LibraryFile => ({ name, kind: "pdf", variant: "x", ...extra });
 const piece = (id: string, files: LibraryFile[], extra: Partial<Piece> = {}): Piece => ({ id, title: id, composer: "", files, ...extra });
 
-describe("import stages", () => {
-  it("puts a PDF through checking, review, approved, converted", () => {
-    expect(pdfStage(pdf("a.pdf"), {})).toBe("checking");
-    expect(pdfStage(pdf("a.pdf", { scan: "good" }), {})).toBe("checking"); // split check still to come
-    expect(pdfStage(pdf("a.pdf", { scan: "good", split_checked: true }), {})).toBe("review");
-    expect(pdfStage(pdf("a.pdf", { scan: "good" }), {}, true)).toBe("review"); // "review them now anyway"
-    expect(pdfStage(pdf("a.pdf", { pdf_review: "approved" }), {})).toBe("approved");
-    expect(pdfStage(pdf("a.pdf"), { "a.pdf": "2026-12-12T00:00:00Z" })).toBe("approved"); // approved on this device
-    expect(pdfStage(pdf("a.pdf", { musicxml: "a.musicxml" }), {})).toBe("converted");
-    expect(pdfStage({ name: "a.musicxml", kind: "musicxml", variant: "" }, {})).toBeNull();
-  });
-
-  it("puts a piece where its least advanced PDF is", () => {
-    const p = piece("p", [pdf("a.pdf", { musicxml: "a.musicxml" }), pdf("b.pdf", { scan: "poor", split_checked: true })]);
-    expect(pieceStage(p, {})).toBe("review");
-    expect(toApprove(p, {}).map((f) => f.name)).toEqual(["b.pdf"]);
-    expect(pieceStage(piece("x", [{ name: "x.musicxml", kind: "musicxml", variant: "" }]), {})).toBe("converted");
-  });
-
-  it("sorts pieces into the tabs, newest first while checking", () => {
-    const l = sortStages(
-      [
-        piece("old", [pdf("o.pdf")], { discovered: "2026-01-01" }),
-        piece("new", [pdf("n.pdf")], { discovered: "2026-12-01" }),
-        piece("ok", [pdf("k.pdf", { pdf_review: "approved" })]),
-      ],
-      {},
-    );
-    expect(l.checking.map((p) => p.id)).toEqual(["new", "old"]);
-    expect(l.approved.map((p) => p.id)).toEqual(["ok"]);
-    expect(l.all).toHaveLength(3);
-  });
-
-  it("says which checks are done", () => {
-    expect(checkSteps(pdf("a.pdf", { scan: "poor" })).map((s) => s.done)).toEqual([true, false, false]);
-    expect(checkSteps(pdf("a.pdf", { scan: "poor", split_checked: true, cleaned: "" })).map((s) => s.done)).toEqual([true, true, true]);
-    expect(checkSteps(pdf("a.pdf", { scan: "good" }))).toHaveLength(2); // nothing to clean in a good scan
-  });
-
-  it("forgets approvals the index shows", () => {
-    const pieces = [piece("p", [pdf("a.pdf", { pdf_review: "approved" }), pdf("b.pdf")])];
-    expect(tidyApproved({ "a.pdf": "t", "b.pdf": "t", "gone.pdf": "t" }, pieces)).toEqual({ "b.pdf": "t" });
+describe("intake and sources", () => {
+  it("says a PDF is still importing until the PC has checked it", () => {
+    expect(isImporting(pdf("a.pdf"))).toBe(true);
+    expect(isImporting(pdf("a.pdf", { scan: "good" }))).toBe(true); // split check still to come
+    expect(isImporting(pdf("a.pdf", { scan: "good", split_checked: true }))).toBe(false);
+    expect(isImporting(pdf("a.pdf", { scan: "poor", split_checked: true }))).toBe(true); // cleaned copy still to come
+    expect(isImporting(pdf("a.pdf", { scan: "poor", split_checked: true, cleaned: "" }))).toBe(false); // nothing to clean
+    expect(isImporting(pdf("a.pdf", { musicxml: "a.musicxml" }))).toBe(false); // came with MusicXML
+    expect(isImporting(pdf("a.pdf", { rendered: "verovio" }))).toBe(false); // made on the PC from MusicXML
+    expect(isImporting({ name: "a.musicxml", kind: "musicxml", variant: "" })).toBe(false);
+    expect(pieceImporting(piece("p", [pdf("a.pdf", { scan: "good", split_checked: true }), pdf("b.pdf")]))).toBe(true);
   });
 
   it("labels who made a MusicXML", () => {
