@@ -534,7 +534,7 @@ def batch_lookup(lib: Library, stop: threading.Event | None = None) -> bool:
             return True
         if time.monotonic() - last[0] >= 2:
             last[:] = [time.monotonic(), bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
-                                               or split_scan.requests(lib) or originals_requests(lib) or rename_requests(lib)
+                                               or split_scan.requests(lib) or originals_requests(lib) or rename_requests(lib) or strays_requests(lib)
                                                or batch_details.requests(lib))]
         return bool(last[1])
 
@@ -565,7 +565,7 @@ def scan_for_splits(lib: Library, stop: threading.Event | None = None) -> bool:
             return True
         if time.monotonic() - last[0] >= 2:
             last[:] = [time.monotonic(), bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
-                                               or split_scan.requests(lib) or originals_requests(lib) or rename_requests(lib))]
+                                               or split_scan.requests(lib) or originals_requests(lib) or rename_requests(lib) or strays_requests(lib))]
         return bool(last[1])
 
     try:
@@ -597,7 +597,7 @@ def check_scans(lib: Library, stop: threading.Event | None = None) -> dict:
         if time.monotonic() - last[0] >= 2:
             last[:] = [time.monotonic(), bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
                                                or split_scan.requests(lib) or reset_requests(lib)
-                                               or originals_requests(lib) or rename_requests(lib))]
+                                               or originals_requests(lib) or rename_requests(lib) or strays_requests(lib))]
         return bool(last[1])
 
     try:
@@ -728,6 +728,12 @@ def originals_requests(lib: Library) -> list[Path]:
     from lento_library import originals
 
     return originals.requests(lib)
+
+
+def strays_requests(lib: Library) -> list[Path]:
+    from lento_library import strays
+
+    return strays.requests(lib)
 
 
 def rename_requests(lib: Library) -> list[Path]:
@@ -970,6 +976,18 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 wrote = handle_originals(lib, status) or wrote
             except Exception as e:  # never let it stop the watcher
                 print(f"originals: {e}", flush=True)
+            try:
+                from lento_library import strays
+
+                if strays.ensure_plan(lib):  # the first run with this code: the list to look at, nothing moved
+                    print("strays: wrote requests/stray-pieces-plan.csv (nothing moved)", flush=True)
+                for res in strays.handle_requests(lib):  # stray pieces filed from corrections/: plan, apply, undo
+                    print(f"strays {res.get('step')}: {res.get('message')}", flush=True)
+                    if res.get("moved"):
+                        lib.write_index()
+                        wrote = True
+            except Exception as e:  # never let it stop the watcher
+                print(f"strays: {e}", flush=True)
             if scanning:  # asked for in the app, so before the background jobs
                 scan_left = scan_for_splits(lib, stop)
             elif batching:  # asked for in the app too
