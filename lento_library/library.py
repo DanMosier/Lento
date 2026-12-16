@@ -321,9 +321,7 @@ class Library:
                         entry["quality"] = level
                         if note:
                             entry["quality_note"] = note
-                    review = review_status(folder / f"{p.stem}{REVIEW_SUFFIX}")
-                    if review:
-                        entry["review"] = review
+                    add_review(entry, folder / f"{p.stem}{REVIEW_SUFFIX}")
                     if p.stem in requested:  # asked to convert again (Reconvert in the app's Review tab)
                         entry["requested"] = True
                 elif p.stem in requested:
@@ -351,9 +349,7 @@ class Library:
                         entry["quality"] = level
                         if note:
                             entry["quality_note"] = note
-                    review = review_status(folder / f"{x.stem}{REVIEW_SUFFIX}")
-                    if review:
-                        entry["review"] = review
+                    add_review(entry, folder / f"{x.stem}{REVIEW_SUFFIX}")
                     files.append(entry)
             if not files:
                 continue
@@ -914,6 +910,17 @@ def review_status(path: Path) -> str:
     except (OSError, ValueError, AttributeError):
         return ""
     return status if status in ("approved", "rejected") else ""
+
+
+def add_review(entry: dict, path: Path) -> None:
+    """The score's Review verdict. MusicXML put in the library by hand (made_by "added") counts as approved without
+    a verdict: nobody converted it, so there is nothing to check against the PDF. A Reject saved in the app still
+    wins, and a file the converter graded (it has a quality report) is never taken as hand-added here."""
+    review = review_status(path)
+    if not review and entry.get("made_by") == "added" and "quality" not in entry:
+        review = "approved"
+    if review:
+        entry["review"] = review
 
 
 # MusicXML <software> names that mean one of Lento's own engines read it (older conversions have no .source.json)

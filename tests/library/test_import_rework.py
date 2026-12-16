@@ -61,6 +61,27 @@ def test_index_shows_who_made_each_score(tmp_path: Path) -> None:
     assert bach["files"][0]["made_by"] == "lento" and bach["files"][0]["engine"] == "homr"
 
 
+def test_hand_added_musicxml_is_approved_without_a_verdict(tmp_path: Path) -> None:
+    f = folder(tmp_path)
+    hand = f"{PID}__barenreiter"  # make_library's MusicXML beside the PDF: no record, no engine stamp
+    (f / f"{PID}__solo.musicxml").write_text(score("MuseScore 3.6.2"))  # a download with no PDF beside it
+    (f / f"{PID}__homr.pdf").write_bytes(b"%PDF")
+    (f / f"{PID}__homr.musicxml").write_text(score("homr"))  # converted here: still waits for Review
+    (f / f"{PID}__graded.pdf").write_bytes(b"%PDF")
+    (f / f"{PID}__graded.musicxml").write_text(score())
+    (f / f"{PID}__graded.quality.json").write_text(json.dumps({"level": "review"}))  # the converter checked it
+    files = {x["name"]: x for x in next(p for p in Library(tmp_path).index()["pieces"] if p["id"] == PID)["files"]}
+    assert files[f"{hand}.pdf"]["review"] == "approved"
+    assert files[f"{PID}__solo.musicxml"]["made_by"] == "added" and files[f"{PID}__solo.musicxml"]["review"] == "approved"
+    assert "review" not in files[f"{PID}__homr.pdf"]
+    assert "review" not in files[f"{PID}__graded.pdf"]
+    # a Reject saved in the app still wins
+    (f / f"{hand}.review.json").write_text(json.dumps({"status": "rejected"}))
+    files = {x["name"]: x for x in next(p for p in Library(tmp_path).index()["pieces"] if p["id"] == PID)["files"]}
+    assert files[f"{hand}.pdf"]["review"] == "rejected"
+    assert not (f / f"{PID}__solo.review.json").exists()  # nothing written beside the score
+
+
 # ---- Start fresh deletes only Lento's own conversions ----
 
 

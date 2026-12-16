@@ -248,13 +248,16 @@ function render(): void {
 
 // ---- the Review tab ----
 
-/** Every converted score, with the PDF it came from. MuseScore exports are exact, so they aren't listed. A PDF the PC
- * made from the MusicXML isn't a source to check against (or reconvert from), so its MusicXML is listed alone. */
+/** Every converted score, with the PDF it came from. MuseScore exports are exact, and MusicXML added by hand counts
+ * as approved (the PC's index marks it so), so neither is listed, unless a hand-added one was rejected here before.
+ * A PDF the PC made from the MusicXML isn't a source to check against (or reconvert from), so its MusicXML is listed
+ * alone. */
 function conversions(): ReviewItem[] {
   const out: ReviewItem[] = [];
   for (const piece of index?.pieces ?? [])
     for (const file of piece.files) {
       if (file.from === "musescore") continue;
+      if (file.made_by === "added" && file.review !== "rejected") continue;
       if (file.kind === "pdf" && file.musicxml && file.rendered) out.push({ piece, pdf: null, xml: musicxmlOf(file)! });
       else if (file.kind === "pdf" && file.musicxml) out.push({ piece, pdf: file, xml: musicxmlOf(file)! });
       else if (file.kind === "musicxml") out.push({ piece, pdf: null, xml: file });

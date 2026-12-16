@@ -88,18 +88,19 @@ test("Convert: To convert filters by scan, Review by the converter's check", asy
   if (SHOTS) await page.screenshot({ path: shot("3-convert-review", info.project.name) });
 });
 
-test("Convert › Review: MusicXML added by hand says Imported, a converted one Approved", async ({ page }, info) => {
+test("Convert › Review: MusicXML added by hand is left out (approved on import), a converted one is listed", async ({ page }, info) => {
   const lib = structuredClone(LIBRARY) as typeof LIBRARY;
   Object.assign(lib.pieces[0].files[0], { review: "approved", made_by: "added" }); // Bach: put in the library by hand
   Object.assign(lib.pieces[3].files[0], { review: "approved" }); // Saint-Saens: converted by Lento (homr)
   await useFakeLibrary(page, lib);
   await openImport(page, "convert");
   await page.click("#cv-tab-review");
+  await page.selectOption("#cv-rv-filter", "all");
+  const list = page.locator("#cv-rv-list");
+  await expect(list).toContainText("Saint-Saens");
+  await expect(list).not.toContainText("Bach");
   await page.selectOption("#cv-rv-filter", "approved");
-  await page.selectOption("#cv-rv-sort", "az");
-  const rows = page.locator("#cv-rv-list li");
-  await expect(rows.first().locator(".rv-badge.approved")).toHaveText("Imported");
-  await expect(rows.nth(1).locator(".rv-badge.approved")).toHaveText("Approved");
+  await expect(list.locator("li").first().locator(".rv-badge.approved")).toHaveText("Approved");
   if (SHOTS) await page.screenshot({ path: shot("4-imported", info.project.name) });
 });
 
