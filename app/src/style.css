@@ -508,6 +508,12 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .rv-badge.scan-good { color: var(--in_tune); }
 .rv-badge.scan-check { color: var(--slightly_off); }
 .rv-badge.scan-poor { color: var(--out_of_tune); }
+/* Library: a PDF's scan as a stoplight, and "(n pieces?)" beside it */
+.scan-light { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; align-self: center; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 25%, transparent); }
+.scan-light.good { background: #2f9e4f; }
+.scan-light.check { background: #e3b400; }
+.scan-light.poor { background: #d63a3a; }
+.lib-pieces { font-size: 0.9rem; }
 .cv-scan-note, .cv-split-note { display: block; color: var(--muted, inherit); opacity: 0.85; }
 #set-fresh.danger, #set-rn-apply.danger, #set-rn-undo.danger, #cv-originals-go.danger, .det-delete.danger { border-color: var(--rec); color: var(--rec); }
 .rv-send-note { flex-basis: 100%; margin: 4px 0 0; }
@@ -757,21 +763,16 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 
-/* Import: three steps in tabs (Import new PDFs, PDF review, Convert) */
-.imp-bar { align-items: stretch; flex-wrap: nowrap; gap: 6px; }
-.imp-bar #cv-refresh { flex: none; padding: 0 10px; }
-.imp-stages { flex: 1 1 auto; margin: 0; overflow-x: auto; scrollbar-width: none; border-bottom: none; min-width: 0; }
-.imp-stages button { white-space: nowrap; padding: 0 8px; flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+/* Convert (it was Import): the title bar and Refresh */
+.imp-bar { align-items: center; flex-wrap: nowrap; gap: 6px; }
+.imp-bar #cv-refresh { flex: none; padding: 0 10px; margin-left: auto; }
+.imp-title { margin: 0; }
 .imp-short { display: none; }
-.imp-count:not(:empty) { font-size: 0.75rem; min-width: 1.6em; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--ink); }
 @media (max-width: 560px) {
   .imp-long { display: none; }
   .imp-short { display: inline; }
-  .imp-stages button { padding: 0 4px; }
   .imp-bar #cv-refresh { min-width: 44px; padding: 0; font-size: 1.2rem; }
 }
-.imp-step { display: inline-grid; place-items: center; width: 1.4em; height: 1.4em; border-radius: 50%; font-size: 0.75rem; background: var(--line); color: var(--ink); flex: none; }
-.imp-stages button[aria-selected="true"] .imp-step { background: var(--accent); color: var(--bg); }
 .imp-stage[hidden] { display: none; }
 .imp-setup { margin: 8px 16px; }
 .imp-panel { width: min(760px, 100%); margin: 0 auto; }
@@ -967,10 +968,13 @@ a.button { text-decoration: none; }
 .rv-badge.eng-flat { color: var(--accent); }
 .flat-flag { margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--rec); border-left-width: 4px; border-radius: 8px; color: var(--ink); background: color-mix(in srgb, var(--rec) 8%, transparent); }
 .flat-flag[hidden] { display: none; }
+.flat-flag { position: relative; padding-right: 52px; }
+.flat-flag .flat-x { position: absolute; top: 4px; right: 4px; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 1.1rem; }
 .flat-flag p { margin: 0 0 8px; }
 .flat-flag .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .flat-flag .tools a, .flat-flag .tools button { min-height: 44px; display: inline-flex; align-items: center; }
-p.flat-flag { margin-top: 4px; }
+#cv-q-flat { margin-top: 4px; }
+#cv-q-flat p { margin: 0; }
 
 /* Settings › Batch import data */
 #set-bd-bar { width: 100%; height: 10px; }

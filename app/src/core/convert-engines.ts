@@ -65,7 +65,7 @@ export function cleanEngineSettings(raw: unknown): EngineSettings {
   off = order.filter((id) => off.includes(id));
   if (off.length >= order.length) off = off.slice(1); // at least one engine stays on
   const fallback = FALLBACKS.includes(r.fallback as Fallback) ? (r.fallback as Fallback) : "off";
-  return { order, off, fallback, crosscheck: r.crosscheck === true, cleanup: r.cleanup !== false && r.cleanup !== "off" };
+  return { order, off, fallback, crosscheck: r.crosscheck === true, cleanup: true }; // poor scans are always cleaned first (no setting since 2026-12)
 }
 
 /** The engines in use, first choice first. */

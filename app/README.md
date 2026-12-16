@@ -42,7 +42,7 @@ with follow-up questions. Claude reads the report, not the recording. Each answe
 queue PDFs (one or a batch) for MusicXML conversion on your PC.
 Scores you've opened work offline. Setup: [docs/library.md](../docs/library.md).
 
-**Split a PDF** (in Import › PDF review › To split): a PDF holding several pieces opens as a grid of its pages (the PDF's
+**Split a PDF** (Convert › Split, or "(N pieces?)" in a Library piece's window): a PDF holding several pieces opens as a grid of its pages (the PDF's
 own bookmarks are suggested first), or press **Suggest splits** to have the pages read for where pieces start: an
 indented first line, a title block, a final barline before it, large text or a tempo word. Suggestions are dashed and
 say why; nothing is cut until you save. Tapping a page opens it large: **Split at top of this page** starts a piece

@@ -620,12 +620,11 @@ def _naming_parts(parts: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def unplanned_inbox(lib: Library) -> bool:
-    """True when inbox/ holds a score file that organize-plan.csv doesn't list yet and that wasn't filed already
-    (pieces the app's splitter just saved), so the watcher can look for new files without being asked."""
+    """True when inbox/ holds a score file that organize-plan.csv doesn't list yet and
+    that wasn't filed already (new downloads, pieces the app's splitter just saved), so the watcher can look for new
+    files without being asked."""
     inbox = lib.root / INBOX
-    if not inbox.is_dir():
-        return False
-    found = [p for p in inbox.rglob("*") if p.is_file() and p.suffix.lower() in SCORE_EXT]
+    found = [p for p in inbox.rglob("*") if p.is_file() and p.suffix.lower() in SCORE_EXT] if inbox.is_dir() else []
     if not found:
         return False
     known = {r["source"] for r in read_csv(lib.root / PLAN)}
@@ -919,3 +918,80 @@ def write_csv(path: Path, columns: list[str], rows: list[dict[str, str]]) -> Non
         w.writeheader()
         w.writerows(rows)
     tmp.replace(path)
+
+
+SETTLE_S = 60.0  # a file in inbox/ untouched this long is whole (Google Drive for Desktop may still be writing it)
+
+
+def is_inbox(batch: str) -> bool:
+    """Batches filed by themselves: inbox/ and each folder in it (a split saved there, a folder of downloads)."""
+    return batch == INBOX or batch.startswith(f"{INBOX}/")
+
+
+def _resolve(lib: Library, rows: list[dict[str, str]]) -> list[str]:
+    """Makes every inbox row fileable without anyone looking at it: a "check" row (a second download, an exact
+    name clash, a scan with no name) becomes "move", with a numbered variant if its name is taken. Returns a line
+    for each row changed, for the watcher's log."""
+    taken = {(r["piece_id"], r["variant"], Path(r["source"]).suffix.lower()) for r in rows
+             if r["action"].strip().lower() == "move" and not is_inbox(r["batch"])}
+    said = []
+    for r in rows:
+        if not is_inbox(r["batch"]) or r["action"].strip().lower() == "skip":
+            continue
+        pid, base, ext = r["piece_id"].strip(), r["variant"].strip(), Path(r["source"]).suffix.lower()
+        variant, n = base, 2
+        root = re.sub(r"-\d+$", "", base) or base  # "score-2" taken: try score-3, not score-2-2
+        while (pid, variant, ext) in taken or (lib.pieces / pid / f"{pid}__{variant}{ext}").exists():
+            variant, n = f"{root}-{n}", n + 1
+        taken.add((pid, variant, ext))
+        was = r["action"].strip().lower()
+        if variant != base or was != "move":
+            why = r.get("note") or "name taken"
+            r["variant"], r["action"] = variant, "move"
+            r["note"] = "; ".join(filter(None, [r.get("note", ""), "filed automatically" + (f" as {variant}" if variant != base else "")]))
+            said.append(f"{r['source']}: {why}: filed as pieces/{pid}/{pid}__{variant}{ext}")
+    return said
+
+
+def auto_file(lib: Library, settle_s: float = SETTLE_S, now: float | None = None) -> dict:
+    """Files everything in inbox/ into pieces/ by itself, with the names the plan gives (no one checks them first):
+    plans new files, resolves clashes, then moves each inbox batch. Files still arriving (modified in the last
+    `settle_s` seconds) wait for the next look. library.json is not rebuilt here: the caller writes it once.
+    Returns {"moved": [dest...], "notes": [line...], "problems": [line...]}."""
+    import time as _time
+
+    out: dict = {"moved": [], "notes": [], "problems": []}
+    if not (lib.root / INBOX).is_dir():
+        return out
+    if unplanned_inbox(lib):
+        plan(lib)
+    path = lib.root / PLAN
+    rows = read_csv(path)
+    done = {r["source"] for r in read_csv(lib.root / LOG) if r.get("moved") == "yes"}
+    notes = _resolve(lib, rows)
+    if notes:
+        write_csv(path, PLAN_COLUMNS, rows)
+        out["notes"] += notes
+    t = _time.time() if now is None else now
+    ready: dict[str, set[str]] = {}
+    for r in rows:
+        if not is_inbox(r["batch"]) or r["action"].strip().lower() != "move" or r["source"] in done:
+            continue
+        src = lib.root / r["source"]
+        try:
+            if t - src.stat().st_mtime < settle_s:
+                continue
+        except OSError:
+            continue  # gone (moved or deleted by hand): the next plan drops it
+        ready.setdefault(r["batch"], set()).add(r["source"])
+    for batch, only in sorted(ready.items()):
+        try:
+            moved, bad = apply(lib, batch, rebuild=False, only=only)
+        except ValueError as e:
+            out["problems"].append(str(e))
+            continue
+        out["moved"] += moved
+        out["problems"] += bad
+    if out["moved"]:
+        plan(lib)  # filed rows drop out of the plan
+    return out

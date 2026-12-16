@@ -219,14 +219,14 @@ until you press it.
 
 Your PC looks every piece in the library up on [IMSLP](https://imslp.org) (and on
 [MusicBrainz](https://musicbrainz.org) when IMSLP doesn't have it, like works still in copyright), the same way it
-names new downloads in Import new PDFs. From the work's IMSLP page it suggests a fuller title and the other details:
+names new downloads in the filing plan. From the work's IMSLP page it suggests a fuller title and the other details:
 
 | Now | Suggested |
 | --- | --- |
 | Cello Sonata 3 · Beethoven | **Cello Sonata No.3 in A major, Op.69** · Ludwig van Beethoven · Op.69 · A major · 1808 · Romantic · cello, piano |
 | Cello Suite 1 Prelude · Bach | **Cello Suite No.1 in G major, BWV 1007: Prélude** (a movement keeps its name) |
 
-**Nothing changes by itself.** You approve each suggestion in the app: **Import › PDF review**.
+**Nothing changes by itself.** You take each suggestion in the app: Library › a piece › **Edit** › Import data, or Settings › Batch import data.
 
 - **Review**: pieces with something new. Tap one to see the suggestion beside what it has now ("Now: …" under each
   field), change any field, then **Use these, lock**. **Keep mine, lock** keeps what it has. "IMSLP · sure" means a
@@ -243,7 +243,7 @@ editing that column by hand.
 
 **How long it takes.** IMSLP is a volunteer site, so the PC asks it one thing a second: about 5 seconds a piece.
 The first run over a big library takes a few hours of PC time. The watcher does it by itself, 20 seconds at a time
-while it is idle (new downloads in Import new PDFs are looked up first), and carries on where it stopped after a restart or
+while it is idle (new downloads in the filing plan are looked up first), and carries on where it stopped after a restart or
 a night off. After that, only new pieces, unlocked pieces and ones you asked to check again are looked up. The
 Details window shows how far it has got.
 
@@ -340,43 +340,40 @@ details checks, the organize log and the watcher's records in requests/. Every r
 keeps changes made since under the new names. Files in a folder not named after the piece (say `notes.txt`) are left
 as they are. New pieces filed later still get ids; run the rename again to give them readable names.
 
-## Import: from a new PDF to MusicXML
+## New PDFs and Convert: from a new PDF to MusicXML
 
-The Import screen (it was Convert PDF) has a tab for each step a PDF takes:
+There is no review step for new PDFs any more (December 2026):
 
-1. **Import new PDFs**: new downloads and split pieces, named by your PC (the filing plan, see below). Press **Import
-   these** and your PC files them. Below the plan, **Checking on your PC** lists imported PDFs still being checked,
-   newest first: the scan grade, a cleaned copy for a poor scan, and the split check (does it hold several pieces?).
-   **Review them now anyway** skips the wait.
-2. **PDF review**: each checked PDF, with its scan grade, a "Cleaned copy" badge and "N pieces?" when it seems to hold
-   several. Tap one to compare its details with IMSLP, look at the **Original** and **Cleaned** PDF, choose which one to
-   convert, **Split** it (the pieces come back to Import new PDFs), then **Approve** it. Approving locks the details and
-   writes `<pdf name>.import.json` beside the PDF. Take one back from the **Approved** tab. **All pieces** is the old
-   Details window: edit, save, unlock.
-   Every piece's editor also has **Open in Drive** (the folder holding the PDF) and **Delete…**, which asks first. A
-   deleted PDF goes, with its MusicXML and review files, to **`Deleted (recoverable)/<piece_id>/`** in the library
-   folder: nothing is really deleted, and **Undo delete** (or `lento-library originals undelete PIECE/PDF`) puts it
-   back. Delete the folder in Drive yourself once you're sure.
-3. **Convert**: only approved PDFs are offered. The Queue has **Prioritize** on each waiting PDF (your PC converts it
-   right after the one it is on) and **Watch live**, which shows the page being read and, with Legato, the bars as they
-   come out. Watch live downloads only while it is open. Review is the MusicXML review, as before.
+1. **Intake, by itself.** Put new downloads in the library's `inbox/` folder or in `New downloads (to file)/` (the
+   splitter saves its pieces in `inbox/` too). About every 30 seconds the PC's watcher files each file that has been
+   left alone for a minute (so Drive has finished writing it) into `pieces/`, with the name the filing plan gives it,
+   and logs every move. A name that is already taken, a second download (`x (1).pdf`) or a scan with no name is filed
+   beside the others with a numbered variant (`score-2`) instead of waiting for you. Then the PC grades the scan,
+   checks whether it holds several pieces and makes a cleaned copy of a poor one, while it is idle.
+2. **The Library shows it.** A new piece appears at once with **Importing** beside its Found date until those checks
+   are done. In its window, a light beside the **PDF** button gives the scan grade (green good, yellow check, red bad;
+   hover or long-press for the reason), and **(N pieces?)** when the PDF seems to hold several. Tap that to open the
+   splitter.
+3. **Convert** (it was Import): every PDF without MusicXML is offered, nothing to approve first. Poor scans are always
+   cleaned before reading (the old "Clean poor scans first" setting is gone). The Queue has **Prioritize** and **Watch
+   live**; Review is the MusicXML review, as before. **Split a PDF from this device** sits beside Queue for my PC.
 
 Files the PC writes for Import:
 
 | File | What it is |
 | --- | --- |
-| `<pdf name>.import.json` | Approved in PDF review (`use`: original or cleaned copy) |
+| `<pdf name>.import.json` | Approved in the old PDF review (no longer written; old ones are still read, but "original" no longer turns cleaning off) |
 | `<score name>.source.json` | Who made a MusicXML: `lento` (with `engine`), `flat` or `soundslice`. Scores without one are worked out from their `<software>` tag; the rest count as added by hand |
 | `_cleaned/<piece>/<pdf>` and `requests/_cleaned.json` | Cleaned copies of poor scans, made while the PC is idle |
 | `requests/_live.json`, `requests/_live/` | The live view: the page being read (a small JPEG) and the bars so far |
 | `priority` in `requests/convert__<pdf>.json` | Set by Prioritize; the latest pressed goes next |
 
-Scores that already have MusicXML skip PDF review. The Review tab shows where each MusicXML came from, such as
+The Review tab shows where each MusicXML came from, such as
 "Converted by Lento (homr)" or "Added by hand".
 
 ## Originals of split PDFs
 
-Once the splitter (Import › PDF review › To split) saves the pieces of a book PDF, the whole book would still be in the
+Once the splitter (Convert › Split, or a piece's "(N pieces?)" in the Library) saves the pieces of a book PDF, the whole book would still be in the
 library: in the Library list, in Find PDFs to split, in the conversion queue. So the PC moves it to
 **`Originals (pre-split)/<piece_id>/`** in the library folder, with the files made from it (its MusicXML, review
 verdicts, fixes) and its `catalog.csv` row. Nothing in Lento reads that folder, and **nothing is ever deleted**: the
@@ -384,9 +381,7 @@ only thing removed is the piece's folder under `pieces/`, and only when the move
 
 - In the splitter, **Then move the original PDF out of the library** is ticked. Untick it to keep the book (this device
   remembers your choice). The PC does the move within a minute or so, then rebuilds `library.json`.
-- PDFs you split before this existed: To split shows **Move N split originals out of the library** while any PDF marked
-  split is still in the library. Tap it twice (the first tap says what it will do).
-- **Undo** on a split row puts the PDF back on the To split list, and if its original was moved, puts that back too.
+- To put a moved original back: `lento-library originals put-back PIECE/PDF` (see below).
 - `Originals (pre-split)/moved.csv` lists every move; `Originals (pre-split)/catalog.csv` keeps the moved catalog rows.
 
 From a terminal:
@@ -402,7 +397,7 @@ If something looks wrong, the watcher log (Settings › Your PC) has a line star
 
 ## Edit MusicXML: a new tempo from a bar, or split a book into pieces
 
-Library › a piece › Edit › **Edit MusicXML** (or **Split MusicXML** on a row of Import › To split) opens the score
+Library › a piece › Edit › **Edit MusicXML** opens the score
 large, with rows under it. Each row names a bar (type it, or tap the bar on the score; the rows' bars are highlighted):
 
 - **New BPM**: the tempo from that bar on (until the next tempo mark), the same change as Review's Tempo field.
@@ -480,7 +475,9 @@ What was looked up is kept in `organize-lookup.json`, so a file is looked up onc
 is never looked up after that. Starting the plan over looks everything up again. Rows for `exercises_` and
 `excerpts_` pieces are not looked up.
 
-**From the phone:** Import › **Import new PDFs** shows the same plan, a tab each for files to file, to check and skipped.
+**From the phone (until December 2026):** Import › **Import new PDFs** showed the same plan. The watcher now files
+`inbox/` and `New downloads (to file)/` by itself (see above), so the plan below is only for other folders and the
+terminal. What the old screen did:, a tab each for files to file, to check and skipped.
 Tap a file to change its `piece_id`, variant, composer or what to do with it; the app warns about a bad id or two
 files that would get the same name. The **PDF** and **MusicXML** tabs above a file's form show the file itself
 (the PDF in Drive's viewer, the first 8 bars of the MusicXML), so you can see which piece a badly named download is.

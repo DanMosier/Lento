@@ -124,6 +124,10 @@ export interface FlatFlag {
 /** Flat is flagged out of credits on the PC. */
 export const flatOut = (s: PcStatus | null | undefined): FlatFlag | null => (s?.flat?.out_of_credits ? s.flat : null);
 
+/** Where the ✕ on the out-of-credits box keeps which run-out was closed (its `since`): closed in Convert or Settings,
+ * it stays closed in both until Flat runs out again. The "Out of credits: skipped" note by Flat in Settings stays. */
+export const FLAT_CLOSED_KEY = "flat.closed";
+
 /** Does a conversion's failure reason say Flat ran out of credits? (flat_runner.py OUT_OF_CREDITS) */
 export const isOutOfCredits = (error: string | undefined | null): boolean => !!error && /Flat is out of credits|out of Flat credits/i.test(error);
 
@@ -276,3 +280,16 @@ export function requestName(f: LibraryFile): string {
 export function requestNameOf(pdfName: string): string {
   return `convert__${pdfName.replace(/\.pdf$/i, "")}.json`;
 }
+
+/**
+ * Still importing: a PDF the PC filed from inbox/ but hasn't finished checking (scan grade, split check, and for a
+ * poor or doubtful scan its cleaned copy). The Library shows "Importing" beside the date until it's done. PDFs that
+ * came with MusicXML, or that the PC drew from MusicXML, have nothing to check.
+ */
+export function isImporting(f: LibraryFile): boolean {
+  if (f.kind !== "pdf" || f.musicxml || f.rendered || f.from === "musescore" || f.pdf_review === "approved") return false; // approved before intake was automatic: never cleaned
+  if (!f.scan || !f.split_checked) return true;
+  return (f.scan === "check" || f.scan === "poor") && typeof f.cleaned !== "string";
+}
+
+export const pieceImporting = (p: Piece): boolean => p.files.some(isImporting);

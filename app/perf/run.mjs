@@ -338,7 +338,7 @@ try {
           composer: "Test",
           files: [{ name: `rv_${i}__x.pdf`, kind: "pdf", variant: "x", musicxml: `rv_${i}__x.musicxml`, ...(i % 2 ? { review: "rejected" } : {}) }],
         })),
-        // PDFs your PC has checked, waiting in PDF review (or approved, waiting in Convert)
+        // PDFs your PC has checked, waiting in Convert (some approved in the old PDF review)
         ...Array.from({ length: IMPORT_LIST }, (_, i) => ({
           id: `im_${i}`,
           title: `Import ${String(i).padStart(4, "0")}`,
@@ -352,23 +352,29 @@ try {
   ]);
   await page.goto("http://localhost:4179/");
   await waitFor("ready");
+  // Convert with a whole library of PDFs waiting (no approval step: every PDF without MusicXML is listed)
+  t = await now();
   await page.click('.home-card[data-go="convert"]');
-  // Import › PDF review with a whole library waiting
-  t = await now();
-  await page.click("#imp-tab-review");
-  await page.waitForSelector("#lib-det-list .det-item");
-  results["pdf-review-open-ms"] = (await now()) - t;
-  results["pdf-review-longest-block-ms"] = await longestTask(t);
+  await page.waitForSelector("#cv-todo .cv-row");
+  results["convert-open-ms"] = (await now()) - t;
+  results["convert-open-longest-block-ms"] = await longestTask(t);
   // sorting and filtering the whole list (A-Z, then only the likely wrong scans)
+  // (both choices made inside the page, so the time is the app's redraws and not two Playwright round trips)
   t = await now();
-  await page.selectOption("#lib-det-sort", "az");
-  await page.selectOption("#lib-det-check", "wrong");
-  await page.waitForSelector("#lib-det-list .det-item");
-  results["import-sort-ms"] = (await now()) - t;
+  results["import-sort-ms"] = await page.evaluate(async () => {
+    const t0 = performance.now();
+    for (const [id, v] of [["cv-sort", "za"], ["cv-check", "wrong"]]) {
+      const sel = document.getElementById(id);
+      sel.value = v;
+      sel.dispatchEvent(new Event("change"));
+    }
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+    return performance.now() - t0;
+  });
+  await page.waitForSelector("#cv-todo .cv-row");
   results["import-sort-longest-block-ms"] = await longestTask(t);
-  await page.selectOption("#lib-det-sort", "new");
-  await page.selectOption("#lib-det-check", "all");
-  await page.click("#imp-tab-convert");
+  await page.selectOption("#cv-sort", "az");
+  await page.selectOption("#cv-check", "all");
   await page.click("#cv-tab-review");
   // the Review tab's batch buttons: show and tick every rejected one (the filter changes, so the list is drawn again)
   await page.waitForSelector("#cv-rv-list .cv-rv-box");
@@ -411,17 +417,7 @@ try {
   // 8. The PDF splitter: open an 80-page book (its code and pdf.js load the first time), draw the first pages, mark
   // a piece, and make the PDFs. The page must stay responsive while pages draw.
   await page.click("#rv-close");
-  // the To split screen with the PC's scan of the whole library (this device's copy: Drive isn't reachable here)
-  await page.click("#imp-tab-review");
-  t = await now();
-  await page.click("#cv-split-open");
-  await page.waitForSelector("#cv-scan-list li");
-  results["split-scan-open-ms"] = (await now()) - t;
-  await page.click('#cv-scan-tabs [data-kind="parts"]');
-  await page.click("#cv-scan-more");
-  await page.waitForFunction(() => document.querySelectorAll("#cv-scan-list li").length === 80);
-  results["split-scan-longest-block-ms"] = await longestTask(t);
-  if (!/2,800 PDFs checked/.test((await page.textContent("#cv-scan-status")) ?? "")) errors.push(`split scan: ${await page.textContent("#cv-scan-status")}`);
+  await page.click("#cv-tab-pick");
   t = await now();
   await page.setInputFiles("#cv-split-file", join(tmp, "book.pdf"));
   await waitFor("split-open");

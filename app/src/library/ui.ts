@@ -3,7 +3,7 @@ import { $, requestOpenScore } from "../core/app";
 import { auth, cache, findLibrary, library as connect, libraryChanged, onLibraryChanged, requestedHere as requests } from "../core/library/connection";
 import { fileKey, openPieceFolder, type DriveLibrary } from "../core/library/library";
 import { store } from "../core/app";
-import { allTags, approvedWord, musicxmlOf, requestName, type LibraryFile, type LibraryIndex, type Piece } from "../core/library/model";
+import { allTags, approvedWord, isImporting, pieceImporting, musicxmlOf, requestName, type LibraryFile, type LibraryIndex, type Piece } from "../core/library/model";
 import { timed } from "../core/perf";
 import { cell, choices, COLUMNS, libraryRows, longDate, rangeIds, rowIds, rowKey, shortDate, sizeOf, type ColumnId, type Filters, type Row, type Sort } from "./table";
 import { scoreSize } from "../core/score-size";
@@ -411,7 +411,7 @@ function showDetail(p: Piece, from: string | null = null): void {
   if (size.bars || size.instruments) facts.append(el("dt", "Size"), el("dd", scoreSize(size.instruments, size.bars)));
   if (p.catalog_no) facts.append(el("dt", "Catalogue"), el("dd", p.catalog_no));
   if (p.notes) facts.append(el("dt", "Notes"), el("dd", p.notes));
-  if (p.discovered) facts.append(el("dt", "Found"), el("dd", longDate(p.discovered)));
+  if (p.discovered) facts.append(el("dt", "Found"), el("dd", longDate(p.discovered) + (pieceImporting(p) ? " · importing" : "")));
   const it = item(p);
   it.querySelector(".piece-head")?.after(listActions(p), workLine(p), facts);
   ui.detailBody.replaceChildren(it);
@@ -674,6 +674,7 @@ function item(p: Piece): HTMLLIElement {
       const b = button("PDF", undefined, (b) => void openFile(p, f, b));
       if (f.rendered) b.title = "Made on your PC from the MusicXML (not a scan)";
       row.append(b);
+      if (!f.rendered) row.append(...intake(p, f));
     }
     if (p.files.length > 1 && f.discovered) {
       const d = el("span", `found ${shortDate(f.discovered)}`, "edition-size");
@@ -694,6 +695,38 @@ function item(p: Piece): HTMLLIElement {
   }
   li.append(files);
   return li;
+}
+
+const LIGHT: Record<string, [string, string]> = { good: ["Good scan", "good"], check: ["Check scan", "check"], poor: ["Bad scan", "poor"] };
+
+/** Beside a PDF: its scan as a stoplight (green good, yellow check, red bad), "Importing" while the PC is still
+ * checking it, and "(n pieces?)" when it seems to hold several, which opens the splitter. */
+function intake(p: Piece, f: LibraryFile): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const g = f.scan ? LIGHT[f.scan] : undefined;
+  if (g) {
+    const light = el("span", undefined, `scan-light ${g[1]}`);
+    light.setAttribute("role", "img");
+    light.setAttribute("aria-label", g[0]);
+    light.title = [g[0], f.scan_note || (typeof f.likely === "number" ? `${Math.round(f.likely)}% likely to convert well` : ""), f.cleaned ? `cleaned copy: ${f.cleaned}` : ""].filter(Boolean).join(" · ");
+    out.push(light);
+  }
+  if (isImporting(f)) out.push(el("span", "Importing", "requested lib-importing"));
+  const n = f.split_pieces ?? 0;
+  if (n >= 2) {
+    const b = button(`(${n} pieces?)`, "link lib-pieces", () => void splitBook(p, f), `This PDF seems to hold ${n} pieces: open it in the splitter`);
+    out.push(b);
+  }
+  return out;
+}
+
+async function splitBook(p: Piece, f: LibraryFile): Promise<void> {
+  try {
+    const { openBook } = await import("../split/open-book");
+    await openBook(p, f);
+  } catch (e) {
+    status(`Couldn't open the splitter: ${(e as Error).message}`, "error");
+  }
 }
 
 async function openFile(p: Piece, f: LibraryFile, button: HTMLButtonElement): Promise<void> {

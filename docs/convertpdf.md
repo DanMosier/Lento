@@ -231,7 +231,7 @@ Adding an engine later: its runner here, its name in `VALID_ENGINES` (`models.py
 
 ## Crop score area (reading only part of a PDF)
 
-In the app, **Crop** beside a PDF in Import › Convert (also **Crop…** in PDF review, and **Crop score area** under
+In the app, **Crop** beside a PDF in Convert (and **Crop score area** under
 More in the Review window) opens the PDF's pages the way the splitter does. Cut between lines of music, untick the
 sections to skip and press **Save crop**. That saves a small note beside the PDF, `<pdf stem>.crop.json`. When it
 converts the PDF, the converter (`crop.py`) reads a temporary copy holding only the ticked sections, cut the same way
@@ -279,11 +279,11 @@ written until you press Split, and the original is never changed. Check the prop
 
 The pieces go to a new folder beside the PDF, or to `inbox/` for a PDF in a Lento library's `pieces/`.
 
-The app can split a PDF too, on a phone as well as the PC: in Import › PDF review › To split, press Split on a
-flagged PDF. It names the pieces and folder the same way and saves them to the library's `inbox/` in Drive. It can
+The app can split a PDF too, on a phone as well as the PC: in Convert, press Split on a
+PDF (or "(N pieces?)" in a Library piece's window). It names the pieces and folder the same way and saves them to the library's `inbox/` in Drive. It can
 suggest where pieces start (Suggest splits) and cut a page partway down, between two lines of music, like this tool.
-Within about 30 seconds the PC's watcher adds the saved pieces to Import › Import new PDFs, one batch per split PDF
-(`inbox/<name> (split)`), so they can be named and filed from the phone.
+Within about a minute and a half the PC's watcher files the saved pieces in the library by itself, one batch per split PDF
+(`inbox/<name> (split)`), with the names it gives them.
 
 ## Tests
 

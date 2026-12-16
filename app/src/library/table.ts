@@ -3,7 +3,7 @@
  * the screen only draws the rows in view (see ui.ts) and these are tested on their own.
  */
 import type { Piece } from "../core/library/model";
-import { approvedWord, matching, musicxmlOf } from "../core/library/model";
+import { approvedWord, matching, musicxmlOf, pieceImporting } from "../core/library/model";
 import { movementLabel, WORK_KEY, type WorkView } from "../core/library/works";
 
 export type ColumnId =
@@ -31,7 +31,7 @@ export const COLUMNS: Column[] = [
   { id: "bars", label: "Bars", width: 60, numeric: true },
   { id: "editions", label: "PDFs", width: 56, numeric: true },
   { id: "musicxml", label: "MusicXML", width: 96 },
-  { id: "discovered", label: "Found", width: 124, long: "Date found" },
+  { id: "discovered", label: "Found", width: 196, long: "Date found" },
 ];
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" });
@@ -94,7 +94,7 @@ export function cell(p: Piece, id: ColumnId): string {
     case "musicxml":
       return xmlState(p);
     case "discovered":
-      return shortDate(p.discovered);
+      return pieceImporting(p) ? [shortDate(p.discovered), "Importing"].filter(Boolean).join(" · ") : shortDate(p.discovered);
     default:
       return p[id] ?? "";
   }

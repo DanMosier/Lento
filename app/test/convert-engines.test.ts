@@ -54,9 +54,10 @@ describe("PDF conversion engine order (Settings)", () => {
     expect(cleanEngineSettings(engineFile(on))).toEqual(on); // turned on, it stays on
   });
 
-  it("carries the cross-check and cleanup choices to the PC", () => {
-    const s = { ...DEFAULT_ENGINES, crosscheck: true, cleanup: false };
-    expect(engineFile(s)).toMatchObject({ crosscheck: true, cleanup: "off" });
+  it("carries the cross-check choice to the PC, and always cleans poor scans", () => {
+    const s = { ...DEFAULT_ENGINES, crosscheck: true };
+    expect(engineFile(s)).toMatchObject({ crosscheck: true, cleanup: "auto" });
+    expect(cleanEngineSettings({ cleanup: "off" }).cleanup).toBe(true); // an old "off" no longer turns it off
     expect(cleanEngineSettings(engineFile(s))).toEqual(s);
     expect(describeEngines(s)).toContain("read by a second engine");
   });
