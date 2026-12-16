@@ -37,6 +37,7 @@ from typing import Any, Callable
 from lento_convertpdf.musicxml_parser import _read_musicxml_root
 
 from lento_library.library import (
+    CORRECTIONS,
     ENGINE_SOFTWARE,
     KINDS,
     MUSESCORE,
@@ -48,7 +49,7 @@ from lento_library.library import (
     review_status,
 )
 
-FOLDER = "corrections"
+FOLDER = CORRECTIONS
 RULES = "rules.json"
 OVERRIDES = "overrides.json"
 SUMMARY_JSON = "summary.json"

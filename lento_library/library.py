@@ -58,6 +58,7 @@ SOURCE_SUFFIX = ".source.json"  # <score stem>.source.json: who made the MusicXM
 RENDERED_SUFFIX = ".rendered.json"  # <pdf stem>.rendered.json: the PDF was made from its MusicXML on the PC (make_pdfs.py)
 IMPORT_SUFFIX = ".import.json"  # <pdf stem>.import.json: the PDF itself approved in the app's Import > PDF review
 CLEANED = "_cleaned"  # <library>/_cleaned/<piece_id>/<pdf name>: cleaned copies of poor scans (lento_library/clean_scans.py)
+CORRECTIONS = "corrections"  # <library>/corrections/<piece_id>/: homr learning copies (lento_library/corrections.py), not pieces
 REQUESTS = "requests"
 CHECKS_FILE = "_checks.json"  # in requests/: which version of the converter's checks the library's scores went through
 SIZES_FILE = "_sizes.json"  # in requests/: each score's instrument and bar counts, so library.json is rebuilt without re-reading them
