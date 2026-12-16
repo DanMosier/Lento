@@ -423,7 +423,7 @@ export class DriveLibrary {
   }
 
   /**
-   * Saves the pieces of a split PDF in inbox/<folder>/ (made if needed), where the PC's splitter puts them too, to
+   * Saves the pieces of a split PDF (or MusicXML) in inbox/<folder>/ (made if needed), where the PC's splitter puts them too, to
    * be filed into pieces/ like any new download. Never replaces a file already there: a clash gets " (2)" added.
    * Returns the names used and the folder's Drive link.
    */
@@ -435,8 +435,8 @@ export class DriveLibrary {
     const names: string[] = [];
     for (const f of files) {
       let name = f.name;
-      for (let k = 2; taken.has(name.toLowerCase()); k++) name = f.name.replace(/(\.pdf)?$/i, ` (${k})$1`);
-      await this.drive.putBytes(dir.id, name, f.bytes, "application/pdf");
+      for (let k = 2; taken.has(name.toLowerCase()); k++) name = f.name.replace(/(\.[a-z]+)?$/i, ` (${k})$1`);
+      await this.drive.putBytes(dir.id, name, f.bytes, /\.pdf$/i.test(name) ? "application/pdf" : "application/vnd.recordare.musicxml+xml");
       taken.add(name.toLowerCase());
       names.push(name);
       progress(names.length);

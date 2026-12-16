@@ -359,7 +359,7 @@ async function splitFlagged(page: Page): Promise<string> {
   await page.click("#rv-split");
   await page.click("#rv-close");
   await openToSplit(page);
-  await page.locator("#cv-split-list li", { hasText: name }).locator('button:has-text("Split")').click();
+  await page.locator("#cv-split-list li", { hasText: name }).locator('button:text-is("Split")').click();
   await expect(page.locator("#sp .sp-page")).toHaveCount(3, { timeout: 20_000 });
   return (await page.locator("#sp-name").textContent())!;
 }
@@ -519,7 +519,7 @@ test("Find PDFs to split asks the PC to start and stop", async ({ page }) => {
 
 test("Split on a suggestion opens the splitter with the PC's cuts in place", async ({ page }) => {
   await openScan(page);
-  await page.locator("#cv-scan-list li", { hasText: "Elgar Salut" }).locator('button:has-text("Split")').click();
+  await page.locator("#cv-scan-list li", { hasText: "Elgar Salut" }).locator('button:text-is("Split")').click();
   await expect(page.locator("#sp .sp-page")).toHaveCount(3, { timeout: 20_000 });
   await expect(page.locator("#sp-status")).toContainText("Your PC's scan suggests 3 pieces");
   await expect(page.locator("#sp-parts li")).toHaveCount(3);

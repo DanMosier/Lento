@@ -149,6 +149,16 @@ export function editPanel(p: Piece, host: EditHost, found?: Check): HTMLElement 
   box.append(ytRow);
 
   const tools = el("div", "", "org-edit-tools");
+  // Edit MusicXML: a new tempo from a bar, or split it into new pieces at chosen bars (its own window, loaded then)
+  for (const x of musicxmlNames(p))
+    tools.append(btn(musicxmlNames(p).length > 1 ? `Edit ${x}` : "Edit MusicXML", () => void (async () => {
+      try {
+        const { editMusicXml } = await import("../split/xml-open");
+        await editMusicXml(p, x);
+      } catch (e) {
+        say(`Couldn't open it: ${(e as Error).message}`, true);
+      }
+    })(), "lib-xml-edit", "Change the tempo from a bar, or split the MusicXML into new pieces at bars you choose"));
   const lookBtn = btn("Import data", () => void lookUp(), "", "Ask your PC to look this piece up on IMSLP (or MusicBrainz) now; nothing changes until you save");
   const saveBtn = btn("Save", () => void save(), "primary", "Save these details and lock them, so your PC's online check never changes them back");
   tools.append(lookBtn, saveBtn);
