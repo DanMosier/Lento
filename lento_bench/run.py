@@ -295,9 +295,9 @@ def report(run_dir: Path) -> Path:
         for d in diff:
             lines.append(f"| {d['engine']} | {d['group']} | {d['pages']} | {d['pieces']} | {_fmt(d['strict_f1'])} | "
                          f"{d['strict_ci']} |")
-    fails = [r for r in rows if r.get("status") == "failed"]
+    fails = [r for r in rows if r.get("status") == "failed" or r.get("score_error")]
     if fails:
-        lines += ["", "## Failures", ""] + [f"- {r['engine']} on {r['item']}: {r.get('detail', '')}" for r in fails[:80]]
+        lines += ["", "## Failures", ""] + [f"- {r['engine']} on {r['item']}: {r.get('detail') or r.get('score_error', '')}" for r in fails[:80]]
     md = run_dir / "summary.md"
     md.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return md

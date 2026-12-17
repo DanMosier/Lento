@@ -22,6 +22,23 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "synthetic"
 WALTZ = FIXTURES / "synthetic_waltz"
 
 
+@pytest.fixture(autouse=True)
+def _quiet_pc(monkeypatch):
+    """What runs on this PC (a game, a busy graphics card) must not hold or fail the tests."""
+    from lento_bench import pause
+
+    monkeypatch.setattr(pause, "game_running", lambda folders: None)
+    monkeypatch.setattr(pause, "gpu_busy", lambda: None)
+
+
+def test_launchers_are_not_games():
+    from lento_bench.pause import GAME_FOLDERS, match_game
+
+    folder = "C:\\Steam\\steamapps\\common\\Waves\\"
+    assert match_game([folder + "launcher_main.exe", folder + "web\\msedgewebview2.exe"], list(GAME_FOLDERS)) is None
+    assert match_game([folder + "Client-Win64-Shipping.exe"], list(GAME_FOLDERS)) == "Client-Win64-Shipping.exe"
+
+
 def test_token_lengths():
     assert length("4") == 1
     assert length("8.") == pytest.approx(0.75)
@@ -65,6 +82,19 @@ def test_degrade_is_repeatable(tmp_path):
     other = degrade_pdf(pdf, tmp_path / "c" / "synthetic_waltz.pdf", seed="another piece")
     assert other.read_bytes() != one.read_bytes()
     assert pages.page_count(one) == pages.page_count(pdf)
+
+
+def test_sideways_photos_are_turned(tmp_path):
+    from PIL import Image
+
+    photo = tmp_path / "score.jpg"
+    exif = Image.Exif()
+    exif[0x0112] = 6  # as an iPhone held upright saves it
+    Image.new("RGB", (40, 30), "white").save(photo, exif=exif)
+    copy = pages.upright_copy(photo, tmp_path / "work")
+    with Image.open(copy) as im:
+        assert im.size == (30, 40) and im.getexif().get(0x0112, 1) == 1
+    assert copy != photo
 
 
 def test_cello_names():

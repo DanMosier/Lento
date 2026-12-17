@@ -152,10 +152,13 @@ def run(engine: Engine, source: Path, target: Path, page_count: int = 1, keep_lo
     start = time.monotonic()
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
-        if engine.kind == "lento":
-            result = _run_lento(engine, source, target)
-        else:
-            result = _run_cli(engine, source, target, page_count, should_stop)
+        with tempfile.TemporaryDirectory(prefix="bench_page_", ignore_cleanup_errors=True) as tmp:
+            if source.suffix.lower() != ".pdf":
+                source = pages.upright_copy(source, Path(tmp))
+            if engine.kind == "lento":
+                result = _run_lento(engine, source, target)
+            else:
+                result = _run_cli(engine, source, target, page_count, should_stop)
     except Exception as exc:  # noqa: BLE001 - one engine failing must not stop the run
         result = Result("failed", 0.0, None, f"{type(exc).__name__}: {exc}")
     result.seconds = round(time.monotonic() - start, 1)
