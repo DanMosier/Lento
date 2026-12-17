@@ -16,6 +16,7 @@ import csv
 import datetime
 import json
 import shutil
+import time
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -27,11 +28,32 @@ from .score import score
 from .sets import Item, bench_dir, load_manifest, select
 
 RESULTS = "results.jsonl"
+PAUSE = "PAUSE"  # while this file is in the benchmark folder, a run waits before its next reading
+PAUSE_CHECK_SEC = 5
 BASELINE = "homr-lento"  # what Lento uses today: every other engine is compared with it page for page
 
 
 def runs_dir(root: Path | None = None) -> Path:
     return (root or bench_dir()) / "runs"
+
+
+def set_paused(paused: bool, root: Path | None = None) -> None:
+    flag = (root or bench_dir()) / PAUSE
+    if paused:
+        flag.parent.mkdir(parents=True, exist_ok=True)
+        flag.touch()
+    else:
+        flag.unlink(missing_ok=True)
+
+
+def wait_while_paused(root: Path, log: Callable[[str], None] = print) -> None:
+    """Holds a run between two readings; no engine is running then, so the graphics card is free."""
+    if not (root / PAUSE).exists():
+        return
+    log("Paused. Carry on with: lento-bench resume")
+    while (root / PAUSE).exists():
+        time.sleep(PAUSE_CHECK_SEC)
+    log("Carrying on.")
 
 
 def new_run_name() -> str:
@@ -114,6 +136,7 @@ def run(engine_names: Iterable[str] | None = None, sets: Iterable[str] | None = 
                 if engine.single_part and "single-part" not in item.flags:
                     row.update(status="skipped", detail="reads one part only; this score has several")
                 else:
+                    wait_while_paused(root, log)
                     target = run_dir / engine.name / item.set / f"{item.name}.musicxml"
                     res = eng.run(engine, root / item.source, target, item.pages)
                     row.update(status=res.status, seconds=res.seconds, detail=res.detail)

@@ -195,3 +195,23 @@ def test_cluster_intervals_count_pieces():
             for e in ("new", "homr-lento") for i, v in enumerate([0.5, 0.6, 0.7, 0.8])]
     gap = paired_gap(rows, "new", "homr-lento")
     assert gap["gap"] == pytest.approx(0.1) and gap["low"] > 0
+
+
+def test_pause_holds_until_resume(tmp_path, monkeypatch):
+    from lento_bench.cli import main
+
+    lines: list[str] = []
+    runner.wait_while_paused(tmp_path, lines.append)
+    assert lines == []  # not paused: straight on
+    main(["--bench", str(tmp_path), "pause"])
+    assert (tmp_path / runner.PAUSE).exists()
+    naps = []
+
+    def nap(_):
+        naps.append(1)
+        if len(naps) == 3:
+            main(["--bench", str(tmp_path), "resume"])
+
+    monkeypatch.setattr(runner.time, "sleep", nap)
+    runner.wait_while_paused(tmp_path, lines.append)
+    assert len(naps) == 3 and len(lines) == 2

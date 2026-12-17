@@ -56,6 +56,16 @@ Open PowerShell in `D:\Coding\Lento`.
    .\.venv\Scripts\python -m lento_bench.cli run --quick --name 2026-12-17_2100
    ```
 
+   To pause a run and free the graphics card, from any PowerShell window in this folder:
+
+   ```powershell
+   .\.venv\Scripts\python -m lento_bench.cli pause
+   .\.venv\Scripts\python -m lento_bench.cli resume
+   ```
+
+   It stops after the piece it is reading (a long score can take a while) and waits until you resume. To stop at
+   once, press Ctrl+C in the run's window and carry on later with `--name`; only the piece it was on is read again.
+
 4. **Read the report**: `D:\Coding\datasets\lento-benchmark\runs\<date>\summary.md`. Print it again with
    `.\.venv\Scripts\python -m lento_bench.cli report`.
 
