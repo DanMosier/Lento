@@ -43,6 +43,7 @@ ALL_SETS = ("fixtures", "imported", "imported-scan", "photos", "quartet-cello", 
             "gregology-survey", "corrections-heldout")
 QUICK = {"fixtures": 0, "imported": 5, "imported-scan": 5, "photos": 7, "gregology-photos": 10,
          "gregology-survey": 10, "quartet-cello": 3, "corrections-heldout": 5}
+QUICK_MAX_PAGES = 10  # the quick round leaves longer scores (up to 195 pages) to the full one
 SKIP_WORDS = ("reading", "corrected", "gieblyn", "exercises_")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp")
 GREGOLOGY = "gregology/sheet-music-scanner-eval"
@@ -111,7 +112,7 @@ def save_manifest(root: Path, items: list[Item]) -> None:
 
 
 def select(items: list[Item], sets: Iterable[str] | None = None, quick: bool = False) -> list[Item]:
-    """The items to run: chosen sets, and with quick only the first few of each (always the same few)."""
+    """The items to run: chosen sets, and with quick only the first few short ones of each (always the same few)."""
     wanted = set(sets) if sets else None
     out: list[Item] = []
     count: dict[str, int] = {}
@@ -119,6 +120,8 @@ def select(items: list[Item], sets: Iterable[str] | None = None, quick: bool = F
         if wanted and it.set not in wanted:
             continue
         if quick:
+            if it.pages > QUICK_MAX_PAGES:
+                continue
             limit = QUICK.get(it.set, 5)
             if limit and count.get(it.set, 0) >= limit:
                 continue
