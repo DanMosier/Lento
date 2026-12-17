@@ -271,9 +271,11 @@ def handle_request(lib: Library, req: dict) -> dict:
     return {"id": rid, "at": _now(), "step": step, **res}
 
 
-def handle_requests(lib: Library, on_each: Callable[[int, int], None] | None = None) -> list[dict]:
+def handle_requests(lib: Library, on_each: Callable[[int, int], None] | None = None,
+                    skip: Callable[[dict], bool] | None = None) -> list[dict]:
     """Does every request from the app, oldest first, deleting each once done; recent answers go to
-    requests/_originals.json. on_each(done, total) after each one, for the watcher's progress in the app."""
+    requests/_originals.json. on_each(done, total) after each one, for the watcher's progress in the app. A request
+    `skip` says True for stays for a later look (the watcher's, mid-batch, for the piece converting now)."""
     results = []
     todo = requests(lib)
     for i, path in enumerate(todo, 1):
@@ -287,6 +289,8 @@ def handle_requests(lib: Library, on_each: Callable[[int, int], None] | None = N
             continue
         req = req if isinstance(req, dict) else {}
         req.setdefault("id", path.stem.removeprefix(REQ_PREFIX))
+        if skip and skip(req):
+            continue
         try:
             res = handle_request(lib, req)
         except Exception as e:  # a request must never stop the watcher
