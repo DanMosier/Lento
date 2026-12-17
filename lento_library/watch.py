@@ -222,6 +222,13 @@ class Status:
             self.write("idle", [])
 
     @contextlib.contextmanager
+    def working(self, state: str, current: str, mid_batch: bool = False):
+        """keepalive() for a step, or in the middle of a conversion batch noting(), so the status keeps showing the
+        conversion (and its queue) instead of going to idle after the step."""
+        with (self.noting(current) if mid_batch else self.keepalive(state, current)):
+            yield
+
+    @contextlib.contextmanager
     def noting(self, note: str, every: float | None = None):
         """While a step that doesn't change the state runs (rebuilding library.json, also mid-batch), says what it is
         in "updating" and keeps the heartbeat going, so the app shows it instead of an old state."""
@@ -546,6 +553,7 @@ class Intake:
 
 
 UPDATE_EVERY = 300.0  # seconds between looks for updates on GitHub (--auto-update), while idle
+ASK_EVERY = 15.0  # seconds between looks at what the app asked (deletes, Details, To file...) during a conversion batch
 INBOX_CHECK = 30.0  # seconds between looks in inbox/ for new PDFs to file in the library by themselves
 WAIT_CHECK = 10.0  # seconds between looks for a library folder that isn't there yet
 
@@ -1040,17 +1048,25 @@ def index_now(job_has_more: bool, since_last_write: float) -> bool:
     return not job_has_more or since_last_write >= INDEX_EVERY
 
 
-def handle_originals(lib: Library, status: Status) -> bool:
+def handle_originals(lib: Library, status: Status, busy: str | None = None) -> bool:
     """Moves to Originals (pre-split) and piece deletes asked from the app. A batch delete can be hundreds of
     requests, so the heartbeat keeps going while they run, and library.json is written once at the end, not once
     per piece (each write rebuilds the whole index and Drive uploads it again, which held the watcher for hours and
-    swamped Drive). True when library.json was written."""
+    swamped Drive). True when library.json was written.
+
+    `busy` (in the middle of a conversion batch: the piece folder converting now, or "") keeps the requests that
+    would move it, and moves of split originals, for after the batch; the status keeps showing the conversion."""
     from lento_library import originals
 
     if not originals.requests(lib):
         return False
-    with status.keepalive("organizing", "moving and deleting pieces"):
-        results = originals.handle_requests(lib, on_each=status.progress)
+    mid = busy is not None
+
+    def later(req: dict) -> bool:
+        return mid and (req.get("step") == "move-split" or bool(busy) and str(req.get("piece") or "") == busy)
+
+    with status.working("organizing", "moving and deleting pieces", mid):
+        results = originals.handle_requests(lib, on_each=None if mid else status.progress, skip=later)
         moved = 0
         for res in results:
             print(f"originals {res.get('step')}: {res.get('message')}", flush=True)
@@ -1200,6 +1216,90 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     turn = 0  # which background job's turn it is, when several are due
     index_owed = False  # a background job changed what library.json shows, and it hasn't been written since
     last_index = time.monotonic() - INDEX_EVERY  # so the first change is written at once
+    def asks(busy: str | None = None) -> bool:
+        """Does what was asked from the app that is quick: filing new downloads (To file), Library > Details,
+        Find PDFs to split and Batch import data start/stop, Start fresh, Try Flat again, Readable names, moves and
+        deletes of pieces, stray pieces. Called in each look and, every ASK_EVERY seconds, in the middle of a
+        conversion batch (`busy` = the piece folder converting now), so a batch of hours doesn't hold them up.
+        Mid-batch, anything that would move the piece converting now waits for the batch: its deletes, a move of
+        split originals, Readable names rename/undo and Start fresh. True when library.json was written."""
+        nonlocal next_lookup
+        mid = busy is not None
+        wrote = False
+        org_waiting = organize.organize_requests(lib)
+        if org_waiting:
+            with status.working("organizing", "filing new downloads", mid):
+                org_done = organize.handle_requests(lib)
+        else:
+            org_done = []
+        for res in org_done:  # filing new downloads, asked for in the app's Library
+            print(f"organize {res.get('step')} {res.get('batch') or ''}: {res.get('message')}"
+                  + (f" ({len(res.get('problems') or [])} problem(s))" if res.get("problems") else ""), flush=True)
+            if res.get("moved"):
+                wrote = True  # apply and undo rebuild library.json
+            if res.get("step") == "plan":
+                next_lookup = 0.0  # new files to look up
+        if details_requests(lib):  # Library > Details in the app: lock, unlock, check again
+            wrote = True
+        try:
+            from lento_library import split_scan
+
+            for step in split_scan.handle_requests(lib):  # Find PDFs to split: start, stop (the scan waits for the batch)
+                print(f"split scan: {step}", flush=True)
+        except Exception as e:  # e.g. numpy not installed yet: never let it stop the watcher
+            print(f"split scan: {e}", flush=True)
+        try:
+            from lento_library import batch_details
+
+            for step in batch_details.handle_requests(lib):  # Settings > Batch import data: start, stop, clear
+                print(f"batch details: {step}", flush=True)
+        except Exception as e:  # never let it stop the watcher
+            print(f"batch details: {e}", flush=True)
+        if not mid:
+            try:
+                from lento_library import reset
+
+                for res in reset.handle_requests(lib):  # Settings > Start fresh: back up, then clear approvals and locks
+                    print(f"start fresh: {res.get('message')}", flush=True)
+                    wrote = wrote or bool(res.get("rebuilt"))
+            except Exception as e:  # never let it stop the watcher
+                print(f"start fresh: {e}", flush=True)
+        try:
+            from lento_library import flat_state
+
+            flat_state.handle_retries(lib)  # Settings > Try Flat again
+        except Exception as e:  # never let it stop the watcher
+            print(f"flat: {e}", flush=True)
+        try:
+            from lento_library import rename
+
+            if not mid:  # renaming piece folders under a running conversion would pull its folder away
+                for res in rename.handle_requests(lib):  # Settings > Readable names: plan, rename, undo
+                    print(f"rename {res.get('step')}: {res.get('message')}", flush=True)
+                    wrote = wrote or res.get("step") in ("apply", "undo")
+            # a device's saved copy of setlists, works or the split list can bring old ids back: rename them again
+            for name in rename.heal(lib):
+                print(f"rename: put the new names back into {name}", flush=True)
+        except Exception as e:  # never let it stop the watcher
+            print(f"rename: {e}", flush=True)
+        try:
+            wrote = handle_originals(lib, status, busy) or wrote
+        except Exception as e:  # never let it stop the watcher
+            print(f"originals: {e}", flush=True)
+        try:
+            from lento_library import strays
+
+            if strays.ensure_plan(lib):  # the first run with this code: the list to look at, nothing moved
+                print("strays: wrote requests/stray-pieces-plan.csv (nothing moved)", flush=True)
+            for res in strays.handle_requests(lib):  # stray pieces filed from corrections/: plan, apply, undo
+                print(f"strays {res.get('step')}: {res.get('message')}", flush=True)
+                if res.get("moved"):
+                    lib.write_index("stray pieces were filed")
+                    wrote = True
+        except Exception as e:  # never let it stop the watcher
+            print(f"strays: {e}", flush=True)
+        return wrote
+
     from lento_library import filelog
 
     filelog.start(lib.root)
@@ -1263,6 +1363,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 indexer.fp = built
 
                 halt = Halt(stop)
+                busy: list[str] = []  # the piece folder converting now
+                next_ask = [0.0]  # when to look at what the app asked again, mid-batch
 
                 def on_line(name: str, state: str, seconds: float, detail: str = "", batch: Batch = batch, halt: Halt = halt) -> None:
                     batch.line(name, state, seconds, detail)
@@ -1272,8 +1374,9 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         halt.restart = True
                         print(f"{name} is done: stopping the batch here to restart (the rest stay queued)", flush=True)
 
-                def on_folder(i: int, n: int, folder: Path, here: list[Path], batch: Batch = batch) -> None:
+                def on_folder(i: int, n: int, folder: Path, here: list[Path], batch: Batch = batch, busy: list[str] = busy) -> None:
                     indexer.dirty = indexer.dirty or i > 1  # the folder before is done and its requests cleared
+                    busy[:] = [folder.name]
                     batch.folder(i, n, folder, here)
                     mid_batch()
 
@@ -1300,7 +1403,14 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     except OSError as e:  # Drive busy for a moment: look again at the next tick
                         print(f"couldn't check for pause or cancel: {e}", flush=True)
 
-                def mid_batch() -> None:
+                def mid_batch(busy: list[str] = busy, next_ask: list[float] = next_ask) -> None:
+                    if time.monotonic() >= next_ask[0]:
+                        next_ask[0] = time.monotonic() + ASK_EVERY
+                        try:
+                            if asks(busy[0] if busy else ""):  # asked from the app: not after the whole batch
+                                indexer.last, indexer.dirty = time.monotonic(), False
+                        except Exception as e:  # noqa: BLE001 - never let it stop a conversion
+                            print(f"couldn't do what the app asked mid-batch: {e}", flush=True)
                     try:
                         intake.mid_batch()  # new PDFs in inbox/ are filed while the batch converts, not after it
                     except Exception as e:  # noqa: BLE001 - never let it stop a conversion
@@ -1355,20 +1465,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 if recheck(lib, status, stop):
                     lib.write_index("earlier scores were rechecked")
                     wrote = True
-            org_waiting = organize.organize_requests(lib)
-            if org_waiting:
-                with status.keepalive("organizing", "filing new downloads"):
-                    org_done = organize.handle_requests(lib)
-            else:
-                org_done = []
-            for res in org_done:  # filing new downloads, asked for in the app's Library
-                print(f"organize {res.get('step')} {res.get('batch') or ''}: {res.get('message')}"
-                      + (f" ({len(res.get('problems') or [])} problem(s))" if res.get("problems") else ""), flush=True)
-                if res.get("moved"):
-                    wrote = True  # apply and undo rebuild library.json
-                if res.get("step") == "plan":
-                    next_lookup = 0.0  # new files to look up
-            if not org_waiting and time.monotonic() >= next_inbox:  # also right after a conversion batch
+            wrote = asks() or wrote  # what was asked from the app: also checked in the middle of a conversion batch
+            if time.monotonic() >= next_inbox:  # also right after a conversion batch
                 next_inbox = time.monotonic() + INBOX_CHECK
                 if intake.file(status, keep=True):
                     wrote = True
@@ -1382,14 +1480,10 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         organize.write_result(lib, None)
                 except OSError as e:
                     print(f"couldn't write {organize.ORG_RESULT}: {e}", flush=True)
-            if details_requests(lib):  # Library > Details in the app: lock, unlock, check again
-                wrote = True
             scan_left = False
             try:
                 from lento_library import split_scan
 
-                for step in split_scan.handle_requests(lib):  # Convert PDF > To split > Find PDFs to split
-                    print(f"split scan: {step}", flush=True)
                 scanning = not pdfs and split_scan.wanted(lib)
             except Exception as e:  # e.g. numpy not installed yet: never let it stop the watcher
                 print(f"split scan: {e}", flush=True)
@@ -1398,56 +1492,18 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             try:
                 from lento_library import batch_details
 
-                for step in batch_details.handle_requests(lib):  # Settings > Batch import data: start, stop, clear
-                    print(f"batch details: {step}", flush=True)
                 batching = not pdfs and batch_details.wanted(lib)
             except Exception as e:  # never let it stop the watcher
                 print(f"batch details: {e}", flush=True)
             try:
-                from lento_library import reset
-
-                for res in reset.handle_requests(lib):  # Settings > Start fresh: back up, then clear approvals and locks
-                    print(f"start fresh: {res.get('message')}", flush=True)
-                    wrote = wrote or bool(res.get("rebuilt"))
-            except Exception as e:  # never let it stop the watcher
-                print(f"start fresh: {e}", flush=True)
-            try:
                 from lento_library import flat_state
 
-                # Settings > Try Flat again; and while Flat is flagged out of credits, a free look every 10 minutes
-                # at whether credits were bought (or the token changed), so the flag clears by itself
-                flat_state.handle_retries(lib)
+                # while Flat is flagged out of credits, a free look every 10 minutes at whether credits were bought
+                # (or the token changed), so the flag clears by itself
                 if not pdfs:
                     flat_state.active(lib)
             except Exception as e:  # never let it stop the watcher
                 print(f"flat: {e}", flush=True)
-            try:
-                from lento_library import rename
-
-                for res in rename.handle_requests(lib):  # Settings > Readable names: plan, rename, undo
-                    print(f"rename {res.get('step')}: {res.get('message')}", flush=True)
-                    wrote = wrote or res.get("step") in ("apply", "undo")
-                # a device's saved copy of setlists, works or the split list can bring old ids back: rename them again
-                for name in rename.heal(lib):
-                    print(f"rename: put the new names back into {name}", flush=True)
-            except Exception as e:  # never let it stop the watcher
-                print(f"rename: {e}", flush=True)
-            try:
-                wrote = handle_originals(lib, status) or wrote
-            except Exception as e:  # never let it stop the watcher
-                print(f"originals: {e}", flush=True)
-            try:
-                from lento_library import strays
-
-                if strays.ensure_plan(lib):  # the first run with this code: the list to look at, nothing moved
-                    print("strays: wrote requests/stray-pieces-plan.csv (nothing moved)", flush=True)
-                for res in strays.handle_requests(lib):  # stray pieces filed from corrections/: plan, apply, undo
-                    print(f"strays {res.get('step')}: {res.get('message')}", flush=True)
-                    if res.get("moved"):
-                        lib.write_index("stray pieces were filed")
-                        wrote = True
-            except Exception as e:  # never let it stop the watcher
-                print(f"strays: {e}", flush=True)
             if time.monotonic() >= next_rejected:
                 next_rejected = time.monotonic() + rejected_every()
                 try:
