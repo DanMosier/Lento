@@ -426,6 +426,11 @@
             <div class="cv-bar-label"><span id="cv-q-batch-text"></span><span id="cv-q-eta"></span></div>
             <progress id="cv-q-batch-bar" max="1" value="0" aria-label="Batch progress"></progress>
           </div>
+          <div class="tools cv-q-control">
+            <button id="cv-q-pause" type="button" aria-pressed="false">Pause</button>
+            <button id="cv-q-cancel-all" type="button" disabled>Cancel all</button>
+          </div>
+          <p id="cv-q-paused" class="cv-paused" role="status" hidden></p>
           <h3 class="cv-h">Converting now</h3>
           <ul id="cv-q-now" class="cv-list"></ul>
           <div id="cv-live" class="cv-live" hidden>

@@ -24,6 +24,7 @@ from typing import Callable
 
 from lento_library import filelog
 from lento_library import organize
+from lento_library import queue_control
 from lento_library.library import REQUESTS, Library
 
 STATUS = "_status.json"
@@ -102,6 +103,14 @@ class Status:
             self.data["results"] = list(old.get("results", []))[-KEEP_RESULTS:]
         except (OSError, ValueError, AttributeError):
             pass
+
+    def set_paused(self, info: dict | None, waiting: int = 0) -> None:
+        """Conversions paused from the app: `paused` {since, waiting} in the status (saved with the next write)."""
+        with self.lock:
+            if info:
+                self.data["paused"] = {**info, "waiting": waiting}
+            else:
+                self.data.pop("paused", None)
 
     def write(self, state: str, queue: list[str], current: str | None = None, **extra) -> None:
         if state in ("idle", "stopped"):
@@ -258,8 +267,11 @@ class Status:
             except Exception as e:  # the icon must never stop a conversion
                 print(f"tray icon: {e}", flush=True)
 
-    def result(self, pdf: str, ok: bool, seconds: float | None = None, error: str | None = None) -> None:
+    def result(self, pdf: str, ok: bool, seconds: float | None = None, error: str | None = None,
+               cancelled: bool = False) -> None:
         r: dict = {"pdf": pdf, "ok": ok, "at": now()}
+        if cancelled:
+            r["cancelled"] = True  # stopped from the app's Queue: shown as cancelled, not failed
         if seconds is not None:
             r["seconds"] = round(seconds, 1)
         if error and not ok:
@@ -415,9 +427,11 @@ class Halt:
     def __init__(self, stop: threading.Event | None):
         self.stop = stop
         self.restart = False
+        self.pause = False  # Pause in the app's Queue: stop now, everything stays queued
+        self.cancel: list[str] = []  # Cancel in the app's Queue: the PDFs converting now that were cancelled
 
     def is_set(self) -> bool:
-        return self.restart or (self.stop is not None and self.stop.is_set())
+        return self.restart or self.pause or bool(self.cancel) or (self.stop is not None and self.stop.is_set())
 REBUILD_FILE = "_rebuild.json"  # written by the app's Rebuild library now (Library and Settings > Your PC)
 BATCH_INDEX_EVERY = 300.0  # during a conversion batch, rebuild library.json at most this often as pieces finish
 TIMED_INDEX_EVERY = 1800.0  # and at least this often if anything else changed meanwhile
@@ -1198,6 +1212,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     next_pdfs = 0.0  # when to look for MusicXML without a PDF again
     next_headers = 0.0  # when to set scores' titles and composers from the catalog again (headers.py)
     next_learn = 0.0  # when to compare corrected scores with homr's readings again (corrections.py)
+    was_paused = False  # conversions were paused from the app at the last look (queue_control.py)
     turn = 0  # which background job's turn it is, when several are due
     index_owed = False  # a background job changed what library.json shows, and it hasn't been written since
     last_index = time.monotonic() - INDEX_EVERY  # so the first change is written at once
@@ -1307,8 +1322,18 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 except Exception as e:  # noqa: BLE001 - never let it stop the watcher
                     print(f"couldn't rebuild library.json: {e}", flush=True)
             bg_left = False  # the background job run this look (grading, cleaning, headers, PDFs) has more to do
+            for name in queue_control.take_cancels(lib):
+                print(f"cancelled from the app: {name}", flush=True)
             stems = lib.requests()
             pdfs = [p for p in (lib.pdf_for(s) for s in stems) if p]
+            hold = queue_control.paused(lib)
+            status.set_paused(hold, len(pdfs))
+            if bool(hold) != was_paused:
+                was_paused = bool(hold)
+                print(f"conversions paused from the app: {len(pdfs)} PDF(s) wait until you press Resume" if hold
+                      else "conversions resumed from the app", flush=True)
+            if hold:
+                pdfs = []  # they stay queued; background jobs carry on
             for stem in stems:  # a request for a PDF that isn't there can never succeed
                 if not lib.pdf_for(stem):
                     lib.fail_request(stem)
@@ -1355,12 +1380,28 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     batch.folder(i, n, folder, here)
                     mid_batch()
 
-                def on_tick(batch: Batch = batch) -> None:
+                def on_tick(batch: Batch = batch, halt: Halt = halt) -> None:
                     batch.tick()
+                    busy = [n for n in batch.current if n not in batch.done]
                     if not once:
-                        busy = [n for n in batch.current if n not in batch.done]
                         restarter.check(f"once {busy[0]} (converting now) is done" if busy else "after this step")
+                    control(busy, halt)
                     mid_batch()
+
+                def control(busy: list[str], halt: Halt) -> None:
+                    """Pause or Cancel pressed in the app's Queue: stop the converter now (looked at every tick)."""
+                    try:
+                        for name in queue_control.take_cancels(lib):
+                            print(f"cancelled from the app: {name}", flush=True)
+                        gone = [n for n in busy if not lib.is_requested(Path(n).stem)]
+                        if gone and not halt.cancel:
+                            halt.cancel = gone
+                            print(f"{', '.join(gone)} cancelled from the app: stopping it now", flush=True)
+                        if not halt.pause and queue_control.paused(lib):
+                            halt.pause = True
+                            print(f"paused from the app: stopping {', '.join(busy) or 'the batch'} now (it stays queued and starts over when you resume)", flush=True)
+                    except OSError as e:  # Drive busy for a moment: look again at the next tick
+                        print(f"couldn't check for pause or cancel: {e}", flush=True)
 
                 def mid_batch(busy: list[str] = busy, next_ask: list[float] = next_ask) -> None:
                     if time.monotonic() >= next_ask[0]:
@@ -1383,6 +1424,22 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                                          on_page=batch.page, on_order=batch.reorder, on_engine=batch.engine))
                 if stop and stop.is_set():
                     break
+                if (halt.pause or halt.cancel) and not halt.restart:
+                    finished = {n for n in batch.order if n in batch.done}
+                    batch.order = [n for n in batch.order if n in finished]  # the rest wait in the queue, not failed
+                    batch.finish(failed & finished)
+                    for name in halt.cancel:
+                        if name not in finished:
+                            status.result(name, False, error="Cancelled from the app", cancelled=True)
+                    from lento_library import live
+
+                    live.clear(lib)
+                    lib.write_index("the batch was stopped from the app: showing what finished")
+                    wrote = True
+                    why = "paused" if halt.pause else "cancelled"
+                    print(f"batch stopped ({why} from the app): {len(finished)} finished, the rest stay queued", flush=True)
+                    status.write("idle", [])
+                    continue
                 if halt.restart:
                     finished = {n for n in batch.order if n in batch.done}
                     batch.order = [n for n in batch.order if n in finished]  # the rest wait in the queue, not failed
