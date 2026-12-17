@@ -13,7 +13,7 @@
   .\run-tests.ps1 report       # opens the report of the last browser-test run
   .\run-tests.ps1 perf         # the speed budgets (builds the app first)
   .\run-tests.ps1 engines      # OMR engine benchmark, quick round (install-engines.ps1 first; see docs/BENCHMARK.md)
-  .\run-tests.ps1 engines-full # every engine on every test page (hours)
+  .\run-tests.ps1 engines-full # every engine on every test page (days)
 #>
 param(
   [ValidateSet("all", "unit", "python", "gui", "gui-phone", "gui-watch", "report", "perf", "engines", "engines-full")]

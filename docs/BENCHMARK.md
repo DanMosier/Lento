@@ -43,13 +43,13 @@ Open PowerShell in `D:\Coding\Lento`.
    what is missing, and tells you if a source changed instead of replacing it. That way a result from today can be
    compared with one from next year.
 
-3. **Run the quick round** (about an hour on the graphics card):
+3. **Run the quick round** (a few hours on the graphics card, as a first guess):
 
    ```powershell
    .\run-tests.ps1 engines
    ```
 
-   Or the whole thing (several hours): `.\run-tests.ps1 engines-full`. If the PC sleeps or you stop it, run the same
+   Or the whole thing (days, at about 20,000 page readings): `.\run-tests.ps1 engines-full`. Better: after the quick round, run the full sets on only the best engines with `lento-bench run --engines homr-lento <best> <second>`. If the PC sleeps or you stop it, run the same
    command with `--name` of the old run and it carries on where it stopped:
 
    ```powershell
