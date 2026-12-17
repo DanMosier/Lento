@@ -1258,6 +1258,9 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 for res in rename.handle_requests(lib):  # Settings > Readable names: plan, rename, undo
                     print(f"rename {res.get('step')}: {res.get('message')}", flush=True)
                     wrote = wrote or res.get("step") in ("apply", "undo")
+                # a device's saved copy of setlists, works or the split list can bring old ids back: rename them again
+                for name in rename.heal(lib):
+                    print(f"rename: put the new names back into {name}", flush=True)
             except Exception as e:  # never let it stop the watcher
                 print(f"rename: {e}", flush=True)
             try:

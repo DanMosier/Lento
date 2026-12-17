@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -51,7 +52,7 @@ def make(tmp_path: Path) -> Library:
         row("anonymous_la-pavane", title="La Pavane"),
     ])
     touch(lib.root / "lento-lists.json", json.dumps({"format": "lento-lists", "favorites": {BACH: {"on": True}},
-                                                     "setlists": [{"name": "Recital", "pieces": [POPPER, BACH]}]}, indent=1))
+                                                     "setlists": {"s1": {"id": "s1", "name": "Recital", "pieces": [POPPER, BACH], "created": 1, "updated": 1}}}, indent=1))
     touch(lib.root / "lento-works.json", json.dumps({"works": {"w1": {"title": "Suites", "movements": [BACH]}}}))
     touch(lib.root / REQUESTS / "_scan_check.json", json.dumps({"files": {f"{BACH}/{BACH}__score.pdf": {"grade": "good"}}}))
     touch(lib.root / REQUESTS / f"convert__{POPPER}__piano.json", json.dumps({"pdf": f"pieces/{POPPER}/{POPPER}__piano.pdf"}))
@@ -69,8 +70,12 @@ def snapshot(root: Path) -> dict[str, bytes]:
 def same(a: bytes, b: bytes, name: str) -> bool:
     if a == b:
         return True
-    if name.endswith(".json"):
-        return json.loads(a) == json.loads(b)
+    if name.endswith(".json"):  # the app's files also record the renames, for devices with older copies
+        x, y = json.loads(a), json.loads(b)
+        for d in (x, y):
+            if isinstance(d, dict):
+                d.pop("renamed", None)
+        return x == y
     return name.endswith(".csv") and a.decode("utf-8-sig").splitlines() == b.decode("utf-8-sig").splitlines()
 
 
@@ -157,7 +162,7 @@ def test_apply_renames_and_carries_every_record_over(tmp_path: Path):
     assert (BACH_NEW, f"{BACH_NEW}.pdf", "score", "yes") in cat
     assert (POPPER_NEW, f"{POPPER_NEW} [piano].pdf", "piano", "") in cat
     lists = json.loads((tmp_path / "lento-lists.json").read_text(encoding="utf-8"))
-    assert list(lists["favorites"]) == [BACH_NEW] and lists["setlists"][0]["pieces"] == [POPPER_NEW, BACH_NEW]
+    assert list(lists["favorites"]) == [BACH_NEW] and lists["setlists"]["s1"]["pieces"] == [POPPER_NEW, BACH_NEW]
     assert json.loads((tmp_path / "lento-works.json").read_text(encoding="utf-8"))["works"]["w1"]["movements"] == [BACH_NEW]
     assert list(json.loads((tmp_path / REQUESTS / "_scan_check.json").read_text(encoding="utf-8"))["files"]) == [f"{BACH_NEW}/{BACH_NEW}.pdf"]
     req = tmp_path / REQUESTS / f"convert__{POPPER_NEW} [piano].json"
@@ -184,12 +189,12 @@ def test_undo_puts_names_and_records_back_and_keeps_later_changes(tmp_path: Path
     rename.apply(lib, say=lambda s: None)
     lists = tmp_path / "lento-lists.json"  # a setlist made in the app after the rename, under the new name
     data = json.loads(lists.read_text(encoding="utf-8"))
-    data["setlists"].append({"name": "New", "pieces": [BACH_NEW]})
+    data["setlists"]["s2"] = {"id": "s2", "name": "New", "pieces": [BACH_NEW], "created": 2, "updated": 2}
     lists.write_text(json.dumps(data, indent=1), encoding="utf-8")
     res = rename.undo(lib, say=lambda s: None)
     assert res["ok"], res["message"]
     after = snapshot(tmp_path)
-    for name in (rename.LOG, rename.PLAN, "library.json", "lento-lists.json"):
+    for name in (rename.LOG, rename.PLAN, "library.json", "lento-lists.json", f"{REQUESTS}/{rename.HEALED}"):
         after.pop(name, None), before.pop(name, None)
     for name in [n for n in after if n.startswith(f"{REQUESTS}/backups/")]:
         after.pop(name)
@@ -197,7 +202,7 @@ def test_undo_puts_names_and_records_back_and_keeps_later_changes(tmp_path: Path
     for name in before:  # rewritten records may differ in layout only
         assert same(after[name], before[name], name), name
     sets = json.loads(lists.read_text(encoding="utf-8"))["setlists"]
-    assert sets == [{"name": "Recital", "pieces": [POPPER, BACH]}, {"name": "New", "pieces": [BACH]}]
+    assert [s["pieces"] for s in sets.values()] == [[POPPER, BACH], [BACH]]
     assert rename.undo(lib, say=lambda s: None)["message"] == "no rename to undo"
 
 
@@ -224,3 +229,38 @@ def test_the_app_asks_and_the_watcher_answers(tmp_path: Path):
     assert res["ok"] and (lib.pieces / BACH_NEW).is_dir()
     answers = json.loads((tmp_path / REQUESTS / rename.ANSWERS).read_text(encoding="utf-8"))["recent"]
     assert [a["id"] for a in answers] == ["a1", "a2"] and not rename.requests(lib)
+
+
+def test_a_device_copy_with_old_ids_is_healed_and_the_renames_recorded_for_the_app(tmp_path: Path):
+    lib = make(tmp_path)
+    old_lists = (tmp_path / "lento-lists.json").read_text(encoding="utf-8")
+    touch(tmp_path / "lento-split.json", json.dumps({"entries": {f"{BACH}/{BACH}__score.pdf": {
+        "piece": BACH, "pdf": f"{BACH}__score.pdf", "title": "Suite", "state": "flagged", "flagged": 1, "at": 1}}}))
+    rename.apply(lib, say=lambda s: None)
+    lists = json.loads((tmp_path / "lento-lists.json").read_text(encoding="utf-8"))
+    (batch,) = lists["renamed"]
+    assert batch["pieces"] == {BACH: BACH_NEW, POPPER: POPPER_NEW} and "files" not in batch
+    split = json.loads((tmp_path / "lento-split.json").read_text(encoding="utf-8"))
+    assert list(split["entries"]) == [f"{BACH_NEW}/{BACH_NEW}.pdf"] and split["renamed"][0]["files"][f"{BACH}__score.pdf"] == f"{BACH_NEW}.pdf"
+    # an older app on the phone writes its old copy back (old ids, no "renamed")
+    (tmp_path / "lento-lists.json").write_text(old_lists, encoding="utf-8")
+    os.utime(tmp_path / "lento-lists.json", None)
+    assert rename.heal(lib) == ["lento-lists.json"]
+    lists = json.loads((tmp_path / "lento-lists.json").read_text(encoding="utf-8"))
+    assert list(lists["favorites"]) == [BACH_NEW] and lists["setlists"]["s1"]["pieces"] == [POPPER_NEW, BACH_NEW]
+    assert lists["renamed"][0]["pieces"][BACH] == BACH_NEW
+    assert rename.heal(lib) == []  # nothing changed since: not read again
+    rename.undo(lib, say=lambda s: None)
+    lists = json.loads((tmp_path / "lento-lists.json").read_text(encoding="utf-8"))
+    assert list(lists["favorites"]) == [BACH] and [b["pieces"].get(BACH_NEW) for b in lists["renamed"]] == [None, BACH]
+
+
+def test_the_log_written_on_windows_is_read_the_same(tmp_path: Path):
+    lib = make(tmp_path)
+    rename.apply(lib, say=lambda s: None)
+    log = rename.read_log(lib)
+    for m in log["batches"][0]["moves"]:
+        m[:] = [x.replace("/", "\\") for x in m]
+    rename.save_log(lib, log)
+    assert rename.renames(lib)[0]["pieces"][BACH] == BACH_NEW
+    assert rename.undo(lib, say=lambda s: None)["ok"] and (lib.pieces / BACH).is_dir()

@@ -11,6 +11,7 @@
  * Pure functions, tested on their own.
  */
 import { fold, type Piece } from "./model";
+import { mergeRenames, parseRenames, renameIds, type RenameBatch } from "./renames";
 
 export interface Work {
   id: string;
@@ -28,6 +29,7 @@ export interface Works {
   format: "lento-works";
   version: 1;
   works: Record<string, Work>;
+  renamed?: RenameBatch[]; // pieces the PC renamed (renames.ts), applied to both copies before merging
 }
 
 export const WORKS_FILE = "lento-works.json";
@@ -52,18 +54,32 @@ export function parseWorks(raw: unknown): Works {
       ...(w.deleted ? { deleted: true } : {}),
     };
   }
+  const renamed = parseRenames((r as { renamed?: unknown }).renamed);
+  if (renamed.length) out.renamed = renamed;
   return out;
 }
 
 /** Both copies together, the newer change to each work winning. */
 export function mergeWorks(a: Works, b: Works): Works {
+  const renamed = mergeRenames(a.renamed, b.renamed);
+  a = applyRenames(a, renamed);
+  b = applyRenames(b, renamed);
   const out = emptyWorks();
+  if (renamed.length) out.renamed = renamed;
   for (const id of new Set([...Object.keys(a.works), ...Object.keys(b.works)])) {
     const x = a.works[id];
     const y = b.works[id];
     out.works[id] = !x ? y : !y ? x : y.updated > x.updated ? y : x;
   }
   return out;
+}
+
+/** The works with every rename applied to their movements. */
+export function applyRenames(w: Works, renamed: RenameBatch[]): Works {
+  if (!renamed.length) return w;
+  const works: Record<string, Work> = {};
+  for (const [id, x] of Object.entries(w.works)) works[id] = { ...x, movements: renameIds(renamed, x.movements) };
+  return { ...w, works, renamed };
 }
 
 export function sameWorks(a: Works, b: Works): boolean {

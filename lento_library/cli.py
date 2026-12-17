@@ -237,6 +237,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--apply", action="store_true", help="rename as planned (without it: only the plan)")
             p.add_argument("--undo", action="store_true", help="put the last applied rename back")
             p.add_argument("--force", action="store_true", help="--apply/--undo even though the watcher seems to be running")
+            p.add_argument("--heal", action="store_true",
+                           help="put the new names back into setlists, favorites, works and the split list (the watcher does this itself)")
         if name == "strays":
             p.add_argument("--apply", action="store_true", help="move what the last plan listed to Deleted (recoverable)")
             p.add_argument("--undo", action="store_true", help="put back what the last --apply moved")
@@ -1077,6 +1079,10 @@ def rename_cmd(lib: Library, args: argparse.Namespace) -> int:
     """lento-library rename: readable "Composer - Title" names (see lento_library/rename.py)."""
     from lento_library import rename
 
+    if args.heal:
+        changed = rename.heal(lib, force=True)
+        print(f"new names put back into {', '.join(changed)}" if changed else "setlists, works and the split list already use the new names")
+        return 0
     if args.apply or args.undo:
         busy = "" if args.force else rename.watcher_busy(lib)
         if busy:

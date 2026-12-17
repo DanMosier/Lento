@@ -26,7 +26,10 @@ export interface Lists {
   version: 1;
   favorites: Record<string, Favorite>; // piece id -> state
   setlists: Record<string, Setlist>; // setlist id -> setlist
+  renamed?: RenameBatch[]; // pieces the PC renamed (renames.ts), applied to both copies before merging
 }
+
+import { mergeRenames, parseRenames, renameIds, renamePiece, type RenameBatch } from "./renames";
 
 export const LISTS_FILE = "lento-lists.json";
 
@@ -54,12 +57,31 @@ export function parseLists(raw: unknown): Lists {
       ...(s.deleted ? { deleted: true } : {}),
     };
   }
+  const renamed = parseRenames(r.renamed);
+  if (renamed.length) out.renamed = renamed;
+  return out;
+}
+
+/** The lists with every rename applied: favorites and setlist pieces under the pieces' current ids. */
+export function applyRenames(l: Lists, renamed: RenameBatch[]): Lists {
+  if (!renamed.length) return l;
+  const out: Lists = { ...emptyLists(), renamed };
+  for (const [id, f] of Object.entries(l.favorites)) {
+    const now = renamePiece(renamed, id);
+    const had = out.favorites[now];
+    if (!had || f.at > had.at) out.favorites[now] = f;
+  }
+  for (const [id, s] of Object.entries(l.setlists)) out.setlists[id] = { ...s, pieces: renameIds(renamed, s.pieces) };
   return out;
 }
 
 /** Both copies together: per piece and per setlist the newer change wins; "last played" is the later of the two. */
 export function mergeLists(a: Lists, b: Lists): Lists {
+  const renamed = mergeRenames(a.renamed, b.renamed);
+  a = applyRenames(a, renamed);
+  b = applyRenames(b, renamed);
   const out = emptyLists();
+  if (renamed.length) out.renamed = renamed;
   for (const id of new Set([...Object.keys(a.favorites), ...Object.keys(b.favorites)])) {
     const x = a.favorites[id];
     const y = b.favorites[id];
