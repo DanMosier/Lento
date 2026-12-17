@@ -43,13 +43,13 @@ Open PowerShell in `D:\Coding\Lento`.
    what is missing, and tells you if a source changed instead of replacing it. That way a result from today can be
    compared with one from next year.
 
-3. **Run the quick round** (about an hour on the graphics card):
+3. **Run the quick round** (a few hours on the graphics card, as a first guess):
 
    ```powershell
    .\run-tests.ps1 engines
    ```
 
-   Or the whole thing (several hours): `.\run-tests.ps1 engines-full`. If the PC sleeps or you stop it, run the same
+   Or the whole thing (days, at about 20,000 page readings): `.\run-tests.ps1 engines-full`. Better: after the quick round, run the full sets on only the best engines with `lento-bench run --engines homr-lento <best> <second>`. If the PC sleeps or you stop it, run the same
    command with `--name` of the old run and it carries on where it stopped:
 
    ```powershell
@@ -58,6 +58,25 @@ Open PowerShell in `D:\Coding\Lento`.
 
 4. **Read the report**: `D:\Coding\datasets\lento-benchmark\runs\<date>\summary.md`. Print it again with
    `.\.venv\Scripts\python -m lento_bench.cli report`.
+
+## Pausing
+
+The benchmark waits by itself, between pages, while:
+- a game runs: any program from a Steam, Epic, GOG or Xbox games folder. To add other folders, put
+  `{"game_folders": ["D:\\Games"]}` in `pause.json` in the benchmark folder.
+- the watcher has conversions waiting, so your scores always come first.
+- something else is using the graphics card.
+- it is outside the hours you gave with `--hours 23-7`.
+
+To pause it yourself, run `.\pause-benchmark.ps1`, and `.\resume-benchmark.ps1` to go on. From the phone, create
+`bench-pause.json` in the library's `requests` folder on Google Drive, and delete it to go on. A pause by you, from
+the phone, or a game starting stops the page being read within a few seconds. That page is read again later. Going on
+takes up to half a minute.
+
+An abrupt stop is fine too: Ctrl+C, closing the window, a crash or a power cut. It loses at most the page being read.
+Run `.\run-tests.ps1 engines --continue` (or `engines-full --continue`) and it carries on with the last run.
+
+Outside engines run at low priority, so the desktop stays responsive.
 
 ## The test sets
 
@@ -84,6 +103,33 @@ Some engines learned from some of these sets (OpenScore quartets in particular).
 - **Bars right / Parts right**: pages where the number of bars / parts matches the answer key.
 - **s/page**: seconds per page.
 - **Flagged**: pages Lento's own check would send to Review.
+
+## How sure can we be? (the 95% range)
+
+Each average comes with a 95% range. The range is worked out by piece, not by page: every page, photo or scan-like
+copy that shares one answer key counts as one piece, because an engine that trips over a piece usually trips over all
+of it. So 114 photos of 18 printed pages count as 18 pieces. With a handful of pieces the range is wide, which is the
+honest answer. It narrows as pieces are added, and fastest when they are added at every difficulty level. Adding
+more easy pieces narrows it without saying anything about the hard ones.
+
+The section **Better or worse than homr-lento** compares each engine with what Lento uses today on the same pages.
+"Clearly better" means the whole range is above 0. Worth switching means above +0.02.
+
+## How hard is each page to read?
+
+`lento-bench difficulty` lists the test pages from easiest to hardest to *read*. This is not how hard they are to
+play, and scan quality is left out. It uses the ladder from OMR research:
+
+1. **monophonic**: one voice per staff
+2. **homophonic**: chords, but every note of a chord starts and ends together
+3. **polyphonic**: two or more voices on one staff
+4. **pianoform**: voices across a grand staff
+
+On top of the level, a 0-100 score adds points for notes per bar, number of parts, tuplets, accidentals outside the
+key, ledger lines, grace notes, clef changes and hidden staves. The weights are in `lento_bench/difficulty.py`.
+They are a first guess. Once there are enough results, check which of them really predict engine mistakes, using
+`difficulty.csv` and `pages.csv`, and reweight them. The report's **By difficulty** table shows strict F1 at each
+level and in three bands (easy, medium, hard), so you can see where each engine starts to fail.
 
 `pages.csv` in the run folder has one line per page and engine, and every reading is kept beside it
 (`<engine>\<set>\<name>.musicxml` plus `.log.txt`), so you can open any one in MuseScore.

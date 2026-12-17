@@ -21,10 +21,14 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from . import engines as eng
+from . import stats
+from .difficulty import LEVELS, band
+from .pause import PausePolicy, wait_while_held
 from .score import score
 from .sets import Item, bench_dir, load_manifest, select
 
 RESULTS = "results.jsonl"
+BASELINE = "homr-lento"  # what Lento uses today: every other engine is compared with it page for page
 
 
 def runs_dir(root: Path | None = None) -> Path:
@@ -44,11 +48,15 @@ def latest_run(root: Path | None = None) -> Path | None:
 def read_results(run: Path) -> list[dict[str, Any]]:
     out = []
     try:
-        for line in (run / RESULTS).read_text(encoding="utf-8").splitlines():
+        lines = (run / RESULTS).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
             if line.strip():
                 out.append(json.loads(line))
-    except (OSError, ValueError):
-        pass
+        except ValueError:  # a line cut short by a power cut: that page is simply read again
+            continue
     return out
 
 
@@ -73,7 +81,8 @@ def _score_row(item: Item, root: Path, xml: Path) -> dict[str, Any]:
 
 def run(engine_names: Iterable[str] | None = None, sets: Iterable[str] | None = None, quick: bool = False,
         run_name: str | None = None, root: Path | None = None, cleanup: bool = True, limit: int = 0,
-        log: Callable[[str], None] = print) -> Path:
+        log: Callable[[str], None] = print, policy: PausePolicy | None = None) -> Path:
+    """policy: when to wait between pages (see lento_bench/pause.py); None never waits."""
     root = root or bench_dir()
     items = select(load_manifest(root), sets, quick)
     if limit:
@@ -112,7 +121,14 @@ def run(engine_names: Iterable[str] | None = None, sets: Iterable[str] | None = 
                     row.update(status="skipped", detail="reads one part only; this score has several")
                 else:
                     target = run_dir / engine.name / item.set / f"{item.name}.musicxml"
-                    res = eng.run(engine, root / item.source, target, item.pages)
+                    while True:
+                        if policy:
+                            wait_while_held(policy, log, run_dir / "waiting.json")
+                        res = eng.run(engine, root / item.source, target, item.pages,
+                                      should_stop=policy.should_stop if policy else None)
+                        if res.status != "interrupted":
+                            break
+                        log(f"[{step}/{total}] {engine.name} {item.key}: stopped for a pause, will read it again")
                     row.update(status=res.status, seconds=res.seconds, detail=res.detail)
                     if res.status == "ok" and res.musicxml:
                         row.update(_score_row(item, root, res.musicxml))
@@ -160,14 +176,64 @@ def summarize(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         secs = [r["seconds"] / max(1, r.get("pages", 1)) for r in rs if r.get("seconds")]
         flagged = [r for r in ok if r.get("lento_check") in ("review", "poor")]
         plus = [r["plus_lento_strict_f1"] for r in ok if r.get("plus_lento_strict_f1") is not None]
+        _, lo, hi = stats.cluster_ci([(r.get("group") or r["item"], float(r.get("strict_f1") or 0.0) if r in ok else 0.0)
+                                      for r in rs])
         out.append({
-            "engine": engine, "set": set_name, "pages": len(rs), "failed": len(rs) - len(ok),
-            "strict_f1": avg("strict_f1"), "pitch_f1": avg("pitch_f1"),
+            "engine": engine, "set": set_name, "pages": len(rs), "pieces": len({r.get("group") or r["item"] for r in rs}),
+            "failed": len(rs) - len(ok),
+            "strict_f1": avg("strict_f1"), "strict_ci": _interval(lo, hi), "pitch_f1": avg("pitch_f1"),
             "cello_strict_f1": _mean(cello), "plus_lento_strict_f1": _mean(plus),
             "bars_right": f"{sum(1 for r in bars if r['bars_out'] == r['bars_ref'])}/{len(bars)}" if bars else "",
             "parts_right": f"{sum(1 for r in ok if r.get('parts_out') == r.get('parts_ref'))}/{len(ok)}" if ok else "",
             "sec_per_page": _mean(secs), "flagged": f"{len(flagged)}/{len(ok)}" if ok else "",
         })
+    return out
+
+
+def _interval(lo: float | None, hi: float | None) -> str:
+    return f"{lo:.2f}–{hi:.2f}" if lo is not None and hi is not None else ""
+
+
+def attach(rows: list[dict[str, Any]], root: Path) -> list[dict[str, Any]]:
+    """Each result gets its page's difficulty and piece (the answer key's fingerprint) from the manifest, so old runs
+    get them too."""
+    import hashlib
+
+    items = {i.key: i for i in load_manifest(root)}
+    groups: dict[str, str] = {}
+    for r in rows:
+        it = items.get(r["item"])
+        if not it:
+            continue
+        if it.reference not in groups:
+            try:
+                groups[it.reference] = hashlib.sha1((root / it.reference).read_bytes()).hexdigest()[:12]
+            except OSError:
+                groups[it.reference] = it.name
+        r["group"] = groups[it.reference]
+        d = it.difficulty or {}
+        if "score" in d:
+            r["difficulty"] = d["score"]
+            r["level"] = d["level"]
+    return rows
+
+
+def by_difficulty(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Strict F1 per engine at each level of the ladder and each difficulty band, with intervals by piece."""
+    out = []
+    for kind, key in (("level", lambda r: f"{r['level']} {LEVELS[r['level']]}" if r.get("level") else None),
+                      ("band", lambda r: band(r["difficulty"]) if r.get("difficulty") is not None else None)):
+        groups: dict[tuple[str, str], list[tuple[str, float]]] = {}
+        for r in rows:
+            k = key(r)
+            if k is None or r.get("status") not in ("ok", "failed"):
+                continue
+            groups.setdefault((r["engine"], k), []).append((r.get("group") or r["item"], float(r.get("strict_f1") or 0.0)))
+        for (engine, k), pairs in sorted(groups.items()):
+            centre, lo, hi = stats.cluster_ci(pairs)
+            out.append({"engine": engine, "by": kind, "group": k, "pages": len(pairs),
+                        "pieces": len({g for g, _ in pairs}), "strict_f1": None if centre is None else round(centre, 3),
+                        "strict_ci": _interval(lo, hi)})
     return out
 
 
@@ -180,9 +246,9 @@ def _fmt(v: Any) -> str:
 
 
 def report(run_dir: Path) -> Path:
-    rows = read_results(run_dir)
+    rows = attach(read_results(run_dir), run_dir.parent.parent)
     summary = summarize(rows)
-    cols = ["engine", "set", "pages", "failed", "strict_f1", "pitch_f1", "cello_strict_f1", "plus_lento_strict_f1",
+    cols = ["engine", "set", "pages", "pieces", "failed", "strict_f1", "strict_ci", "pitch_f1", "cello_strict_f1", "plus_lento_strict_f1",
             "bars_right", "parts_right", "sec_per_page", "flagged"]
     with (run_dir / "summary.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=cols)
@@ -193,14 +259,42 @@ def report(run_dir: Path) -> Path:
         w = csv.DictWriter(f, fieldnames=keys, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
-    heads = ["Engine", "Set", "Pages", "Failed", "Strict F1", "Pitch F1", "Cello strict", "+Lento strict",
+    heads = ["Engine", "Set", "Pages", "Pieces", "Failed", "Strict F1", "95% range", "Pitch F1", "Cello strict", "+Lento strict",
              "Bars right", "Parts right", "s/page", "Flagged"]
     lines = [f"# Benchmark run {run_dir.name}", "",
              "Strict F1 counts a note right only with the right pitch and length; failures count as 0. "
-             "\"+Lento\" is the same reading after Lento's own clean-up. Flagged = Lento's check said review or poor.", "",
+             "\"+Lento\" is the same reading after Lento's own clean-up. Flagged = Lento's check said review or poor. "
+             "The 95% range resamples whole pieces (all pages and photos with the same answer key count as one piece), "
+             "so it is wide while there are few pieces.", "",
              "| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
     for s in summary:
         lines.append("| " + " | ".join(_fmt(s[c]) for c in cols) + " |")
+    engines = sorted({r["engine"] for r in rows})
+    if BASELINE in engines:
+        gaps = [g for e in engines if e != BASELINE and (g := stats.paired_gap(rows, e, BASELINE))]
+        if gaps:
+            lines += ["", f"## Better or worse than {BASELINE}, on the same pages", "",
+                      "Strict F1 of the engine minus homr-lento's, page for page. The engine is clearly better only if "
+                      "the whole range is above 0, and worth switching to only if it is above +0.02 (the plan's rule).", "",
+                      "| Engine | Pages | Pieces | Gap | 95% range | Verdict |", "|---|---|---|---|---|---|"]
+            for g in sorted(gaps, key=lambda g: -(g["gap"] or 0)):
+                verdict = ("not enough pieces" if g["low"] is None else "clearly better" if g["low"] > 0
+                           else "clearly worse" if g["high"] < 0 else "can't tell yet")
+                lines.append(f"| {g['engine']} | {g['pages']} | {g['pieces']} | {g['gap']:+.3f} | "
+                             f"{_interval(g['low'], g['high'])} | {verdict} |")
+    diff = by_difficulty(rows)
+    if diff:
+        with (run_dir / "difficulty.csv").open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(diff[0]))
+            w.writeheader()
+            w.writerows(diff)
+        lines += ["", "## By difficulty", "",
+                  "Strict F1 at each step of the reading-difficulty ladder (lento_bench/difficulty.py; scan quality left "
+                  "out), and in three bands of the 0-100 difficulty score.", "",
+                  "| Engine | Group | Pages | Pieces | Strict F1 | 95% range |", "|---|---|---|---|---|---|"]
+        for d in diff:
+            lines.append(f"| {d['engine']} | {d['group']} | {d['pages']} | {d['pieces']} | {_fmt(d['strict_f1'])} | "
+                         f"{d['strict_ci']} |")
     fails = [r for r in rows if r.get("status") == "failed"]
     if fails:
         lines += ["", "## Failures", ""] + [f"- {r['engine']} on {r['item']}: {r.get('detail', '')}" for r in fails[:80]]
