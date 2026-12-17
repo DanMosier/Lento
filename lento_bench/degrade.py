@@ -29,7 +29,7 @@ def degrade_page(image, rng):
     angle = float(rng.uniform(-1.0, 1.0))
     page = image.convert("L").rotate(angle, resample=Image.BICUBIC, expand=False, fillcolor=255)
     page = page.filter(ImageFilter.GaussianBlur(radius=float(rng.uniform(0.4, 0.9))))
-    pixels = np.asarray(page, dtype=np.int16)
+    pixels = np.asarray(page, dtype=np.int32)  # 16 bits overflow when multiplied by the tone: black pages
     grain = rng.normal(0.0, 6.0, size=pixels.shape).astype(np.int16)
     tone = int(rng.integers(225, 246))  # paper is never quite white
     pixels = np.clip(pixels * tone // 255 + grain, 0, 255).astype(np.uint8)
