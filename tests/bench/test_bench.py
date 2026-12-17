@@ -215,3 +215,25 @@ def test_pause_holds_until_resume(tmp_path, monkeypatch):
     monkeypatch.setattr(runner.time, "sleep", nap)
     runner.wait_while_paused(tmp_path, lines.append)
     assert len(naps) == 3 and len(lines) == 2
+
+
+def test_results_survive_an_abrupt_stop(tmp_path, monkeypatch):
+    bench = tmp_path / "bench"
+    sets.build(["fixtures"], bench, log=lambda _: None)
+    monkeypatch.setattr(eng, "load_engines", lambda extra=None: {"fake": eng.Engine(name="fake", kind="cli")})
+    monkeypatch.setattr(eng, "check", lambda e: eng.Availability(True, ""))
+    reads = []
+
+    def read(engine, source, target, pages=1):
+        reads.append(source)
+        return eng.Result("failed", 1.0)
+
+    monkeypatch.setattr(eng, "run", read)
+    go = lambda: runner.run(["fake"], ["fixtures"], root=bench, run_name="t", log=lambda _: None)  # noqa: E731
+    results = go() / runner.RESULTS
+    assert len(reads) == 2
+    results.write_bytes(results.read_bytes().rstrip()[:-20])  # the last line cut off, as by a power cut
+    go()
+    assert len(reads) == 3 and len(runner.read_results(results.parent)) == 2  # only the cut-off one again
+    go()
+    assert len(reads) == 3

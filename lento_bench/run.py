@@ -69,11 +69,16 @@ def latest_run(root: Path | None = None) -> Path | None:
 def read_results(run: Path) -> list[dict[str, Any]]:
     out = []
     try:
-        for line in (run / RESULTS).read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                out.append(json.loads(line))
-    except (OSError, ValueError):
-        pass
+        lines = (run / RESULTS).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:  # blank, or cut off when the PC stopped mid-write: that piece is simply read again
+            continue
+        if isinstance(row, dict):
+            out.append(row)
     return out
 
 
@@ -126,6 +131,8 @@ def run(engine_names: Iterable[str] | None = None, sets: Iterable[str] | None = 
     total = len(ready) * len(items)
     step = 0
     with (run_dir / RESULTS).open("a", encoding="utf-8") as out:
+        if out.tell():
+            out.write("\n")  # so a line cut off by an abrupt stop can't swallow the next result
         for engine in ready:
             for item in items:
                 step += 1
