@@ -114,6 +114,7 @@ def test_build_imported_and_frozen(tmp_path, monkeypatch):
 
 def test_quick_selection_is_stable(tmp_path):
     items = [sets.Item("photos", f"p{i}", "a", "b") for i in range(20)] + [sets.Item("fixtures", "f", "a", "b")]
+    items.insert(0, sets.Item("photos", "long", "a", "b", pages=sets.QUICK_MAX_PAGES + 1))  # too long for the quick round
     quick = sets.select(items, quick=True)
     assert [i.name for i in quick if i.set == "photos"] == [f"p{i}" for i in range(sets.QUICK["photos"])]
     assert any(i.set == "fixtures" for i in quick)
