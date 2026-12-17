@@ -227,4 +227,4 @@ for you as you click around. It's a quick way to start a new test.
 
 ## OMR engine benchmark
 
-Comparing PDF-to-MusicXML engines on fixed test pages (`.\\run-tests.ps1 engines`) has its own guide: [BENCHMARK.md](BENCHMARK.md).
+Comparing PDF-to-MusicXML engines on fixed test pages (`.\run-tests.ps1 engines`) has its own guide: [BENCHMARK.md](BENCHMARK.md).
