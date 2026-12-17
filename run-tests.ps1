@@ -14,11 +14,13 @@
   .\run-tests.ps1 perf         # the speed budgets (builds the app first)
   .\run-tests.ps1 engines      # OMR engine benchmark, quick round (install-engines.ps1 first; see docs/BENCHMARK.md)
   .\run-tests.ps1 engines-full # every engine on every test page (days)
+  .\run-tests.ps1 engines --continue   # carry on with the last benchmark run after a stop or restart
 #>
 param(
   [ValidateSet("all", "unit", "python", "gui", "gui-phone", "gui-watch", "report", "perf", "engines", "engines-full")]
   [string]$What = "all",
-  [switch]$Gpu
+  [switch]$Gpu,
+  [Parameter(ValueFromRemainingArguments = $true)] [string[]]$Rest  # passed on to lento-bench run, e.g. --continue
 )
 
 $root = $PSScriptRoot
@@ -93,7 +95,7 @@ if ($What -in @("engines", "engines-full")) {
     Step "Build the benchmark (once)" $root { & $python -m lento_bench.cli build }
   }
   $quick = if ($What -eq "engines") { @("--quick") } else { @() }
-  Step "OMR engine benchmark" $root { & $python -m lento_bench.cli run @quick }
+  Step "OMR engine benchmark" $root { & $python -m lento_bench.cli run @quick @Rest }
   Write-Host ""
   Write-Host "  Report: $bench\runs\<newest>\summary.md   (or: .\.venv\Scripts\python -m lento_bench.cli report)"
   exit ($(if ($results.Values -contains $false) { 1 } else { 0 }))

@@ -59,6 +59,25 @@ Open PowerShell in `D:\Coding\Lento`.
 4. **Read the report**: `D:\Coding\datasets\lento-benchmark\runs\<date>\summary.md`. Print it again with
    `.\.venv\Scripts\python -m lento_bench.cli report`.
 
+## Pausing
+
+The benchmark waits by itself, between pages, while:
+- a game runs: any program from a Steam, Epic, GOG or Xbox games folder. To add other folders, put
+  `{"game_folders": ["D:\\Games"]}` in `pause.json` in the benchmark folder.
+- the watcher has conversions waiting, so your scores always come first.
+- something else is using the graphics card.
+- it is outside the hours you gave with `--hours 23-7`.
+
+To pause it yourself, run `.\pause-benchmark.ps1`, and `.\resume-benchmark.ps1` to go on. From the phone, create
+`bench-pause.json` in the library's `requests` folder on Google Drive, and delete it to go on. A pause by you, from
+the phone, or a game starting stops the page being read within a few seconds. That page is read again later. Going on
+takes up to half a minute.
+
+An abrupt stop is fine too: Ctrl+C, closing the window, a crash or a power cut. It loses at most the page being read.
+Run `.\run-tests.ps1 engines --continue` (or `engines-full --continue`) and it carries on with the last run.
+
+Outside engines run at low priority, so the desktop stays responsive.
+
 ## The test sets
 
 | Set | What | Answer key |

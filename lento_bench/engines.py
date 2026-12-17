@@ -20,6 +20,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 from . import pages
 
@@ -141,15 +142,20 @@ def _collect(folders: list[Path], skip: set[Path]) -> list[Path]:
     return sorted(set(found), key=lambda p: pages.natural_key(p.name))
 
 
-def run(engine: Engine, source: Path, target: Path, page_count: int = 1, keep_log: bool = True) -> Result:
-    """Read source (a PDF or one page image) with the engine into target (a .musicxml). Never raises."""
+def run(engine: Engine, source: Path, target: Path, page_count: int = 1, keep_log: bool = True,
+        should_stop: Callable[[], bool] | None = None) -> Result:
+    """Read source (a PDF or one page image) with the engine into target (a .musicxml). Never raises.
+
+    should_stop is asked every few seconds while an outside engine reads; when it says yes the engine is stopped at
+    once and the result is "interrupted" (nothing recorded, the page is read again later). Lento's own engines run
+    inside this process and always finish their page."""
     start = time.monotonic()
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
         if engine.kind == "lento":
             result = _run_lento(engine, source, target)
         else:
-            result = _run_cli(engine, source, target, page_count)
+            result = _run_cli(engine, source, target, page_count, should_stop)
     except Exception as exc:  # noqa: BLE001 - one engine failing must not stop the run
         result = Result("failed", 0.0, None, f"{type(exc).__name__}: {exc}")
     result.seconds = round(time.monotonic() - start, 1)
@@ -173,7 +179,55 @@ def _run_lento(engine: Engine, source: Path, target: Path) -> Result:
         return Result("ok", 0.0, target, f"Lento's check: {level}" if level else "")
 
 
-def _run_cli(engine: Engine, source: Path, target: Path, page_count: int) -> Result:
+LOW_PRIORITY = 0x00004000  # Windows BELOW_NORMAL_PRIORITY_CLASS: games and the desktop get the processor first
+WATCH_EVERY_SEC = 3
+
+
+class _Done:
+    def __init__(self, returncode: int | None, stdout: str, stderr: str):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, check=False,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    else:
+        proc.kill()
+    try:
+        proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _run_watched(args: list[str], cwd: Path, env: dict[str, str], timeout: float,
+                 should_stop: Callable[[], bool] | None) -> _Done | None:
+    """Runs the engine at low priority, output to files (no pipe can fill up). None if stopped for a pause;
+    returncode None if it ran out of time."""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | (LOW_PRIORITY if os.name == "nt" else 0)
+    out_path, err_path = cwd / "_stdout.txt", cwd / "_stderr.txt"
+    with out_path.open("w", encoding="utf-8", errors="replace") as out, \
+            err_path.open("w", encoding="utf-8", errors="replace") as err:
+        proc = subprocess.Popen(args, cwd=str(cwd), env=env, stdout=out, stderr=err, creationflags=flags,
+                                start_new_session=os.name != "nt")
+        start = time.monotonic()
+        while proc.poll() is None:
+            if should_stop and should_stop():
+                _kill_tree(proc)
+                return None
+            if time.monotonic() - start > timeout:
+                _kill_tree(proc)
+                return _Done(None, "", "")
+            try:
+                proc.wait(timeout=WATCH_EVERY_SEC)
+            except subprocess.TimeoutExpired:
+                pass
+    read = lambda p: p.read_text(encoding="utf-8", errors="replace")  # noqa: E731
+    return _Done(proc.returncode, read(out_path), read(err_path))
+
+
+def _run_cli(engine: Engine, source: Path, target: Path, page_count: int,
+             should_stop: Callable[[], bool] | None = None) -> Result:
     available = check(engine)
     if not available.ok:
         return Result("failed", 0.0, None, available.details)
@@ -198,11 +252,10 @@ def _run_cli(engine: Engine, source: Path, target: Path, page_count: int) -> Res
             "device": _device(), "bench": str(HERE), "work": str(work), "pages": "\n".join(str(p) for p in page_files),
         })
         timeout = TIMEOUT_BASE_SEC + TIMEOUT_PER_PAGE_SEC * max(1, page_count)
-        try:
-            proc = subprocess.run(args, cwd=str(work), env=_clean_env(engine), capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", timeout=timeout, check=False,
-                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except subprocess.TimeoutExpired:
+        proc = _run_watched(args, work, _clean_env(engine), timeout, should_stop)
+        if proc is None:
+            return Result("interrupted", 0.0, None, "stopped for a pause; read again later")
+        if proc.returncode is None:
             return Result("failed", 0.0, None, f"did not finish within {timeout} s")
         log = f"$ {' '.join(args)}\n--- stdout\n{proc.stdout}\n--- stderr\n{proc.stderr}"
         if engine.tokens == "sms":
@@ -229,7 +282,7 @@ def _run_cli(engine: Engine, source: Path, target: Path, page_count: int) -> Res
         return Result("ok", 0.0, target, detail, log)
 
 
-def _last_line(proc: subprocess.CompletedProcess, fallback: str) -> str:
+def _last_line(proc, fallback: str) -> str:
     lines = [ln.strip() for ln in (proc.stderr or proc.stdout or "").splitlines() if ln.strip()]
     return lines[-1][:300] if lines else fallback
 

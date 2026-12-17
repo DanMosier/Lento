@@ -23,6 +23,7 @@ from typing import Any, Callable, Iterable
 from . import engines as eng
 from . import stats
 from .difficulty import LEVELS, band
+from .pause import PausePolicy, wait_while_held
 from .score import score
 from .sets import Item, bench_dir, load_manifest, select
 
@@ -47,11 +48,15 @@ def latest_run(root: Path | None = None) -> Path | None:
 def read_results(run: Path) -> list[dict[str, Any]]:
     out = []
     try:
-        for line in (run / RESULTS).read_text(encoding="utf-8").splitlines():
+        lines = (run / RESULTS).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
             if line.strip():
                 out.append(json.loads(line))
-    except (OSError, ValueError):
-        pass
+        except ValueError:  # a line cut short by a power cut: that page is simply read again
+            continue
     return out
 
 
@@ -76,7 +81,8 @@ def _score_row(item: Item, root: Path, xml: Path) -> dict[str, Any]:
 
 def run(engine_names: Iterable[str] | None = None, sets: Iterable[str] | None = None, quick: bool = False,
         run_name: str | None = None, root: Path | None = None, cleanup: bool = True, limit: int = 0,
-        log: Callable[[str], None] = print) -> Path:
+        log: Callable[[str], None] = print, policy: PausePolicy | None = None) -> Path:
+    """policy: when to wait between pages (see lento_bench/pause.py); None never waits."""
     root = root or bench_dir()
     items = select(load_manifest(root), sets, quick)
     if limit:
@@ -115,7 +121,14 @@ def run(engine_names: Iterable[str] | None = None, sets: Iterable[str] | None = 
                     row.update(status="skipped", detail="reads one part only; this score has several")
                 else:
                     target = run_dir / engine.name / item.set / f"{item.name}.musicxml"
-                    res = eng.run(engine, root / item.source, target, item.pages)
+                    while True:
+                        if policy:
+                            wait_while_held(policy, log, run_dir / "waiting.json")
+                        res = eng.run(engine, root / item.source, target, item.pages,
+                                      should_stop=policy.should_stop if policy else None)
+                        if res.status != "interrupted":
+                            break
+                        log(f"[{step}/{total}] {engine.name} {item.key}: stopped for a pause, will read it again")
                     row.update(status=res.status, seconds=res.seconds, detail=res.detail)
                     if res.status == "ok" and res.musicxml:
                         row.update(_score_row(item, root, res.musicxml))

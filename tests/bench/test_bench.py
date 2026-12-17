@@ -195,3 +195,63 @@ def test_cluster_intervals_count_pieces():
             for e in ("new", "homr-lento") for i, v in enumerate([0.5, 0.6, 0.7, 0.8])]
     gap = paired_gap(rows, "new", "homr-lento")
     assert gap["gap"] == pytest.approx(0.1) and gap["low"] > 0
+
+
+def test_pause_reasons(tmp_path, monkeypatch):
+    from lento_bench import pause
+
+    monkeypatch.setattr(pause, "gpu_busy", lambda: None)
+    bench, lib = tmp_path / "bench", tmp_path / "lib"
+    (lib / "requests").mkdir(parents=True)
+    policy = pause.PausePolicy(bench, lib)
+    assert policy.reason() is None
+    pause.pause(bench)
+    assert "paused by you" in policy.reason()
+    assert pause.resume(bench) and policy.reason() is None
+    (lib / "requests" / "bench-pause.json").write_text("{}")
+    assert "phone" in policy.reason()
+    (lib / "requests" / "bench-pause.json").unlink()
+    (lib / "requests" / "convert__x.json").write_text("{}")
+    assert "watcher" in policy.reason()
+    assert pause.PausePolicy(bench, lib, watcher=False).reason() is None
+    monkeypatch.setattr(pause, "gpu_busy", lambda: 80)
+    assert "graphics card" in pause.PausePolicy(bench, lib, watcher=False).reason()
+    assert pause.in_hours((23, 7), 2) and not pause.in_hours((23, 7), 12) and pause.in_hours((9, 17), 9)
+    assert pause.parse_hours("23-7") == (23, 7)
+
+
+def test_wait_goes_on_when_cleared(tmp_path, monkeypatch):
+    from lento_bench import pause
+
+    monkeypatch.setattr(pause, "gpu_busy", lambda: None)
+    bench = tmp_path / "bench"
+    pause.pause(bench)
+    policy = pause.PausePolicy(bench)
+    said = []
+    pause.wait_while_held(policy, said.append, sleep=lambda _: pause.resume(bench))
+    assert said[0].startswith("waiting: paused by you") and said[-1].startswith("going on")
+
+
+def test_game_folders(tmp_path):
+    from lento_bench import pause
+
+    (tmp_path / "pause.json").write_text(json.dumps({"game_folders": ["D:\\Games"]}))
+    folders = pause.game_folders(tmp_path)
+    assert pause.match_game([r"C:\Windows\explorer.exe", r"D:\SteamLibrary\steamapps\common\Hades\Hades.exe"],
+                            folders) == "Hades.exe"
+    assert pause.match_game([r"D:\Games\Foo\foo.exe"], folders) == "foo.exe"
+    assert pause.match_game([r"C:\Program Files\Mozilla Firefox\firefox.exe"], folders) is None
+
+
+def test_engine_stopped_for_pause_is_read_again(tmp_path):
+    from lento_bench.engines import _run_watched
+
+    calls = iter([False, True])
+    done = _run_watched([sys.executable, "-c", "import time; time.sleep(30)"], tmp_path, dict(os.environ), 60,
+                        lambda: next(calls, True))
+    assert done is None
+
+
+def test_cut_short_results_line_is_skipped(tmp_path):
+    (tmp_path / "results.jsonl").write_text('{"engine": "a", "item": "x"}\n{"engine": "a", "it\n{"engine": "b", "item": "y"}\n')
+    assert [r["engine"] for r in runner.read_results(tmp_path)] == ["a", "b"]
