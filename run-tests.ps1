@@ -94,7 +94,7 @@ if ($What -in @("engines", "engines-full")) {
   if (-not (Test-Path (Join-Path $bench "manifest.json"))) {
     Step "Build the benchmark (once)" $root { & $python -m lento_bench.cli build }
   }
-  $quick = if ($What -eq "engines") { @("--quick") } else { @() }
+  $quick = @(if ($What -eq "engines") { "--quick" })  # @() outside: a lone string would be passed on letter by letter
   Step "OMR engine benchmark" $root { & $python -m lento_bench.cli run @quick @Rest }
   Write-Host ""
   Write-Host "  Report: $bench\runs\<newest>\summary.md   (or: .\.venv\Scripts\python -m lento_bench.cli report)"
