@@ -22,7 +22,10 @@ export interface SplitList {
   format: "lento-split";
   version: 1;
   entries: Record<string, SplitEntry>; // splitKey(piece, pdf) -> entry
+  renamed?: RenameBatch[]; // pieces and PDFs the PC renamed (core/library/renames.ts), applied before merging
 }
+
+import { mergeRenames, parseRenames, renameFile, renamePiece, type RenameBatch } from "../core/library/renames";
 
 export const SPLIT_FILE = "lento-split.json";
 const STATES: SplitState[] = ["flagged", "done", "off"];
@@ -48,12 +51,31 @@ export function parseSplit(raw: unknown): SplitList {
       at: e.at,
     };
   }
+  const renamed = parseRenames((raw as { renamed?: unknown }).renamed);
+  if (renamed.length) out.renamed = renamed;
+  return out;
+}
+
+/** The list with every rename applied: entries under the pieces' and PDFs' current names. */
+export function applySplitRenames(l: SplitList, renamed: RenameBatch[]): SplitList {
+  if (!renamed.length) return l;
+  const out: SplitList = { ...emptySplit(), renamed };
+  for (const e of Object.values(l.entries)) {
+    const n = { ...e, piece: renamePiece(renamed, e.piece), pdf: renameFile(renamed, e.pdf) };
+    const k = splitKey(n.piece, n.pdf);
+    const had = out.entries[k];
+    if (!had || n.at > had.at) out.entries[k] = n;
+  }
   return out;
 }
 
 /** Both copies together: per PDF the newer change wins. */
 export function mergeSplit(a: SplitList, b: SplitList): SplitList {
+  const renamed = mergeRenames(a.renamed, b.renamed);
+  a = applySplitRenames(a, renamed);
+  b = applySplitRenames(b, renamed);
   const out = emptySplit();
+  if (renamed.length) out.renamed = renamed;
   for (const k of new Set([...Object.keys(a.entries), ...Object.keys(b.entries)])) {
     const x = a.entries[k];
     const y = b.entries[k];

@@ -433,6 +433,7 @@ def apply(lib: Library, rows: list[PieceRename] | None = None, say: Callable[[st
                 moves.append([str(p.relative_to(lib.root)), str((p.parent / new).relative_to(lib.root))])
     finally:
         save_log(lib, log)
+    heal(lib, force=True)
     lib.write_index()
     n = len([m for m in moves if Path(m[0]).parent == Path("pieces")])
     msg = f"renamed {n} piece folder(s) and {len(moves) - n} file(s), updated {len(batch['records'])} record(s)"
@@ -447,7 +448,7 @@ def batch_mapper(batch: dict) -> Mapper:
     folders: dict[str, str] = {}
     files: dict[str, dict[str, str]] = {}
     for old, new in batch.get("moves", []):
-        o, n = Path(old), Path(new)
+        o, n = Path(*_parts(old)), Path(*_parts(new))
         if o.parent == Path("pieces"):
             folders[o.name] = n.name
         elif o.parent.parent == Path("pieces"):
@@ -465,7 +466,7 @@ def undo(lib: Library, say: Callable[[str], None] = print) -> dict:
     back = batch_mapper(batch).reverse()
     failed = []
     for old, new in reversed(batch["moves"]):
-        src, dest = lib.root / new, lib.root / old
+        src, dest = lib.root.joinpath(*_parts(new)), lib.root.joinpath(*_parts(old))
         try:
             if src.exists() and not dest.exists():
                 os.replace(src, dest)
@@ -487,12 +488,150 @@ def undo(lib: Library, say: Callable[[str], None] = print) -> dict:
             os.replace(p, p.parent / old)
     batch["undone"] = _now()
     save_log(lib, log)
+    heal(lib, force=True)
     lib.write_index()
     msg = f"put back {len(batch['moves']) - len(failed)} name(s) and {changed} record(s)"
     if failed:
         msg += f"; {len(failed)} problem(s): " + "; ".join(failed[:5])
     say(msg)
     return {"ok": not failed, "at": _now(), "message": msg}
+
+
+# ---- the app's own copies: setlists, favorites, works, the split list ----
+
+APP_FILES = ("lento-lists.json", "lento-works.json", "lento-split.json")  # merged with copies kept on each device
+HEALED = "_rename_healed.json"  # in requests/: each app file's mtime when it was last healed
+
+
+def _parts(path: str) -> tuple[str, ...]:
+    return tuple(x for x in path.replace("\\", "/").split("/") if x)  # the log is written on Windows
+
+
+def _ms(stamp: str) -> int:
+    try:
+        return int(datetime.datetime.fromisoformat(stamp).timestamp() * 1000)
+    except (TypeError, ValueError):
+        return 0
+
+
+def renames(lib: Library, files: bool = False) -> list[dict]:
+    """Every rename in rename-log.json as the app keeps it ("renamed" in its files, app/src/core/library/renames.ts):
+    {"at": ms, "pieces": {old id: new id}, "files": {old PDF name: new}}, oldest first. An undone batch adds a later
+    one going the other way."""
+    out = []
+    for batch in read_log(lib)["batches"]:
+        pieces: dict[str, str] = {}
+        pdfs: dict[str, str] = {}
+        for old, new in batch.get("moves", []):
+            o, n = _parts(old), _parts(new)
+            if len(o) == 2 and o[0] == "pieces" and len(n) == 2:
+                pieces[o[1]] = n[1]
+            elif files and len(o) == 3 and o[0] == "pieces" and o[2].lower().endswith(".pdf") and len(n) == 3:
+                pdfs[o[2]] = n[2]
+        if not pieces and not pdfs:
+            continue
+        fwd = {"at": _ms(batch.get("at", "")), "pieces": pieces, **({"files": pdfs} if files else {})}
+        out.append(fwd)
+        if batch.get("undone"):
+            out.append({"at": max(_ms(batch["undone"]), fwd["at"] + 1), "pieces": {v: k for k, v in pieces.items()},
+                        **({"files": {v: k for k, v in pdfs.items()}} if files else {})})
+    return sorted(out, key=lambda b: b["at"])
+
+
+def _follow(batches: list[dict], key: str, name: str) -> str:
+    for b in batches:
+        name = b.get(key, {}).get(name, name)
+    return name
+
+
+def _ids(batches: list[dict], ids: list) -> list:
+    out: list = []
+    for i in ids:
+        i = _follow(batches, "pieces", i) if isinstance(i, str) else i
+        if i not in out:
+            out.append(i)
+    return out
+
+
+def _dict(v) -> dict:
+    return v if isinstance(v, dict) else {}
+
+
+def heal_data(name: str, data: dict, batches: list[dict]) -> dict:
+    """The app file's contents with every rename applied and recorded under "renamed", as the app does when merging."""
+    out = dict(data)
+    if name == "lento-lists.json":
+        favs: dict = {}
+        for k, f in _dict(data.get("favorites")).items():
+            k = _follow(batches, "pieces", k)
+            if k not in favs or (isinstance(f, dict) and f.get("at", 0) > (favs[k] or {}).get("at", 0)):
+                favs[k] = f
+        out["favorites"] = favs
+        out["setlists"] = {k: ({**v, "pieces": _ids(batches, v.get("pieces") or [])} if isinstance(v, dict) else v)
+                           for k, v in _dict(data.get("setlists")).items()}
+    elif name == "lento-works.json":
+        out["works"] = {k: ({**v, "movements": _ids(batches, v.get("movements") or [])} if isinstance(v, dict) else v)
+                        for k, v in _dict(data.get("works")).items()}
+    elif name == "lento-split.json":
+        entries: dict = {}
+        for e in _dict(data.get("entries")).values():
+            if not isinstance(e, dict) or not isinstance(e.get("piece"), str) or not isinstance(e.get("pdf"), str):
+                continue
+            e = {**e, "piece": _follow(batches, "pieces", e["piece"]), "pdf": _follow(batches, "files", e["pdf"])}
+            k = f"{e['piece']}/{e['pdf']}"
+            if k not in entries or e.get("at", 0) > entries[k].get("at", 0):
+                entries[k] = e
+        out["entries"] = entries
+    known = {b.get("at") for b in data.get("renamed") or [] if isinstance(b, dict)}
+    out["renamed"] = sorted([b for b in data.get("renamed") or [] if isinstance(b, dict)]
+                            + [b for b in batches if b["at"] not in known], key=lambda b: b.get("at", 0))
+    return out
+
+
+def heal(lib: Library, force: bool = False) -> list[str]:
+    """Puts the renamed pieces' new names back into the app's files, and records the renames there, so a device
+    whose saved copy still has the old ids corrects itself instead of merging them back. Only files changed since the
+    last heal are read (force: all). Returns the files it changed."""
+    state_path = lib.root / REQUESTS / HEALED
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    state = state if isinstance(state, dict) else {}
+    todo = []
+    for name in APP_FILES:
+        p = lib.root / name
+        try:
+            m = p.stat().st_mtime_ns
+        except OSError:
+            continue
+        if force or state.get(name) != m:
+            todo.append((name, p))
+    if not todo or not (lib.root / LOG).is_file():
+        return []
+    changed = []
+    for name, p in todo:
+        batches = renames(lib, files=name == "lento-split.json")
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        new = heal_data(name, data, batches) if batches else data
+        if new != data:
+            _write(p, json.dumps(new, ensure_ascii=False, indent=1).encode("utf-8"))
+            changed.append(name)
+        try:
+            state[name] = p.stat().st_mtime_ns
+        except OSError:
+            pass
+    try:
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        _write(state_path, json.dumps(state).encode("utf-8"))
+    except OSError:
+        pass
+    return changed
 
 
 # ---- asked for from the app ----
