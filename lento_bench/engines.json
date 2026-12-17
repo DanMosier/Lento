@@ -27,6 +27,7 @@
     "kind": "cli", "dir": "homr-yiduoke", "repo": "https://github.com/yiduoke/homr",
     "commit": "127d45b6057677925a0cf22f0c03aad328a77407", "install": "homr",
     "cmd": ["{python}", "-m", "homr.main", "{input}"], "accepts": ["pdf", "image"],
+    "env": {"HOMR_WORKERS": "1"},
     "label": "homr fork: yiduoke (meter carry, digit reader, 8va)", "round": "quick"
   },
   "homr-odyssey": {
@@ -56,14 +57,13 @@
   "copista-28m": {
     "kind": "cli", "dir": "copisteria", "repo": "https://github.com/kobimusic/copisteria",
     "commit": "9d7583ff83e365b189eca52ba8d162a53f3ed848", "install": "editable",
-    "cmd": ["{python}", "-m", "copisteria.pipeline", "--pdf", "{input}", "--out", "{out}"],
-    "cmd_image": ["{python}", "-m", "copisteria.pipeline", "{input}", "--out", "{out}"],
-    "accepts": ["pdf", "image"], "join_pages": true, "label": "copista-28m (KobiMusic)", "round": "quick"
+    "cmd": ["{python}", "-m", "copisteria.pipeline", "{pages}", "--out", "{out}", "--device", "{device}"],
+    "accepts": ["pages"], "join_pages": true, "label": "copista-28m (KobiMusic)", "round": "quick"
   },
   "partiscan": {
     "kind": "cli", "dir": "partiscan", "repo": "https://github.com/flog426369/PartiScan",
     "commit": "5b18118fe43b2a48b134531031952b0d6bb5ebba", "install": "requirements",
-    "cmd": ["{python}", "-m", "partiscan", "{input}", "-o", "{out}/score.musicxml"],
+    "cmd": ["{python}", "{dir}/run_partiscan.py", "{input}", "-o", "{out}/score.musicxml"],
     "accepts": ["pdf", "image"], "label": "PartiScan (its layout + homr notes)", "round": "quick"
   },
   "sheet-music-scanner": {

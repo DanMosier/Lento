@@ -22,6 +22,23 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "synthetic"
 WALTZ = FIXTURES / "synthetic_waltz"
 
 
+@pytest.fixture(autouse=True)
+def _quiet_pc(monkeypatch):
+    """What runs on this PC (a game, a busy graphics card) must not hold or fail the tests."""
+    from lento_bench import pause
+
+    monkeypatch.setattr(pause, "game_running", lambda folders: None)
+    monkeypatch.setattr(pause, "gpu_busy", lambda: None)
+
+
+def test_launchers_are_not_games():
+    from lento_bench.pause import GAME_FOLDERS, match_game
+
+    folder = "C:\\Steam\\steamapps\\common\\Waves\\"
+    assert match_game([folder + "launcher_main.exe", folder + "web\\msedgewebview2.exe"], list(GAME_FOLDERS)) is None
+    assert match_game([folder + "Client-Win64-Shipping.exe"], list(GAME_FOLDERS)) == "Client-Win64-Shipping.exe"
+
+
 def test_token_lengths():
     assert length("4") == 1
     assert length("8.") == pytest.approx(0.75)
@@ -65,6 +82,19 @@ def test_degrade_is_repeatable(tmp_path):
     other = degrade_pdf(pdf, tmp_path / "c" / "synthetic_waltz.pdf", seed="another piece")
     assert other.read_bytes() != one.read_bytes()
     assert pages.page_count(one) == pages.page_count(pdf)
+
+
+def test_sideways_photos_are_turned(tmp_path):
+    from PIL import Image
+
+    photo = tmp_path / "score.jpg"
+    exif = Image.Exif()
+    exif[0x0112] = 6  # as an iPhone held upright saves it
+    Image.new("RGB", (40, 30), "white").save(photo, exif=exif)
+    copy = pages.upright_copy(photo, tmp_path / "work")
+    with Image.open(copy) as im:
+        assert im.size == (30, 40) and im.getexif().get(0x0112, 1) == 1
+    assert copy != photo
 
 
 def test_cello_names():
@@ -255,3 +285,31 @@ def test_engine_stopped_for_pause_is_read_again(tmp_path):
 def test_cut_short_results_line_is_skipped(tmp_path):
     (tmp_path / "results.jsonl").write_text('{"engine": "a", "item": "x"}\n{"engine": "a", "it\n{"engine": "b", "item": "y"}\n')
     assert [r["engine"] for r in runner.read_results(tmp_path)] == ["a", "b"]
+
+
+def test_gregology_sets_from_their_metadata(tmp_path, monkeypatch):
+    base = tmp_path / "eval"
+    (base / "photos" / "sheets").mkdir(parents=True)
+    (base / "survey").mkdir()
+    xml = WALTZ.with_suffix(".musicxml").read_bytes()
+    photos, survey = [], []
+    for sheet in ("a1", "b1"):
+        (base / "photos" / "sheets" / f"{sheet[0]}.musicxml").write_bytes(xml)
+        for condition in ("angle", "flat"):
+            name = f"{sheet}-{condition}-01.jpg"
+            (base / "photos" / name).write_bytes(b"jpg")
+            photos.append({"file_name": name, "sheet": sheet, "condition": condition, "truth": f"sheets/{sheet[0]}.musicxml"})
+    for i, part in enumerate(("Violin 1", "Violin 2", "Viola", "Violoncello")):
+        (base / "survey" / f"7-{i}.png").write_bytes(b"png")
+        (base / "survey" / f"7-{i}.musicxml").write_bytes(xml)
+        survey.append({"file_name": f"7-{i}.png", "part": part})
+    (base / "photos" / "metadata.jsonl").write_text("\n".join(map(json.dumps, photos)))
+    (base / "survey" / "metadata.jsonl").write_text("\n".join(map(json.dumps, survey)))
+    monkeypatch.setattr(sets, "_gregology", lambda log: base)
+    items = sets.build(["gregology-photos", "gregology-survey"], tmp_path / "bench", log=lambda _: None)
+    assert [i.name for i in items if i.set == "gregology-survey"] == ["7-3"]  # the cello page only
+    assert sum(i.set == "gregology-photos" for i in items) == 4
+    assert "condition:flat" in next(i for i in items if i.name == "b1-flat-01").flags
+    monkeypatch.setitem(sets.QUICK, "gregology-photos", 2)
+    quick = [i.name for i in sets.select(items, ["gregology-photos"], quick=True)]
+    assert quick == ["a1-angle-01", "b1-flat-01"]  # two sheets, two conditions

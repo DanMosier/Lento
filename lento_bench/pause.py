@@ -33,6 +33,8 @@ DRIVE_PAUSE = "bench-pause.json"  # in the library's requests/ folder
 CONFIG = "pause.json"  # in the benchmark folder: {"game_folders": ["D:\\\\Games"]}
 GAME_FOLDERS = ("\\steamapps\\common\\", "\\epic games\\", "\\gog galaxy\\games\\", "\\gog games\\",
                 "\\xboxgames\\", "\\windowsapps\\microsoft.minecraft")
+# programs in a game's folder that aren't the game: a launcher left open must not hold the benchmark for days
+NOT_GAMES = ("msedgewebview2", "launcher", "crashreport", "crashpad", "unitycrashhandler", "krinstall", "krsdk", "krweb")
 GAME_CHECK_EVERY_SEC = 10
 GPU_BUSY_PERCENT = 30
 GPU_SAMPLES = 3
@@ -102,19 +104,42 @@ def game_running(folders: list[str]) -> str | None:
     """The name of a running program started from a game folder (Windows only), or None."""
     if not sys.platform.startswith("win"):
         return None
-    try:
-        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                              "Get-Process | Where-Object Path | ForEach-Object { $_.Path }"],
-                             capture_output=True, text=True, timeout=20, check=False,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return match_game(out.splitlines(), folders)
+    return match_game(program_paths(), folders)
+
+
+def program_paths() -> list[str]:
+    """The full path of every running program (Windows). Asked of Windows directly, because Get-Process leaves the path
+    out for programs running with raised rights, as many online games do."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                  ctypes.POINTER(wintypes.DWORD))
+    ids, used = (wintypes.DWORD * 8192)(), wintypes.DWORD()
+    if not psapi.EnumProcesses(ids, ctypes.sizeof(ids), ctypes.byref(used)):
+        return []
+    out = []
+    for pid in ids[:used.value // ctypes.sizeof(wintypes.DWORD)]:
+        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            continue
+        name, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        if kernel.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size)):
+            out.append(name.value)
+        kernel.CloseHandle(handle)
+    return out
 
 
 def match_game(paths: list[str], folders: list[str]) -> str | None:
     for path in paths:
         low = path.strip().lower().replace("/", "\\")
+        if low.rsplit("\\", 1)[-1].startswith(NOT_GAMES):
+            continue
         if low and any(f in low or low.startswith(f) for f in folders):
             return Path(path.strip().replace("\\", "/")).name
     return None

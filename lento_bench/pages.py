@@ -49,6 +49,21 @@ def render(pdf: Path, folder: Path, dpi: int = RENDER_DPI) -> list[Path]:
     return out
 
 
+def upright_copy(image: Path, folder: Path) -> Path:
+    """A copy of the picture the right way up. Phones save photos sideways with a note to turn them (EXIF), which some
+    engines ignore; and some write files beside their input, which must not land in the frozen benchmark."""
+    from PIL import Image, ImageOps
+
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / image.name
+    with Image.open(image) as im:
+        if im.getexif().get(0x0112, 1) == 1:
+            shutil.copyfile(image, target)
+        else:
+            ImageOps.exif_transpose(im).save(target, quality=95)
+    return target
+
+
 def image_to_pdf(image: Path, pdf: Path) -> Path:
     from PIL import Image
 
