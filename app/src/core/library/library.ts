@@ -1,6 +1,6 @@
 /** A library folder in Google Drive: reads library.json and fetches files, keeping offline copies. */
 import { Drive, type DriveFile, type FileCache } from "./drive";
-import { LIVE_POINTER, PC_REBUILD, PC_RESTART, parseIndex, requestName, requestNameOf, type LibraryFile, type LibraryIndex, type PcStatus, type Piece } from "./model";
+import { LIVE_POINTER, PC_PAUSE, PC_REBUILD, PC_RESTART, cancelFileName, parseIndex, requestName, requestNameOf, type LibraryFile, type LibraryIndex, type PcStatus, type Piece } from "./model";
 
 export const INDEX_KEY = "library.json";
 /** The PC watcher's log, in requests/ (written by lento_library/watch.py). */
@@ -188,15 +188,16 @@ export class DriveLibrary {
   }
 
   /**
-   * Takes PDFs off the PC's queue by binning their request files. The PC skips a PDF whose request is gone, unless
-   * it is already converting it. Returns the PDF names removed, and those whose request this app can't remove
-   * (made by hand on the PC: Drive lets the app change only files it created).
+   * Takes PDFs off the PC's queue by binning their request files. The PC skips a PDF whose request is gone, and
+   * stops one it is converting now (Cancel). A request this app can't bin (made on the PC itself: Drive lets the app
+   * change only files it created) goes in a cancel note (requests/_cancel_<time>.json) that the PC reads within a
+   * few seconds: those are `viaPc`. `failed`: not even the note could be written.
    */
-  async cancelConversion(pdfNames: string[]): Promise<{ removed: string[]; failed: string[] }> {
+  async cancelConversion(pdfNames: string[]): Promise<{ removed: string[]; viaPc: string[]; failed: string[] }> {
     const removed: string[] = [];
-    const failed: string[] = [];
+    const viaPc: string[] = [];
     const requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
-    if (!requests) return { removed: pdfNames, failed };
+    if (!requests) return { removed: pdfNames, viaPc, failed: [] };
     this.ids.set("requests", requests);
     for (const name of pdfNames) {
       const f = await this.drive.child(requests, requestNameOf(name));
@@ -208,10 +209,31 @@ export class DriveLibrary {
         await this.drive.trash(f.id);
         removed.push(name);
       } catch {
-        failed.push(name);
+        viaPc.push(name);
       }
     }
-    return { removed, failed };
+    if (!viaPc.length) return { removed, viaPc, failed: [] };
+    try {
+      await this.drive.create(requests, cancelFileName(), { pdfs: viaPc, asked: new Date().toISOString(), from: "app" });
+      return { removed, viaPc, failed: [] };
+    } catch {
+      return { removed, viaPc: [], failed: viaPc };
+    }
+  }
+
+  /**
+   * Pauses or resumes the PC's conversions (requests/_pause.json). Paused, the PC stops the PDF converting now (it
+   * stays queued and starts over on Resume) and starts no other until Resume. The note stays until Resume, so a
+   * pause lasts when the PC restarts.
+   */
+  async setPaused(paused: boolean): Promise<void> {
+    let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+    if (!requests) requests = (await this.drive.create(this.rootId, "requests")).id;
+    this.ids.set("requests", requests);
+    const body = { paused, asked: new Date().toISOString(), from: "app" };
+    const had = await this.drive.child(requests, PC_PAUSE, true);
+    if (had) await this.drive.update(had.id, body);
+    else await this.drive.create(requests, PC_PAUSE, body);
   }
 
   /** What the PC's watcher last reported, or null if it has never run. Always fetched fresh, past any cache. */

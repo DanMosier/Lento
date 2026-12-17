@@ -172,7 +172,12 @@ export async function useFakeLibrary(page: Page, library: object = LIBRARY): Pro
         (window as unknown as { lastRequest: unknown }).lastRequest = { count: items.length, reconvert, engine };
         return items.length;
       };
-      P.cancelConversion = async (names: string[]) => ({ removed: names, failed: [] });
+      P.cancelConversion = async (names: string[]) => {
+        const w = window as unknown as { __cancelled?: string[][] };
+        w.__cancelled = [...(w.__cancelled ?? []), names];
+        return { removed: names, viaPc: [], failed: [] };
+      };
+      P.setPaused = async (paused: boolean) => void ((window as unknown as { __paused?: boolean }).__paused = paused);
       P.prioritizeConversion = async (_piece: unknown, file: { name: string }) => {
         (window as unknown as { __prioritized?: string[] }).__prioritized = [...((window as unknown as { __prioritized?: string[] }).__prioritized ?? []), file.name];
         return true;

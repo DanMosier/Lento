@@ -27,7 +27,7 @@ export interface QueueView {
   next: QueueItem[];
   /** Asked for (here or on another device) but not in the PC's current batch yet. */
   pickup: QueueItem[];
-  recent: (QueueItem & { ok: boolean; at: string; seconds?: number; error?: string })[];
+  recent: (QueueItem & { ok: boolean; at: string; seconds?: number; error?: string; cancelled?: boolean })[];
   batch: { done: number; total: number; left_s: number | null } | null;
 }
 
@@ -81,7 +81,7 @@ export function buildQueue(s: PcStatus | null, index: LibraryIndex | null, names
     now: nowItems,
     next: queue.map((n) => item(n, names)),
     pickup,
-    recent: [...(s?.results ?? [])].reverse().slice(0, 10).map((r) => ({ ...item(r.pdf, names), ok: r.ok, at: r.at, seconds: r.seconds, error: r.error })),
+    recent: [...(s?.results ?? [])].reverse().slice(0, 10).map((r) => ({ ...item(r.pdf, names), ok: r.ok, at: r.at, seconds: r.seconds, error: r.error, cancelled: r.cancelled })),
     batch: batch ? { done: batch.done, total: batch.total, left_s: left } : null,
   };
 }
@@ -124,4 +124,25 @@ export function tidyPriority(prio: Record<string, string>, s: PcStatus | null, n
     out[n] = at;
   }
   return out;
+}
+
+/** Pause or Resume pressed on this device (store "convert.pause"), until the PC's status shows it. */
+export interface PauseAsk {
+  paused: boolean;
+  at: string;
+}
+
+/**
+ * Paused or not, as the Queue shows it: what was pressed here (`pending`) until the PC reports the same after the
+ * press, else what the PC says. `keep` false: the press can be forgotten. A press the PC hasn't taken up 30 min
+ * after it reported in again is dropped (the PC's word wins), so a lost note can't leave the app stuck on "Pausing".
+ */
+export function pauseState(s: PcStatus | null, ask: PauseAsk | null, now = Date.now()): { paused: boolean; pending: boolean; keep: boolean } {
+  const pcSays = !!s?.paused;
+  if (!ask) return { paused: pcSays, pending: false, keep: false };
+  const at = Date.parse(ask.at);
+  const beat = s ? Date.parse(s.heartbeat) : NaN;
+  if (beat >= at && pcSays === ask.paused) return { paused: pcSays, pending: false, keep: false };
+  if (beat >= at && now - at > 30 * 60_000) return { paused: pcSays, pending: false, keep: false };
+  return { paused: ask.paused, pending: true, keep: true };
 }

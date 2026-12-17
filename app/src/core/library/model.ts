@@ -64,6 +64,10 @@ export interface LibraryFile {
 
 /** requests/_restart.json: the app asks the PC's watcher to restart itself (lento_library/watch.py restart_asked). */
 export const PC_RESTART = "_restart.json";
+/** requests/_pause.json: {paused, asked}. While paused the PC starts no conversion (lento_library/queue_control.py). */
+export const PC_PAUSE = "_pause.json";
+/** requests/_cancel_<time>.json: {pdfs, asked}. The PC removes those requests and stops one converting now. */
+export const cancelFileName = (when = new Date()): string => `_cancel_${when.toISOString().replace(/[-:.]/g, "")}.json`;
 
 /** requests/_rebuild.json: the app asks the PC's watcher to rebuild library.json now (lento_library/watch.py rebuild_asked). */
 export const PC_REBUILD = "_rebuild.json";
@@ -90,7 +94,9 @@ export interface PcStatus {
   queue: string[];
   current: string | null;
   /** error: why a failed one failed (homr's reason), when the converter said. */
-  results: { pdf: string; ok: boolean; at: string; seconds?: number; error?: string }[];
+  results: { pdf: string; ok: boolean; at: string; seconds?: number; error?: string; cancelled?: boolean }[];
+  /** Present while conversions are paused from the app's Queue: since when, and how many PDFs wait. */
+  paused?: { since: string; waiting: number };
   musescore?: boolean; // false when MuseScore files are waiting but MuseScore isn't installed on the PC
   /** Version 2 and later: the PDFs converting now, since when, and how far the batch has got. */
   current_files?: string[];

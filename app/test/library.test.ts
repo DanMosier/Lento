@@ -227,7 +227,7 @@ describe("favorites and setlists file", () => {
 });
 
 describe("removing PDFs from the queue", () => {
-  it("bins the app's own request files and reports ones made on the PC", async () => {
+  it("bins the app's own request files and leaves a cancel note for the PC about ones made there", async () => {
     const d = fakeDrive({
       requests: { id: "R" },
       "requests/convert__a_b__x.json": { id: "NEWa", body: "{}" },
@@ -235,9 +235,12 @@ describe("removing PDFs from the queue", () => {
     });
     const lib = new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache());
     const r = await lib.cancelConversion(["a_b__x.pdf", "c_d__x.pdf", "gone__x.pdf"]);
-    expect(r).toEqual({ removed: ["a_b__x.pdf", "gone__x.pdf"], failed: ["c_d__x.pdf"] });
+    expect(r).toEqual({ removed: ["a_b__x.pdf", "gone__x.pdf"], viaPc: ["c_d__x.pdf"], failed: [] });
     expect(d.files["requests/convert__a_b__x.json"]).toBeUndefined();
     expect(d.files["requests/convert__c_d__x.json"]).toBeDefined();
+    const note = Object.keys(d.files).find((k) => k.startsWith("requests/_cancel_"));
+    expect(note).toBeDefined();
+    expect(JSON.parse(String(d.files[note!].body)).pdfs).toEqual(["c_d__x.pdf"]);
   });
 });
 
