@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -58,8 +59,11 @@ def test_degrade_is_repeatable(tmp_path):
 
     pdf = WALTZ.with_suffix(".pdf")
     one = degrade_pdf(pdf, tmp_path / "a" / "synthetic_waltz.pdf")
+    time.sleep(1.1)  # the PDF must not carry the time it was made
     two = degrade_pdf(pdf, tmp_path / "b" / "synthetic_waltz.pdf")
     assert one.read_bytes() == two.read_bytes()
+    other = degrade_pdf(pdf, tmp_path / "c" / "synthetic_waltz.pdf", seed="another piece")
+    assert other.read_bytes() != one.read_bytes()
     assert pages.page_count(one) == pages.page_count(pdf)
 
 

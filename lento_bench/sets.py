@@ -244,7 +244,7 @@ def build_imported_scan(root: Path, have: dict[str, Item], log: Callable[[str], 
         folder = root / "imported-scan" / it.name
         folder.mkdir(parents=True, exist_ok=True)
         pdf = folder / "score.pdf"
-        degrade_pdf(root / it.source, pdf)
+        degrade_pdf(root / it.source, pdf, seed=it.name)  # every source is called score.pdf
         shutil.copy2(root / it.reference, folder / "score.musicxml")
         have[key] = Item("imported-scan", it.name, str(pdf.relative_to(root)).replace("\\", "/"),
                          str((folder / "score.musicxml").relative_to(root)).replace("\\", "/"), sha256(pdf), it.pages,
