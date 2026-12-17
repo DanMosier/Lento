@@ -585,8 +585,32 @@ def test_inbox_is_filed_by_itself_once_the_files_have_settled(tmp_path: Path) ->
                                     "pieces/bach_cello-suite-no-2/bach_cello-suite-no-2__score.pdf"]
     assert (tmp_path / "Siklós, Albert" / "Etude.pdf").is_file()
     assert not (tmp_path / "inbox" / "Bach Suites (split)").exists()  # emptied folders go
+    assert (tmp_path / "inbox").is_dir()  # but inbox/ itself stays, for the next downloads
     assert {r["file"] for r in lib.catalog()} >= {"bach_cello-suite-no-1__score.pdf"}
     assert org.auto_file(lib, now=t + 999)["moved"] == []  # nothing left
+
+
+def test_inbox_stays_when_emptied_and_a_file_dropped_in_again_is_filed(tmp_path: Path) -> None:
+    """Daniel 2026-12-17: inbox/ vanished once it was emptied, and files put back at a path filed before (the same
+    download, or a downloads folder made again with the same name) were never filed: organize-log.csv said done."""
+    import time as _time
+
+    folder = tmp_path / "inbox" / "New downloads (to file)"
+    folder.mkdir(parents=True)
+    (folder / "Bach - Cello Suite No. 1.pdf").write_bytes(b"%PDF")
+    lib = Library(tmp_path)
+    later = _time.time() + 3600
+    assert org.auto_file(lib, now=later)["moved"] == ["pieces/bach_cello-suite-no-1/bach_cello-suite-no-1__score.pdf"]
+    assert (tmp_path / "inbox").is_dir() and not folder.exists()
+    folder.mkdir()
+    (folder / "Bach - Cello Suite No. 1.pdf").write_bytes(b"%PDF again")
+    (folder / "Popper - Requiem.mxl").write_bytes(b"PK")
+    assert org.unplanned_inbox(lib)
+    res = org.auto_file(lib, now=later)
+    assert sorted(res["moved"]) == ["pieces/bach_cello-suite-no-1/bach_cello-suite-no-1__score-2.pdf",
+                                    "pieces/popper_requiem/popper_requiem__score.mxl"]
+    assert (tmp_path / "pieces" / "bach_cello-suite-no-1" / "bach_cello-suite-no-1__score.pdf").read_bytes() == b"%PDF"
+    assert not org.unplanned_inbox(lib) and org.auto_file(lib, now=later)["moved"] == []
 
 
 def test_inbox_name_clash_is_filed_beside_with_a_numbered_variant(tmp_path: Path) -> None:
