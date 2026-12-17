@@ -158,3 +158,40 @@ def test_runner_with_stand_in_engine(tmp_path, monkeypatch):
     # carrying on with the same run reads nothing again
     runner.run(["fake"], ["fixtures"], root=bench, run_name="t", log=lambda _: None)
     assert len(runner.read_results(run_dir)) == 2
+
+
+def test_difficulty_ladder(tmp_path):
+    from lento_bench.difficulty import difficulty
+
+    def write(name: str, notes: str, staves: int = 1) -> Path:
+        path = tmp_path / f"{name}.musicxml"
+        path.write_text(f"""<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>X</part-name>
+</score-part></part-list><part id="P1"><measure number="1"><attributes><staves>{staves}</staves><clef><sign>F</sign>
+<line>4</line></clef></attributes>{notes}</measure></part></score-partwise>""")
+        return path
+
+    def n(step: str, voice: str = "1", staff: str = "1", chord: bool = False) -> str:
+        return (f"<note>{'<chord/>' if chord else ''}<pitch><step>{step}</step><octave>3</octave></pitch>"
+                f"<duration>1</duration><voice>{voice}</voice><staff>{staff}</staff></note>")
+
+    mono = difficulty(write("mono", n("C") + n("D") + n("E")))
+    homo = difficulty(write("homo", n("C") + n("E", chord=True) + n("D") + n("F", chord=True)))
+    poly = difficulty(write("poly", n("C") + n("D") + n("E", voice="2") + n("F", voice="2")))
+    piano = difficulty(write("piano", n("C") + n("E", voice="2") + n("C", voice="5", staff="2"), staves=2))
+    assert [d["level"] for d in (mono, homo, poly, piano)] == [1, 2, 3, 4]
+    assert mono["score"] < homo["score"] < poly["score"] < piano["score"]
+
+
+def test_cluster_intervals_count_pieces():
+    from lento_bench.stats import cluster_ci, paired_gap
+
+    # 10 photos of one piece say less than 10 pieces: the interval is wider
+    one_piece = [("a", 0.9)] * 10 + [("b", 0.1)] * 10
+    many = [(str(i), 0.9) for i in range(10)] + [(str(i + 10), 0.1) for i in range(10)]
+    _, lo1, hi1 = cluster_ci(one_piece)
+    _, lo2, hi2 = cluster_ci(many)
+    assert hi1 - lo1 > hi2 - lo2
+    rows = [{"engine": e, "item": f"s/{i}", "status": "ok", "strict_f1": v + (0.1 if e == "new" else 0), "group": str(i)}
+            for e in ("new", "homr-lento") for i, v in enumerate([0.5, 0.6, 0.7, 0.8])]
+    gap = paired_gap(rows, "new", "homr-lento")
+    assert gap["gap"] == pytest.approx(0.1) and gap["low"] > 0

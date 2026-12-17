@@ -73,6 +73,7 @@ class Item:
     pages: int = 1
     origin: str = ""  # where it was copied from
     flags: list[str] = field(default_factory=list)  # e.g. "single-part", "photo", "scan-like", "trained-on:openscore"
+    difficulty: dict = field(default_factory=dict)  # lento_bench.difficulty of the answer key (level, score, features)
 
     @property
     def key(self) -> str:
@@ -130,6 +131,25 @@ def select(items: list[Item], sets: Iterable[str] | None = None, quick: bool = F
     return out
 
 
+def _difficulty(reference: Path) -> dict:
+    from .difficulty import difficulty
+
+    try:
+        return difficulty(reference)
+    except Exception as e:  # noqa: BLE001 - an odd file gets no score rather than stopping the build
+        return {"error": f"{type(e).__name__}: {e}"[:200]}
+
+
+def add_difficulty(root: Path, items: list[Item]) -> int:
+    """Fill in the difficulty of items built before it existed (it comes from the answer key, which never changes)."""
+    n = 0
+    for it in items:
+        if not it.difficulty:
+            it.difficulty = _difficulty(root / it.reference)
+            n += 1
+    return n
+
+
 # ---- copying one test page in -------------------------------------------------------------------------------------
 
 
@@ -150,7 +170,8 @@ def _add(root: Path, have: dict[str, Item], set_name: str, name: str, source: Pa
     pages.to_musicxml(reference, ref_dest)
     count = pages.page_count(src_dest) if src_dest.suffix == ".pdf" else 1
     item = Item(set_name, name, str(src_dest.relative_to(root)).replace("\\", "/"),
-                str(ref_dest.relative_to(root)).replace("\\", "/"), sha256(src_dest), count, str(source), flags)
+                str(ref_dest.relative_to(root)).replace("\\", "/"), sha256(src_dest), count, str(source), flags,
+                _difficulty(ref_dest))
     have[key] = item
     log(f"  added {key} ({count} page{'s' if count != 1 else ''})")
     return item
@@ -251,7 +272,7 @@ def build_imported_scan(root: Path, have: dict[str, Item], log: Callable[[str], 
         shutil.copy2(root / it.reference, folder / "score.musicxml")
         have[key] = Item("imported-scan", it.name, str(pdf.relative_to(root)).replace("\\", "/"),
                          str((folder / "score.musicxml").relative_to(root)).replace("\\", "/"), sha256(pdf), it.pages,
-                         it.source, ["scan-like"])
+                         it.source, ["scan-like"], dict(it.difficulty))
         log(f"  added {key}")
         n += 1
     return n
@@ -389,5 +410,7 @@ def build(sets: Iterable[str] | None = None, root: Path | None = None, library: 
             log(f"  failed: {type(e).__name__}: {e}")
             count = 0
         log(f"  {count} in the set")
+        save_manifest(root, list(have.values()))
+    if add_difficulty(root, list(have.values())):
         save_manifest(root, list(have.values()))
     return list(have.values())

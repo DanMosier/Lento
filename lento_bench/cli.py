@@ -6,6 +6,7 @@
     lento-bench run --quick              the quick round (a few pages per set, round-1 engines)
     lento-bench run [--engines ...] [--sets ...]
     lento-bench report [run folder]      rebuild summary.md / summary.csv
+    lento-bench difficulty [--sets ...]  the test pages from easiest to hardest to read
     lento-bench engines-json             print the engine list (paths, commits) for install-engines.ps1
 """
 
@@ -39,6 +40,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--name", help="run folder name (default: date and time); give an old one to carry on with it")
     r.add_argument("--limit", type=int, default=0, help="at most this many pages (for a try-out)")
     r.add_argument("--no-cleanup", action="store_true", help="skip the +Lento second score")
+    dif = sub.add_parser("difficulty", help="the test pages from easiest to hardest to read")
+    dif.add_argument("--sets", nargs="+", choices=sets.ALL_SETS)
     rep = sub.add_parser("report", help="rebuild the report of a run")
     rep.add_argument("run", nargs="?", type=Path)
     a = p.parse_args(argv)
@@ -65,6 +68,17 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         for s, n in Counter(i.set for i in items).items():
             print(f"{s:22} {n:4} pages")
+        return 0
+    if a.cmd == "difficulty":
+        items = sets.load_manifest(root)
+        if sets.add_difficulty(root, items):
+            sets.save_manifest(root, items)
+        chosen = [i for i in sets.select(items, a.sets) if "score" in i.difficulty]
+        print(f"{'score':>5}  {'level':11} {'parts':>5} {'notes/bar':>9} {'voices':>6} {'tuplets':>7}  page")
+        for i in sorted(chosen, key=lambda i: i.difficulty["score"]):
+            d = i.difficulty
+            print(f"{d['score']:5.1f}  {d['level_name']:11} {d['parts']:5} {d['notes_per_bar']:9.1f} "
+                  f"{d['polyphonic_share']:6.2f} {d['tuplet_share']:7.2f}  {i.key}")
         return 0
     if a.cmd == "run":
         run_dir = runner.run(a.engines, a.sets, a.quick, a.name, root, cleanup=not a.no_cleanup, limit=a.limit)

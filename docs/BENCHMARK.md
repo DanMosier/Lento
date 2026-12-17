@@ -85,6 +85,33 @@ Some engines learned from some of these sets (OpenScore quartets in particular).
 - **s/page**: seconds per page.
 - **Flagged**: pages Lento's own check would send to Review.
 
+## How sure can we be? (the 95% range)
+
+Each average comes with a 95% range. The range is worked out by piece, not by page: every page, photo or scan-like
+copy that shares one answer key counts as one piece, because an engine that trips over a piece usually trips over all
+of it. So 114 photos of 18 printed pages count as 18 pieces. With a handful of pieces the range is wide, which is the
+honest answer. It narrows as pieces are added, and fastest when they are added at every difficulty level. Adding
+more easy pieces narrows it without saying anything about the hard ones.
+
+The section **Better or worse than homr-lento** compares each engine with what Lento uses today on the same pages.
+"Clearly better" means the whole range is above 0. Worth switching means above +0.02.
+
+## How hard is each page to read?
+
+`lento-bench difficulty` lists the test pages from easiest to hardest to *read*. This is not how hard they are to
+play, and scan quality is left out. It uses the ladder from OMR research:
+
+1. **monophonic**: one voice per staff
+2. **homophonic**: chords, but every note of a chord starts and ends together
+3. **polyphonic**: two or more voices on one staff
+4. **pianoform**: voices across a grand staff
+
+On top of the level, a 0-100 score adds points for notes per bar, number of parts, tuplets, accidentals outside the
+key, ledger lines, grace notes, clef changes and hidden staves. The weights are in `lento_bench/difficulty.py`.
+They are a first guess. Once there are enough results, check which of them really predict engine mistakes, using
+`difficulty.csv` and `pages.csv`, and reweight them. The report's **By difficulty** table shows strict F1 at each
+level and in three bands (easy, medium, hard), so you can see where each engine starts to fail.
+
 `pages.csv` in the run folder has one line per page and engine, and every reading is kept beside it
 (`<engine>\<set>\<name>.musicxml` plus `.log.txt`), so you can open any one in MuseScore.
 
