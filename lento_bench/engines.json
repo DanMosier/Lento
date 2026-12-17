@@ -1,0 +1,76 @@
+{
+  "_about": "OMR engines the benchmark knows. kind 'lento' runs Lento's own converter (lento_convertpdf) with one of its engines; kind 'cli' runs another program in its own folder and venv under the engines folder (LENTO_ENGINES_DIR, default D:\\Coding\\omr-engines). install-engines.ps1 puts each 'cli' engine at its pinned commit. Placeholders: {python} the engine's venv python, {dir} its folder, {input} the page or PDF, {out} the output folder, {device} cuda or cpu, {bench} this package's folder. A file engines.local.json in the engines folder can override any field.",
+  "homr-lento": {
+    "kind": "lento", "variant": {"engine": "homr", "gpu": "auto"},
+    "label": "homr as Lento runs it today (learned fixes, repairs)", "round": "quick"
+  },
+  "audiveris": {
+    "kind": "lento", "variant": {"engine": "audiveris"}, "label": "Audiveris (Lento's fallback)", "round": "full"
+  },
+  "legato-2": {
+    "kind": "lento", "variant": {"engine": "legato", "gpu": "auto"}, "label": "Legato-2", "round": "full"
+  },
+  "homr-upstream": {
+    "kind": "cli", "dir": "homr-upstream", "repo": "https://github.com/liebharc/homr",
+    "commit": "59b18ccfd48b16e7354cd6575c62857ed3533113", "install": "homr",
+    "cmd": ["{python}", "-m", "homr.main", "{input}"], "accepts": ["pdf", "image"],
+    "label": "homr, plain, model 617 (upstream main, 16 Dec)", "round": "quick"
+  },
+  "homr-566": {
+    "kind": "cli", "dir": "homr-566", "repo": "https://github.com/liebharc/homr",
+    "commit": "59b18ccfd48b16e7354cd6575c62857ed3533113", "install": "homr",
+    "patch_model": "pytorch_model_566-ccd1cb311c368b5711dd238d2464c615397a3f2b",
+    "cmd": ["{python}", "-m", "homr.main", "{input}"], "accepts": ["pdf", "image"],
+    "label": "homr, plain, older model 566", "round": "quick"
+  },
+  "homr-yiduoke": {
+    "kind": "cli", "dir": "homr-yiduoke", "repo": "https://github.com/yiduoke/homr",
+    "commit": "127d45b6057677925a0cf22f0c03aad328a77407", "install": "homr",
+    "cmd": ["{python}", "-m", "homr.main", "{input}"], "accepts": ["pdf", "image"],
+    "label": "homr fork: yiduoke (meter carry, digit reader, 8va)", "round": "quick"
+  },
+  "homr-odyssey": {
+    "kind": "cli", "dir": "homr-odyssey", "repo": "https://github.com/MisterAmazing404/homr",
+    "commit": "416a71ab73d06bdc636ec369a6891374702b0bc8", "install": "homr",
+    "cmd": ["{python}", "-m", "homr.main", "{input}"], "accepts": ["pdf", "image"],
+    "label": "homr fork: MisterAmazing404 odyssey (missed barlines, merged bars)", "round": "quick"
+  },
+  "homr-mt633": {
+    "kind": "cli", "dir": "homr-mt633", "repo": "https://github.com/mt633/homr",
+    "commit": "03c275391172668edb52f6b2a3b7859654d3d40a", "install": "homr",
+    "cmd": ["{python}", "-m", "homr.main", "{input}"], "accepts": ["pdf", "image"],
+    "label": "homr fork: mt633 (model 566, key signatures per part)", "round": "quick"
+  },
+  "homr-eerovil": {
+    "kind": "cli", "dir": "homr-eerovil", "repo": "https://github.com/eerovil/homr",
+    "commit": "4730a919cebf9fc10c874eae4e06bb392aedc9a4", "install": "homr",
+    "cmd": ["{python}", "-m", "homr.main", "{input}"], "accepts": ["pdf", "image"],
+    "label": "homr fork: eerovil (ties, slurs, grand staff)", "round": "full"
+  },
+  "clarity": {
+    "kind": "cli", "dir": "clarity-omr", "repo": "https://github.com/clquwu/Clarity-OMR",
+    "commit": "c6bb8a4d2a5b52842a9c41bd0f761f58d02f6f82", "install": "requirements",
+    "cmd": ["{python}", "{dir}/omr.py", "{input}", "-o", "{out}/score.musicxml", "--work-dir", "{work}/clarity", "--device", "{device}"],
+    "accepts": ["pdf"], "label": "Clarity-OMR (beam 5)", "round": "quick"
+  },
+  "copista-28m": {
+    "kind": "cli", "dir": "copisteria", "repo": "https://github.com/kobimusic/copisteria",
+    "commit": "9d7583ff83e365b189eca52ba8d162a53f3ed848", "install": "editable",
+    "cmd": ["{python}", "-m", "copisteria.pipeline", "--pdf", "{input}", "--out", "{out}"],
+    "cmd_image": ["{python}", "-m", "copisteria.pipeline", "{input}", "--out", "{out}"],
+    "accepts": ["pdf", "image"], "join_pages": true, "label": "copista-28m (KobiMusic)", "round": "quick"
+  },
+  "partiscan": {
+    "kind": "cli", "dir": "partiscan", "repo": "https://github.com/flog426369/PartiScan",
+    "commit": "5b18118fe43b2a48b134531031952b0d6bb5ebba", "install": "requirements",
+    "cmd": ["{python}", "-m", "partiscan", "{input}", "-o", "{out}/score.musicxml"],
+    "accepts": ["pdf", "image"], "label": "PartiScan (its layout + homr notes)", "round": "quick"
+  },
+  "sheet-music-scanner": {
+    "kind": "cli", "dir": "sheet-music-scanner", "repo": "https://github.com/gregology/sheet-music-scanner-model",
+    "commit": "bb89bff912c247b63d9a1a8e12d7cc21deb051a4", "install": "editable",
+    "cmd": ["{python}", "{bench}/sms_reader.py", "{out}", "{pages}"],
+    "accepts": ["pages"], "tokens": "sms", "single_part": true,
+    "label": "Sheet Music Scanner (single parts only)", "round": "quick"
+  }
+}

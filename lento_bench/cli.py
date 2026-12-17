@@ -1,0 +1,84 @@
+"""lento-bench: the OMR engine benchmark. See docs/BENCHMARK.md.
+
+    lento-bench engines                  which engines are installed
+    lento-bench build [--sets ...]       copy the test pages and answer keys into the benchmark folder (once)
+    lento-bench list                     what is in the benchmark
+    lento-bench run --quick              the quick round (a few pages per set, round-1 engines)
+    lento-bench run [--engines ...] [--sets ...]
+    lento-bench report [run folder]      rebuild summary.md / summary.csv
+    lento-bench engines-json             print the engine list (paths, commits) for install-engines.ps1
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+from . import engines as eng
+from . import run as runner
+from . import sets
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="lento-bench", description="Compare OMR engines on a fixed set of test pages.")
+    p.add_argument("--bench", type=Path, help=f"benchmark folder (default {sets.bench_dir()})")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("engines", help="which engines are installed")
+    sub.add_parser("engines-json", help="the engine list as JSON, for install-engines.ps1")
+    b = sub.add_parser("build", help="copy test pages and answer keys into the benchmark folder")
+    b.add_argument("--sets", nargs="+", choices=sets.ALL_SETS)
+    b.add_argument("--library", type=Path, help=f"the Drive library folder (default {sets.default_library()})")
+    sub.add_parser("list", help="what the benchmark holds")
+    r = sub.add_parser("run", help="run engines over the benchmark and score them")
+    r.add_argument("--engines", nargs="+")
+    r.add_argument("--sets", nargs="+", choices=sets.ALL_SETS)
+    r.add_argument("--quick", action="store_true", help="a few pages per set, round-1 engines only")
+    r.add_argument("--name", help="run folder name (default: date and time); give an old one to carry on with it")
+    r.add_argument("--limit", type=int, default=0, help="at most this many pages (for a try-out)")
+    r.add_argument("--no-cleanup", action="store_true", help="skip the +Lento second score")
+    rep = sub.add_parser("report", help="rebuild the report of a run")
+    rep.add_argument("run", nargs="?", type=Path)
+    a = p.parse_args(argv)
+    root = a.bench or sets.bench_dir()
+
+    if a.cmd == "engines":
+        for e in eng.load_engines().values():
+            av = eng.check(e)
+            print(f"{e.name:22} {e.round:6} {'ready' if av.ok else 'missing':8} {av.details}")
+        return 0
+    if a.cmd == "engines-json":
+        print(json.dumps({n: {"dir": e.dir, "repo": e.repo, "commit": e.commit, "install": e.install,
+                              "patch_model": e.patch_model, "kind": e.kind, "round": e.round}
+                          for n, e in eng.load_engines().items()}, indent=1))
+        return 0
+    if a.cmd == "build":
+        items = sets.build(a.sets, root, a.library)
+        print(f"\n{len(items)} test pages in {root / sets.MANIFEST}")
+        return 0
+    if a.cmd == "list":
+        items = sets.load_manifest(root)
+        if not items:
+            print(f"Nothing in {root} yet. Run: lento-bench build")
+            return 1
+        for s, n in Counter(i.set for i in items).items():
+            print(f"{s:22} {n:4} pages")
+        return 0
+    if a.cmd == "run":
+        run_dir = runner.run(a.engines, a.sets, a.quick, a.name, root, cleanup=not a.no_cleanup, limit=a.limit)
+        print(f"\nReport: {run_dir / 'summary.md'}")
+        return 0
+    if a.cmd == "report":
+        run_dir = a.run or runner.latest_run(root)
+        if not run_dir:
+            print("No runs yet.")
+            return 1
+        print((runner.report(run_dir)).read_text(encoding="utf-8"))
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

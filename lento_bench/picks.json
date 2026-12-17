@@ -1,0 +1,32 @@
+{
+ "about": "The imported pieces for the benchmark, matched by words in composer, title, folder and file name (all words must appear). An alternate stands in for any piece not found. Changing this list changes the benchmark: bump the folder version.",
+ "pieces": [
+  "Saint-Saens Cygne",
+  "Piazzolla Oblivion",
+  "Tchaikovsky Nocturne",
+  "Vivaldi Cello Concerto C",
+  "Bach Invention 4",
+  "Shostakovich Lyric Waltz",
+  "shostakovich prelude violin cello piano",
+  "Chopin Prelude E minor",
+  "Danse macabre Quartet",
+  "Shostakovich Quartet 8",
+  "Faure Quintet 2",
+  "Ravel Introduction Allegro",
+  "Dvorak Serenade valse",
+  "Tchaikovsky Serenade 2",
+  "Elgar Cello concerto 1",
+  "Shostakovich Cello Concerto 1",
+  "Holst Mars",
+  "Debussy faune",
+  "Waltz of the Flowers",
+  "Cruel Angel"
+ ],
+ "alternates": [
+  "Valse Sentimentale",
+  "Beethoven Serioso",
+  "Chopin Waltz quintet",
+  "Faure Pavane",
+  "Grieg Peer Gynt"
+ ]
+}

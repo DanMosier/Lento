@@ -18,18 +18,23 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest", "music21", "verovio", "pyinstaller"]
 practice = ["numpy", "scipy", "librosa>=0.10", "soundfile"]
+bench = ["music21", "huggingface_hub"]  # the OMR engine benchmark (lento_bench, docs/BENCHMARK.md)
 
 [build-system]
 requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
+[tool.setuptools.package-data]
+lento_bench = ["*.json"]
+
 [tool.setuptools.packages.find]
-include = ["lento_convertpdf*", "lento_core*", "lento_practice*", "lento_library*"]
+include = ["lento_convertpdf*", "lento_core*", "lento_practice*", "lento_library*", "lento_bench*"]
 
 [project.scripts]
 Lento_ConvertPDF = "lento_convertpdf.cli:main"
 lento-practice = "lento_practice.cli:main"
 lento-library = "lento_library.cli:main"
+lento-bench = "lento_bench.cli:main"
 
 [tool.pytest.ini_options]
 pythonpath = [".", "tests/convertpdf", "tests/practice"]
