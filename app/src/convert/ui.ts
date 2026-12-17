@@ -10,7 +10,7 @@ import { library, libraryChanged, onLibraryChanged, reconvertHere, requestedHere
 import { timed } from "../core/perf";
 import type { LibraryFile, LibraryIndex, Piece } from "../core/library/model";
 import { approvedWord, FLAT_CLOSED_KEY, flatOut, fold, isOutOfCredits, musicxmlOf, pcOnline, pcSeen, requestName, requestNameOf, type PcStatus } from "../core/library/model";
-import { applyPriority, buildQueue, duration, item, namesOf, tidyPriority, type Names, type QueueItem } from "./queue";
+import { applyPriority, buildQueue, duration, item, namesOf, pauseState, tidyPriority, type Names, type PauseAsk, type QueueItem } from "./queue";
 import type { ReviewItem } from "./review";
 import { REJECT_NOTE, saveVerdict, type Verdict } from "./verdict";
 import { maySplit } from "./split-list";
@@ -73,6 +73,9 @@ const ui = {
   qAll: $<HTMLButtonElement>("cv-q-all"),
   qNone: $<HTMLButtonElement>("cv-q-none"),
   qRemove: $<HTMLButtonElement>("cv-q-remove"),
+  qPause: $<HTMLButtonElement>("cv-q-pause"),
+  qCancelAll: $<HTMLButtonElement>("cv-q-cancel-all"),
+  qPaused: $("cv-q-paused"),
   failedBox: $<HTMLDetailsElement>("cv-failed-box"),
   failedTitle: $("cv-failed-title"),
   failed: $<HTMLUListElement>("cv-failed"),
@@ -89,6 +92,11 @@ const qSelected = new Set<string>(); // PDF names ticked in the Queue tab
 const PRIO_KEY = "convert.priority";
 let prioritized: Record<string, string> = store.get<Record<string, string>>(PRIO_KEY) ?? {}; // Prioritize pressed here: PDF name -> when
 let removable: string[] = []; // the PDF names that have a checkbox right now
+let converting: string[] = []; // the PDF names converting now, as last drawn
+const cancelling = new Set<string>(); // Cancel pressed here for one converting now, until the PC lets it go
+const PAUSE_KEY = "convert.pause";
+let pauseAsk: PauseAsk | null = store.get<PauseAsk>(PAUSE_KEY) ?? null; // Pause or Resume pressed here, until the PC shows it
+let armed: { what: string; timer: number } | null = null; // a Cancel waiting for its second tap
 const selected = new Map<string, Item>(); // by request file name
 const pickOrder = bindOrder("convert", ui.sort, ui.check, "az", () => render());
 const retrySel = new Map<string, Item>(); // failed ones ticked for "Try again", kept apart from the main selection
@@ -614,6 +622,8 @@ function showPc(s: PcStatus | null): void {
   ui.pc.dataset.state = seen === "on" ? s.state : seen === "late" ? "late" : "offline";
   if (seen === "off") line(`${s.pc || "Your PC"} is off or not watching (last seen ${ago(s.heartbeat)}). Queued PDFs convert when it's back.`);
   else if (seen === "late") line(`Haven't heard from ${s.pc || "your PC"} for ${ago(s.heartbeat).replace(" ago", "")}: Google Drive on it is most likely behind on uploading. Queued PDFs still convert.`);
+  else if (pauseState(s, pauseAsk).paused && s.state !== "converting")
+    line(`${s.pc || "Your PC"} is paused: it starts no conversion until you press Resume in the Queue${s.paused?.waiting ? ` (${s.paused.waiting} waiting)` : ""}.`);
   else if (s.state === "converting") {
     const now = (s.current_files ?? (s.current ? s.current.split(", ") : [])).map((n) => item(n, names).title).join(", ");
     line(`${s.pc || "Your PC"} is converting ${now}${s.queue.length ? `, ${s.queue.length} more after that` : ""}.`);
@@ -763,38 +773,109 @@ function updateRemove(): void {
 }
 
 async function removeSelected(): Promise<void> {
-  const lib = library();
   const names = [...qSelected];
-  if (!lib || !names.length) return;
+  if (!names.length) return;
   ui.qRemove.disabled = true;
   status(`Removing ${names.length} from the queue…`);
+  await takeOff(names, "remove");
+  updateRemove();
+}
+
+/**
+ * Takes PDFs off the queue: binned here where this app made the request, else through a note the PC reads. One
+ * converting now is stopped by the PC within a minute or so (Cancel); the rest never start.
+ */
+async function takeOff(pdfs: string[], how: "remove" | "cancel" | "all"): Promise<void> {
+  const lib = library();
+  if (!lib || !pdfs.length) return;
+  const busy = new Set(converting);
+  for (const n of pdfs) if (busy.has(n)) cancelling.add(n);
+  renderQueue();
   try {
-    const { removed, failed } = await lib.cancelConversion(names);
+    const { removed, viaPc, failed } = await lib.cancelConversion(pdfs);
     const mine = requestedHere.all();
     const again = reconvertHere.all();
-    for (const n of removed) {
-      removedHere.add(n);
+    for (const n of [...removed, ...viaPc]) {
+      if (!busy.has(n)) removedHere.add(n);
       qSelected.delete(n);
       mine.delete(requestNameOf(n));
       delete again[n]; // a Reconvert taken back: the score stays as it was
     }
+    for (const n of failed) cancelling.delete(n);
     requestedHere.save(mine);
     reconvertHere.save(again);
     render();
     renderQueue();
     libraryChanged();
-    status(
-      (removed.length ? `Removed ${removed.length} from the queue. They're back in the list under Choose PDFs.` : "") +
-        (failed.length
-          ? ` ${failed.length} couldn't be removed from here (queued on the PC itself): delete their files in the library's requests folder there.`
-          : ""),
-      failed.length ? "error" : "info",
-    );
+    const gone = removed.length + viaPc.length;
+    const stopping = pdfs.filter((n) => busy.has(n) && !failed.includes(n)).map((n) => item(n, names).title);
+    const parts: string[] = [];
+    if (how === "cancel" && stopping.length) parts.push(`Cancelled ${stopping.join(", ")}. Your PC stops it within a minute or so and goes on with the next one.`);
+    else if (how === "all" && gone) parts.push(`Cancelled ${gone}.${stopping.length ? " Your PC stops the one it's on within a minute or so." : ""} They're back in the list under Choose PDFs.`);
+    else if (gone) parts.push(`Removed ${gone} from the queue. They're back in the list under Choose PDFs.`);
+    if (viaPc.length && how !== "cancel") parts.push(`${viaPc.length} were queued on the PC itself: your PC takes them off at its next look.`);
+    if (failed.length) parts.push(`${failed.length} couldn't be taken off from here (Google Drive refused): try again in a moment.`);
+    status(parts.join(" "), failed.length ? "error" : "info");
+  } catch (e) {
+    for (const n of pdfs) cancelling.delete(n);
+    renderQueue();
+    status((e as Error).message, "error");
+  }
+}
+
+/** A Cancel needs a second tap within 5 s: the first one turns the button into "Sure?". True on the second tap. */
+function confirmTap(what: string): boolean {
+  if (armed?.what === what) {
+    clearTimeout(armed.timer);
+    armed = null;
+    return true;
+  }
+  if (armed) clearTimeout(armed.timer);
+  armed = { what, timer: window.setTimeout(() => ((armed = null), renderQueue()), 5000) };
+  renderQueue();
+  return false;
+}
+
+/** The Pause / Resume button and the note under it. */
+function renderPause(): void {
+  const st = pauseState(pc, pauseAsk);
+  if (!st.keep && pauseAsk) store.set(PAUSE_KEY, (pauseAsk = null));
+  ui.qPause.textContent = st.paused ? "Resume" : "Pause";
+  ui.qPause.setAttribute("aria-pressed", String(st.paused));
+  ui.qPause.title = st.paused ? "Let your PC convert again" : "Stop converting for now: everything stays queued";
+  ui.qPause.disabled = !library();
+  const waiting = pc?.paused?.waiting ?? converting.length + removable.length;
+  let text = "";
+  if (st.pending && st.paused)
+    text = `Pausing… your PC stops within a minute or so of Google Drive bringing the note over${pc && !pcOnline(pc) ? " (it's off now, so it starts paused when it's back)" : ""}. The PDF it's on stays queued and starts over when you resume.`;
+  else if (st.pending) text = "Resuming… your PC starts converting again at its next look.";
+  else if (st.paused)
+    text = `Paused${waiting ? `: ${waiting} PDF${waiting === 1 ? "" : "s"} waiting` : ""}. Your PC starts no conversion until you press Resume, even after a restart. Its other jobs carry on.`;
+  ui.qPaused.hidden = !text;
+  ui.qPaused.textContent = text;
+}
+
+async function togglePause(): Promise<void> {
+  const lib = library();
+  if (!lib) return;
+  const want = !pauseState(pc, pauseAsk).paused;
+  ui.qPause.disabled = true;
+  try {
+    await lib.setPaused(want);
+    store.set(PAUSE_KEY, (pauseAsk = { paused: want, at: new Date().toISOString() }));
+    status(want ? "Paused. Nothing else converts until you press Resume." : "Resumed. Your PC goes on with the queue.");
   } catch (e) {
     status((e as Error).message, "error");
   } finally {
-    updateRemove();
+    renderQueue();
   }
+}
+
+function cancelAll(): void {
+  const all = [...converting, ...removable];
+  if (!all.length || !confirmTap("all")) return;
+  status(`Cancelling ${all.length}…`);
+  void takeOff(all, "all");
 }
 
 let nowBars: { bar: HTMLProgressElement; time: HTMLElement; base: number; avg: number | null; at: number }[] = [];
@@ -816,7 +897,18 @@ function renderQueue(): void {
   ui.qNow.replaceChildren(
     ...v.now.map((it, i) => {
       const row = queueRow(it);
+      if (cancelling.has(it.name)) {
+        row.append(Object.assign(document.createElement("small"), { className: "cv-cancelled", textContent: " · Cancelling: your PC stops it within a minute or so" }));
+        return row;
+      }
       if (i === 0) {
+        const stop = Object.assign(document.createElement("button"), { type: "button", className: "cv-stop", textContent: armed?.what === it.name ? "Sure? Cancel" : "Cancel" });
+        if (armed?.what === it.name) stop.classList.add("armed");
+        stop.setAttribute("aria-label", armed?.what === it.name ? `Tap again to stop converting ${it.title}` : `Cancel ${it.title}: stop converting it and take it off the queue`);
+        stop.addEventListener("click", () => {
+          if (confirmTap(it.name)) void takeOff([it.name], "cancel");
+        });
+        row.append(stop);
         const bar = document.createElement("progress");
         bar.max = 1;
         bar.setAttribute("aria-label", `Converting ${it.title}`);
@@ -832,6 +924,8 @@ function renderQueue(): void {
     }),
   );
   if (!v.now.length) ui.qNow.append(li(online ? "Nothing right now." : "Nothing: your PC is off or not watching."));
+  converting = v.now.map((it) => it.name);
+  for (const n of [...cancelling]) if (!converting.includes(n)) cancelling.delete(n); // the PC has let it go
   renderFlatFlag();
   tick();
   renderLive(pc, v.now[0] ?? null);
@@ -844,15 +938,20 @@ function renderQueue(): void {
   const keep = new Set(removable);
   for (const n of [...qSelected]) if (!keep.has(n)) qSelected.delete(n);
   updateRemove();
+  renderPause();
+  const all = converting.filter((n) => !cancelling.has(n)).length + removable.length;
+  ui.qCancelAll.disabled = all === 0;
+  ui.qCancelAll.classList.toggle("armed", armed?.what === "all");
+  ui.qCancelAll.textContent = armed?.what === "all" ? `Sure? Cancel all ${all}` : all ? `Cancel all ${all}` : "Cancel all";
   ui.qRecent.replaceChildren(
     ...v.recent.map((r) => {
       const row = queueRow(r, `${ago(r.at)}${r.seconds ? `, took ${duration(r.seconds).replace("about ", "")}` : ""}`);
       const mark = document.createElement("span");
-      mark.className = r.ok ? "cv-ok" : "cv-bad";
-      mark.textContent = r.ok ? " ✓" : " failed";
+      mark.className = r.ok ? "cv-ok" : r.cancelled ? "cv-cancelled" : "cv-bad";
+      mark.textContent = r.ok ? " ✓" : r.cancelled ? " cancelled" : " failed";
       row.firstElementChild?.append(mark);
       if (!r.ok && isOutOfCredits(r.error)) row.firstElementChild?.append(flatBadge(r.error ?? ""));
-      if (!r.ok && r.error) row.append(Object.assign(document.createElement("small"), { className: "cv-reason", textContent: r.error }));
+      if (!r.ok && r.error && !r.cancelled) row.append(Object.assign(document.createElement("small"), { className: "cv-reason", textContent: r.error }));
       return row;
     }),
   );
@@ -917,6 +1016,8 @@ ui.qNone.addEventListener("click", () => {
   renderQueue();
 });
 ui.qRemove.addEventListener("click", () => void removeSelected());
+ui.qPause.addEventListener("click", () => void togglePause());
+ui.qCancelAll.addEventListener("click", cancelAll);
 ui.tabPick.addEventListener("click", () => showTab("pick"));
 ui.tabQueue.addEventListener("click", () => showTab("queue"));
 ui.tabReview.addEventListener("click", () => showTab("review"));
