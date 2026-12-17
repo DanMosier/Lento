@@ -112,9 +112,23 @@ def save_manifest(root: Path, items: list[Item]) -> None:
     os.replace(tmp, root / MANIFEST)
 
 
+def _photos_spread(items: list[Item]) -> list[Item]:
+    """gregology-photos has several photos of each sheet (a1-flat-01, a1-angle-01): one of each sheet first, then the
+    second ones and so on, and a different condition from sheet to sheet, so a few photos still cover many sheets."""
+    sheets: dict[str, list[Item]] = {}
+    for it in items:
+        if it.set == "gregology-photos":
+            sheets.setdefault(it.name.split("-")[0], []).append(it)
+    turned = [photos[i % len(photos):] + photos[:i % len(photos)] for i, photos in enumerate(sheets.values())]
+    spread = iter([photos[k] for k in range(max(map(len, turned), default=0)) for photos in turned if k < len(photos)])
+    return [next(spread) if it.set == "gregology-photos" else it for it in items]
+
+
 def select(items: list[Item], sets: Iterable[str] | None = None, quick: bool = False) -> list[Item]:
     """The items to run: chosen sets, and with quick only the first few short ones of each (always the same few)."""
     wanted = set(sets) if sets else None
+    if quick:
+        items = _photos_spread(items)
     out: list[Item] = []
     count: dict[str, int] = {}
     for it in items:
@@ -341,11 +355,12 @@ def build_gregology_photos(root: Path, have: dict[str, Item], log: Callable[[str
     for photo in sorted((base / "photos").glob("*.jpg")):
         m = meta.get(photo.name, {})
         sheet = str(m.get("sheet") or photo.stem.split("-")[0]).lower()
-        ref = sheets.get(sheet) or next((p for s, p in sheets.items() if s.startswith(sheet)), None)
+        truth = base / "photos" / str(m.get("truth") or "-")  # "sheets/a.musicxml": sheets a1 and a2 share one answer
+        ref = truth if truth.is_file() else sheets.get(sheet)
         if not ref:
             log(f"  {photo.name}: no answer key for sheet {sheet!r}; skipped")
             continue
-        flags = ["photo", "single-part"] + [f"condition:{c}" for c in (m.get("conditions") or [])][:4]
+        flags = ["photo", "single-part"] + ([f"condition:{m['condition']}"] if m.get("condition") else [])
         if _add(root, have, "gregology-photos", photo.stem, photo, ref, flags, log):
             n += 1
     return n
@@ -357,11 +372,12 @@ def build_gregology_survey(root: Path, have: dict[str, Item], log: Callable[[str
     base = _gregology(log)
     if not base:
         return 0
+    # the files are only numbered (10307350-3.png); the part's name is in the metadata
+    parts = {str(m.get("file_name")): str(m.get("part") or "") for m in _read_jsonl(base / "survey" / "metadata.jsonl")}
     n = 0
     for png in sorted((base / "survey").glob("*.png")):
         ref = png.with_suffix(".musicxml")
-        part = png.stem.rsplit("-", 1)[-1]
-        if ref.is_file() and (is_cello(part) or part.lower() in ("vc", "vlc", "c", "4")):
+        if ref.is_file() and is_cello(parts.get(png.name, "")):
             if _add(root, have, "gregology-survey", png.stem, png, ref, ["single-part", "trained-on:openscore"], log):
                 n += 1
     return n
