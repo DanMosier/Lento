@@ -27,6 +27,9 @@ from lento_library import organize
 from lento_library.library import REQUESTS, Library
 
 STATUS = "_status.json"
+WAITING_EVERY = 30.0  # seconds between counts of the request files waiting in requests/ (a folder listing)
+WAITING_NAMES = 5  # PDFs named in the status's waiting list; the rest are only counted
+PROGRESS_SAVE_EVERY = 5.0  # seconds between status saves while a long step counts its items
 KEEP_RESULTS = 20
 
 
@@ -75,6 +78,12 @@ class Status:
     Besides the state and heartbeat it carries the batch being converted, in order: `queue` (still to come),
     `current_files` with `started` (converting now), `batch` (how many of how many are done) and `avg_s` (recent
     seconds per PDF, for the app's time estimate). The heartbeat is renewed every few seconds during a conversion.
+
+    For Settings > Your PC's "What your PC is doing" box it also carries `since` (when the state or job last changed),
+    `progress_at` (the last real step forward: unlike the heartbeat, which a side thread keeps renewing, it stops when
+    the work stops, so the app can say a job looks stuck), `progress` (done of total in a long organizing step),
+    `job` (the background job running now), `background` (what each background job has left) and `waiting` (request
+    files in requests/ by kind, counted at most every WAITING_EVERY seconds).
     """
 
     def __init__(self, lib: Library, interval: float, on_save: Callable[[dict], None] | None = None):
@@ -85,6 +94,8 @@ class Status:
         self.data: dict = {"format": "lento-watch", "version": 2, "pc": platform.node(), "interval_s": interval,
                            "beat_s": READY_EVERY, "results": []}
         self.previous: dict = {}  # the last run's status as it left it, for last_run_note()
+        self._waiting_at = -WAITING_EVERY  # when requests/ was last counted (monotonic)
+        self._progress_saved = 0.0  # when progress() last saved the file (monotonic)
         try:  # keep earlier results across restarts
             old = json.loads(self.path.read_text(encoding="utf-8"))
             self.previous = old if isinstance(old, dict) else {}
@@ -94,12 +105,72 @@ class Status:
 
     def write(self, state: str, queue: list[str], current: str | None = None, **extra) -> None:
         if state in ("idle", "stopped"):
-            for k in ("current_files", "started", "batch", "page", "engine", "checked"):
+            for k in ("current_files", "started", "batch", "page", "engine", "checked", "progress"):
                 self.data.pop(k, None)
         self.flat()
+        self.count_waiting()
         with self.lock:
-            self.data.update(state=state, queue=queue, current=current, heartbeat=now(), avg_s=self.average(), **extra)
+            t = now()
+            if state != self.data.get("state") or current != self.data.get("current") or "since" not in self.data:
+                self.data["since"] = t
+                self.data.pop("progress", None)  # a new step: its own count, if any, comes with progress()
+            self.data.update(state=state, queue=queue, current=current, heartbeat=t, progress_at=t, avg_s=self.average(), **extra)
             self.save()
+
+    def progress(self, done: int, total: int) -> None:
+        """One more item done in a long step (a batch of deletes): `progress` and `progress_at` in the status, saved
+        at most every PROGRESS_SAVE_EVERY seconds (and on the last one) so Drive isn't sent a new file per item."""
+        with self.lock:
+            self.data["progress"] = {"done": done, "total": total}
+            self.data["progress_at"] = self.data["heartbeat"] = now()
+            t = time.monotonic()
+            if done >= total or t - self._progress_saved >= PROGRESS_SAVE_EVERY:
+                self._progress_saved = t
+                self.save()
+
+    @contextlib.contextmanager
+    def doing(self, job: str):
+        """A background job's turn (making PDFs, grading scans...): `job` in the status while it runs, so the app shows
+        it instead of "Ready". Each turn is short (a budget of seconds), so no heartbeat thread is needed."""
+        with self.lock:
+            self.data["job"] = {"name": job, "started": now()}
+            self.data["progress_at"] = self.data["heartbeat"] = now()
+            self.save()
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.data.pop("job", None)  # saved with the next write, at the end of this look
+
+    def left(self, job: str, n: int) -> None:
+        """What a background job has left after its turn (0 = done), for the app's Background line."""
+        with self.lock:
+            self.data.setdefault("background", {})[job] = int(n)
+
+    def count_waiting(self) -> None:
+        """Request files waiting in requests/, by kind ("convert__x.json" is a convert), with the first few PDFs
+        asked for: `waiting` in the status. Counted at most every WAITING_EVERY seconds (a folder listing)."""
+        t = time.monotonic()
+        if t - self._waiting_at < WAITING_EVERY:
+            return
+        self._waiting_at = t
+        counts: dict[str, int] = {}
+        convert: list[str] = []
+        try:
+            for p in (self.lib.root / REQUESTS).iterdir():
+                n = p.name
+                if not n.endswith(".json") or "__" not in n:
+                    continue
+                kind = n.split("__", 1)[0]
+                if kind == "failed":  # a failed conversion set aside: not waiting for anything
+                    continue
+                counts[kind] = counts.get(kind, 0) + 1
+                if kind == "convert":
+                    convert.append(n[len("convert__"):-len(".json")])
+        except OSError:
+            return
+        with self.lock:
+            self.data["waiting"] = {"counts": counts, "convert": sorted(convert)[:WAITING_NAMES], "at": now()}
 
     def flat(self) -> None:
         """Flat out of credits (requests/_flat.json): carried in the status while it is up, for the app to flag."""
@@ -147,7 +218,7 @@ class Status:
         in "updating" and keeps the heartbeat going, so the app shows it instead of an old state."""
         with self.lock:
             self.data["updating"] = note
-            self.data["heartbeat"] = now()
+            self.data["heartbeat"] = self.data["progress_at"] = now()
             self.save()
         done = threading.Event()
 
@@ -914,7 +985,7 @@ def handle_originals(lib: Library, status: Status) -> bool:
     if not originals.requests(lib):
         return False
     with status.keepalive("organizing", "moving and deleting pieces"):
-        results = originals.handle_requests(lib)
+        results = originals.handle_requests(lib, on_each=status.progress)
         moved = 0
         for res in results:
             print(f"originals {res.get('step')}: {res.get('message')}", flush=True)
@@ -1293,9 +1364,11 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 except Exception as e:  # never let it stop the watcher
                     print(f"rejected: {e}", flush=True)
             if scanning:  # asked for in the app, so before the background jobs
-                scan_left = scan_for_splits(lib, stop)
+                with status.doing("split_scan"):
+                    scan_left = scan_for_splits(lib, stop)
             elif batching:  # asked for in the app too
-                scan_left = batch_lookup(lib, stop)
+                with status.doing("batch_details"):
+                    scan_left = batch_lookup(lib, stop)
             elif not pdfs:
                 # the background jobs take turns, so a long first run of one (checking every piece's details takes
                 # hours) never holds up the others
@@ -1313,45 +1386,51 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 if due:
                     job = due[turn % len(due)]
                     turn += 1
-                    if job == "lookup":
-                        next_lookup = lookup_newfiles(lib)  # at most LOOKUP_BUDGET seconds: no keepalive needed
-                    elif job == "details":
-                        next_details = check_library_details(lib)
-                    elif job == "scan_check":
-                        n = check_scans(lib, stop)
-                        index_owed = index_owed or n["checked"] > 0  # the new grades show in the app
-                        scan_left = n["left"] > 0
-                        bg_left = scan_left
-                        next_scan_check = time.monotonic() + (LOOKUP_RETRY if n.get("failed") else 0 if scan_left else BACKGROUND_RELOOK)
-                    elif job == "split_auto":
-                        scan_left = auto_split_scan(lib, stop)
-                        next_split_auto = 0.0 if scan_left else time.monotonic() + BACKGROUND_RELOOK
-                    elif job == "clean":
-                        n = clean_imports(lib, stop)
-                        scan_left = n["left"] > 0
-                        next_clean = time.monotonic() + (LOOKUP_RETRY if n.get("failed") else 0 if scan_left else BACKGROUND_RELOOK)
-                        index_owed = index_owed or n["checked"] > 0  # PDF review shows the cleaned copies
-                        bg_left = scan_left
-                    elif job == "headers":
-                        n = sync_headers(lib, stop)
-                        scan_left = scan_left or n["left"] > 0
-                        next_headers = time.monotonic() + (LOOKUP_RETRY if n.get("error") else 0 if n["left"] else BACKGROUND_RELOOK)
-                        if n["changed"]:
-                            next_pdfs = 0.0  # PDFs drawn from these scores are drawn again
-                            index_owed = True
-                        bg_left = n["left"] > 0
-                    elif job == "pdfs":
-                        n = make_pdfs(lib, musescore, stop)
-                        scan_left = scan_left or (n["left"] > 0 and not n.get("why"))
-                        next_pdfs = time.monotonic() + (LOOKUP_RETRY if n.get("error") or n.get("why") else
-                                                        0 if n["left"] else BACKGROUND_RELOOK)
-                        if n["made"] or n["refreshed"] or n["adopted"]:
-                            index_owed = True  # the new PDFs show in the app
-                        bg_left = n["left"] > 0 and not n.get("why")
-                    elif job == "learn":
-                        n = learn_from_corrections(lib, status, stop)
-                        scan_left = scan_left or n["left"] > 0
-                        next_learn = time.monotonic() + (0 if n["left"] else BACKGROUND_RELOOK)
+                    with status.doing(job):
+                        if job == "lookup":
+                            next_lookup = lookup_newfiles(lib)  # at most LOOKUP_BUDGET seconds: no keepalive needed
+                        elif job == "details":
+                            next_details = check_library_details(lib)
+                        elif job == "scan_check":
+                            n = check_scans(lib, stop)
+                            status.left(job, n["left"])
+                            index_owed = index_owed or n["checked"] > 0  # the new grades show in the app
+                            scan_left = n["left"] > 0
+                            bg_left = scan_left
+                            next_scan_check = time.monotonic() + (LOOKUP_RETRY if n.get("failed") else 0 if scan_left else BACKGROUND_RELOOK)
+                        elif job == "split_auto":
+                            scan_left = auto_split_scan(lib, stop)
+                            next_split_auto = 0.0 if scan_left else time.monotonic() + BACKGROUND_RELOOK
+                        elif job == "clean":
+                            n = clean_imports(lib, stop)
+                            status.left(job, n["left"])
+                            scan_left = n["left"] > 0
+                            next_clean = time.monotonic() + (LOOKUP_RETRY if n.get("failed") else 0 if scan_left else BACKGROUND_RELOOK)
+                            index_owed = index_owed or n["checked"] > 0  # PDF review shows the cleaned copies
+                            bg_left = scan_left
+                        elif job == "headers":
+                            n = sync_headers(lib, stop)
+                            status.left(job, n["left"])
+                            scan_left = scan_left or n["left"] > 0
+                            next_headers = time.monotonic() + (LOOKUP_RETRY if n.get("error") else 0 if n["left"] else BACKGROUND_RELOOK)
+                            if n["changed"]:
+                                next_pdfs = 0.0  # PDFs drawn from these scores are drawn again
+                                index_owed = True
+                            bg_left = n["left"] > 0
+                        elif job == "pdfs":
+                            n = make_pdfs(lib, musescore, stop)
+                            status.left(job, 0 if n.get("why") else n["left"])  # why: can't make them on this PC
+                            scan_left = scan_left or (n["left"] > 0 and not n.get("why"))
+                            next_pdfs = time.monotonic() + (LOOKUP_RETRY if n.get("error") or n.get("why") else
+                                                            0 if n["left"] else BACKGROUND_RELOOK)
+                            if n["made"] or n["refreshed"] or n["adopted"]:
+                                index_owed = True  # the new PDFs show in the app
+                            bg_left = n["left"] > 0 and not n.get("why")
+                        elif job == "learn":
+                            n = learn_from_corrections(lib, status, stop)
+                            status.left(job, n["left"])
+                            scan_left = scan_left or n["left"] > 0
+                            next_learn = time.monotonic() + (0 if n["left"] else BACKGROUND_RELOOK)
             fixes = lib.apply_fixes()  # scores corrected in the app's Review window
             if fixes:
                 print(f"applied fixes from the app: {', '.join(fixes)}", flush=True)

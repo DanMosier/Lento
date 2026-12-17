@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, FEATURES, fixLabel, learningSummary, LOG_LINES, logTail, pcSummary, secondsAgo } from "../src/core/pc";
+import { ago, FEATURES, fixLabel, learningSummary, LOG_LINES, logTail, pcActivity, pcSummary, secondsAgo } from "../src/core/pc";
 import type { PcStatus } from "../src/core/library/model";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
@@ -115,5 +115,56 @@ describe("a step the PC is doing on top of its state", () => {
     );
     const mid = pcSummary(status({ state: "converting", updating: "updating library.json: a piece finished converting" }), NOW);
     expect(mid.text).toContain("converting PDFs. Now updating library.json: a piece finished converting.");
+  });
+});
+
+describe("what your PC is doing", () => {
+  const T = (min: number): string => new Date(NOW - min * 60_000).toISOString();
+  it("shows nothing for a PC that's off, and waiting for work when idle", () => {
+    expect(pcActivity(status({ state: "stopped" }), NOW)).toBeNull();
+    const a = pcActivity(status({ waiting: { counts: {}, convert: [], at: T(0) }, background: { pdfs: 0 } }), NOW)!;
+    expect(a).toMatchObject({ now: "Waiting for work.", waiting: "Nothing waiting.", background: "Background jobs: all caught up." });
+    expect(a.stalled).toBeUndefined();
+  });
+  it("shows the PDF converting now, its page, the batch and when it started and last moved", () => {
+    const a = pcActivity(status({
+      state: "converting", current_files: ["bach__suite.pdf"], since: T(18), progress_at: T(2), heartbeat: T(0),
+      page: { pdf: "bach__suite.pdf", page: 3, pages: 12 }, batch: { total: 10, done: 3, started: T(60) }, queue: ["a.pdf", "b.pdf"],
+    }), NOW)!;
+    expect(a.now).toMatch(/^Converting bach · suite \(page 3 of 12\)\. PDF 4 of 10 in this batch\. Started .+ \(18 min ago\), last step 2 min ago\.$/);
+    expect(a.bar).toEqual([3, 10]);
+    expect(a.next).toBe("Next: a, b");
+    expect(a.stalled).toBeUndefined();
+  });
+  it("counts a long step and lists what's waiting, biggest first", () => {
+    const a = pcActivity(status({
+      state: "organizing", current: "moving and deleting pieces", since: T(5), progress_at: T(0), heartbeat: T(0),
+      progress: { done: 120, total: 1100 }, waiting: { counts: { details: 3, original: 1050, convert: 1 }, convert: ["x__score"], at: T(0) },
+    }), NOW)!;
+    expect(a.now).toContain("Moving and deleting pieces: 120 of 1,100.");
+    expect(a.bar).toEqual([120, 1100]);
+    expect(a.waiting).toBe("Waiting: 1,050 moves and deletes, 3 detail edits, 1 PDF to convert.");
+    expect(a.next).toBe("Next: x · score");
+  });
+  it("names the background job running while idle, and what the others have left", () => {
+    const a = pcActivity(status({ job: { name: "pdfs", started: T(0.2) }, progress_at: T(0), background: { pdfs: 340, headers: 0, scan_check: 12 } }), NOW)!;
+    expect(a.now).toMatch(/^Making PDFs from MusicXML\. Started .+ \(under a minute ago\)/);
+    expect(a.background).toBe("Background: Making PDFs from MusicXML: 340 left · Grading scans: 12 left");
+  });
+  it("says it may be stuck when the heartbeat goes on but nothing moves", () => {
+    const busy = { state: "organizing", current: "moving and deleting pieces", since: T(40), heartbeat: T(0) };
+    expect(pcActivity(status({ ...busy, progress_at: T(25) }), NOW)!.stalled).toMatch(/^No progress for 25 min/);
+    expect(pcActivity(status({ ...busy, progress_at: T(5) }), NOW)!.stalled).toBeUndefined();
+    // a homr page can take a while: converting gets longer before the hint
+    expect(pcActivity(status({ ...busy, state: "converting", progress_at: T(15) }), NOW)!.stalled).toBeUndefined();
+    expect(pcActivity(status({ ...busy, state: "converting", progress_at: T(25) }), NOW)!.stalled).toBeDefined();
+    // idle with nothing running is never stuck, and neither is a PC whose news is late (that's Google Drive)
+    expect(pcActivity(status({ progress_at: T(60) }), NOW)!.stalled).toBeUndefined();
+    expect(pcActivity(status({ ...busy, progress_at: T(40), heartbeat: T(30) }), NOW)!.stalled).toBeUndefined();
+  });
+  it("works with an older watcher that sends none of the new fields", () => {
+    const a = pcActivity(status({ state: "organizing", current: "filing new downloads", heartbeat: T(0) }), NOW)!;
+    expect(a).toMatchObject({ now: "Filing new downloads.", waiting: "", next: "", background: "" });
+    expect(a.stalled).toBeUndefined();
   });
 });

@@ -142,3 +142,87 @@ export function logTail(text: string, max = LOG_LINES, cut = false): LogLine[] {
     return { time: m ? m[1] : "", text: msg, problem };
   });
 }
+
+/** The background jobs and request kinds in words, for "What your PC is doing". Unknown ones show as they are. */
+const JOBS: Record<string, string> = {
+  lookup: "Looking up new downloads online", details: "Checking piece details online", scan_check: "Grading scans",
+  split_auto: "Looking for PDFs to split", clean: "Cleaning scans", headers: "Updating score headers",
+  pdfs: "Making PDFs from MusicXML", learn: "Learning from your corrections", split_scan: "Finding PDFs to split",
+  batch_details: "Batch import data",
+};
+const KINDS: Record<string, [string, string]> = {
+  convert: ["PDF to convert", "PDFs to convert"], original: ["move or delete", "moves and deletes"],
+  details: ["detail edit", "detail edits"], details_batch: ["batch lookup request", "batch lookup requests"],
+  organize: ["filing request", "filing requests"], rename: ["rename request", "rename requests"],
+  reset: ["Start fresh", "Start fresh requests"], split_scan: ["split scan request", "split scan requests"],
+  strays: ["stray-piece request", "stray-piece requests"], flat_retry: ["Flat retry", "Flat retries"],
+};
+const kind = (k: string, n: number): string => `${n.toLocaleString()} ${KINDS[k]?.[n === 1 ? 0 : 1] ?? k}`;
+const pdfName = (stem: string): string => stem.replace(/\.pdf$/i, "").replaceAll("__", " · ");
+const clock = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** No real step forward for this long while working: say it may be stuck. A homr page can take minutes. */
+export const STALL_MS = 10 * 60_000;
+export const STALL_CONVERTING_MS = 20 * 60_000;
+
+export interface PcActivity {
+  /** What it is doing now, when it started and when it last moved; empty while waiting for work. */
+  now: string;
+  /** Done of total, for a progress bar. */
+  bar?: [number, number];
+  /** Set when it is working but hasn't moved for STALL_MS (heartbeats alone don't count). */
+  stalled?: string;
+  /** "12 PDFs to convert, 1,050 moves and deletes" and the next few names. */
+  waiting: string;
+  next: string;
+  /** "Making PDFs from MusicXML: 340 left · Grading scans: 12 left", or all caught up. */
+  background: string;
+}
+
+/**
+ * "What your PC is doing" in Settings > Your PC: the job now with its start, progress and last step, a hint when it
+ * looks stuck, the requests waiting and what the background jobs have left. Minute-level times only, so the box,
+ * redrawn every second with the heartbeat, changes at most once a minute. Older watchers send less: it shows what's there.
+ */
+export function pcActivity(s: PcStatus | null, now = Date.now()): PcActivity | null {
+  if (!s || pcSeen(s, now) === "off") return null;
+  const working = s.state !== "idle" || !!s.job;
+  let what = "";
+  let bar: [number, number] | undefined;
+  if (s.state === "converting") {
+    const files = s.current_files ?? (s.current ? s.current.split(", ") : []);
+    what = files.length ? `Converting ${files.map(pdfName).join(", ")}` : "Finishing a conversion batch";
+    if (s.page && files.includes(s.page.pdf)) what += ` (page ${s.page.page} of ${s.page.pages || "?"})`;
+    if (s.batch?.total) {
+      what += `. PDF ${Math.min(s.batch.done + 1, s.batch.total)} of ${s.batch.total} in this batch`;
+      bar = [s.batch.done, s.batch.total];
+    }
+  } else if (s.state === "checking" && s.checked) {
+    what = `Checking earlier conversions: ${s.checked[0]} of ${s.checked[1]}`;
+    bar = s.checked;
+  } else if (s.state !== "idle") {
+    what = s.current ? s.current[0].toUpperCase() + s.current.slice(1) : `Busy (${s.state})`;
+  } else if (s.job) what = JOBS[s.job.name] ?? s.job.name;
+  if (s.progress?.total) {
+    what += `: ${s.progress.done.toLocaleString()} of ${s.progress.total.toLocaleString()}`;
+    bar = [s.progress.done, s.progress.total];
+  }
+  if (s.updating) what = what ? `${what}. Also ${s.updating}` : s.updating[0].toUpperCase() + s.updating.slice(1);
+  const since = s.state === "idle" && s.job ? s.job.started : s.since ?? s.started;
+  if (what && since) what += `. Started ${clock(since)} (${ago(since, now).replace("just now", "under a minute ago")})`;
+  if (what && s.progress_at) what += `, last step ${ago(s.progress_at, now)}`;
+  if (what) what += ".";
+  let stalled: string | undefined;
+  const quiet = s.progress_at ? now - Date.parse(s.progress_at) : 0;
+  if (working && pcSeen(s, now) === "on" && quiet > (s.state === "converting" ? STALL_CONVERTING_MS : STALL_MS))
+    stalled = `No progress for ${ago(s.progress_at!, now).replace(" ago", "")}, though the PC still checks in. It may be stuck: Restart PC watcher starts it afresh (anything waiting stays queued).`;
+  const counts = Object.entries(s.waiting?.counts ?? {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const waiting = s.waiting ? (counts.length ? `Waiting: ${counts.map(([k, n]) => kind(k, n)).join(", ")}.` : "Nothing waiting.") : "";
+  const upcoming = s.state === "converting" ? s.queue : s.waiting?.convert ?? [];
+  const next = upcoming.length ? `Next: ${upcoming.slice(0, 5).map(pdfName).join(", ")}${upcoming.length > 5 ? "…" : ""}` : "";
+  const left = Object.entries(s.background ?? {}).filter(([, n]) => n > 0);
+  const background = s.background
+    ? left.length ? `Background: ${left.map(([k, n]) => `${JOBS[k] ?? k}: ${n.toLocaleString()} left`).join(" · ")}` : "Background jobs: all caught up."
+    : "";
+  return { now: what || "Waiting for work.", bar, stalled, waiting, next, background };
+}

@@ -108,6 +108,18 @@ export interface PcStatus {
   engine?: { pdf: string; engine: string };
   /** Present while Flat is out of credits and skipped (lento_library/flat_state.py). */
   flat?: FlatFlag;
+  /** Watchers from the live job view on: when the state or job last changed, and the last real step forward (the
+   * heartbeat keeps going from a side thread even when the work is stuck; this doesn't). */
+  since?: string;
+  progress_at?: string;
+  /** Done of total in a long organizing step (a batch of deletes). */
+  progress?: { done: number; total: number };
+  /** The background job running now ("pdfs", "headers"...), while the state stays idle. */
+  job?: { name: string; started: string };
+  /** What each background job had left after its last turn (0 = done). */
+  background?: Record<string, number>;
+  /** Request files waiting in requests/, by kind ("convert", "original"...), with the first few PDFs asked for. */
+  waiting?: { counts: Record<string, number>; convert: string[]; at: string };
 }
 
 export interface FlatFlag {

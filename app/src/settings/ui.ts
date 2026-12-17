@@ -19,7 +19,7 @@ import { engineStatusChanged, showEngineSettings } from "./engines";
 import "./fresh";
 import "./rename";
 import { showBatchDetails } from "./batch-details";
-import { FEATURES, LOG_LINES, WHERE_LABEL, ago, lastPc, learningSummary, logTail, pcSummary } from "../core/pc";
+import { FEATURES, LOG_LINES, WHERE_LABEL, ago, lastPc, learningSummary, logTail, pcActivity, pcSummary } from "../core/pc";
 import type { PcStatus } from "../core/library/model";
 
 const ui = {
@@ -63,6 +63,14 @@ const ui = {
   pcName: $("set-pc-name"),
   pcText: $("set-pc-text"),
   pcBeat: $("set-pc-beat"),
+  pcNow: $("set-pc-now"),
+  pcJob: $("set-pc-job"),
+  pcBar: $<HTMLProgressElement>("set-pc-bar"),
+  pcStall: $("set-pc-stall"),
+  pcStallRestart: $<HTMLButtonElement>("set-pc-stall-restart"),
+  pcWaiting: $("set-pc-waiting"),
+  pcNext: $("set-pc-next"),
+  pcBg: $("set-pc-bg"),
   pcCheck: $<HTMLButtonElement>("set-pc-check"),
   pcRestart: $<HTMLButtonElement>("set-pc-restart"),
   pcRebuild: $<HTMLButtonElement>("set-pc-rebuild"),
@@ -98,9 +106,29 @@ function showPcStatus(s: PcStatus | null): void {
   ui.pcName.textContent = sum.name || "No PC yet";
   if (ui.pcText.textContent !== sum.text) ui.pcText.textContent = sum.text; // the box is a live region: only real changes
   showBeat(sum.beat, sum.state === "busy" || sum.state === "late");
+  showActivity(s);
   const learned = learningSummary(s?.homr_learning);
   if (ui.learn.textContent !== learned) ui.learn.textContent = learned; // redrawn every second with the heartbeat
   ui.learn.hidden = !learned;
+}
+
+const setText = (el: HTMLElement, t: string): void => {
+  if (el.textContent !== t) el.textContent = t; // redrawn every second: only real changes touch the page
+};
+
+/** "What your PC is doing": the job now, its progress, a hint when it looks stuck, and what's waiting. */
+function showActivity(s: PcStatus | null): void {
+  const a = pcActivity(s);
+  ui.pcNow.hidden = !a;
+  if (!a) return;
+  setText(ui.pcJob, a.now);
+  ui.pcBar.hidden = !a.bar;
+  if (a.bar && ui.pcBar.value !== a.bar[0] / (a.bar[1] || 1)) ui.pcBar.value = a.bar[0] / (a.bar[1] || 1);
+  ui.pcStall.hidden = !a.stalled;
+  setText(ui.pcStall.firstElementChild as HTMLElement, a.stalled ?? "");
+  setText(ui.pcWaiting, a.waiting);
+  setText(ui.pcNext, a.next);
+  setText(ui.pcBg, a.background);
 }
 
 /**
@@ -159,6 +187,7 @@ async function checkPc(fromClick: boolean): Promise<void> {
     ui.pc.dataset.state = "none";
     ui.pcName.textContent = "No PC yet";
     ui.pcText.textContent = "Connect your Google Drive library above first: your PC reports itself there.";
+    ui.pcNow.hidden = true;
     return;
   }
   if (pcChecking || (!fromClick && !auth.signedIn)) return;
@@ -206,6 +235,8 @@ ui.pcRestart.addEventListener("click", async () => {
     ui.pcRestart.disabled = false;
   }
 });
+
+ui.pcStallRestart.addEventListener("click", () => ui.pcRestart.click()); // the same request, right by the hint
 
 ui.pcRebuild.addEventListener("click", async () => {
   const lib = library();
