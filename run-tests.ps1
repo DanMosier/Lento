@@ -12,9 +12,11 @@
   .\run-tests.ps1 gui-watch    # opens a window where you can watch each browser test click through the app
   .\run-tests.ps1 report       # opens the report of the last browser-test run
   .\run-tests.ps1 perf         # the speed budgets (builds the app first)
+  .\run-tests.ps1 engines      # OMR engine benchmark, quick round (install-engines.ps1 first; see docs/BENCHMARK.md)
+  .\run-tests.ps1 engines-full # every engine on every test page (hours)
 #>
 param(
-  [ValidateSet("all", "unit", "python", "gui", "gui-phone", "gui-watch", "report", "perf")]
+  [ValidateSet("all", "unit", "python", "gui", "gui-phone", "gui-watch", "report", "perf", "engines", "engines-full")]
   [string]$What = "all",
   [switch]$Gpu
 )
@@ -83,6 +85,18 @@ if ($wantUnit) { Step "Unit tests (app logic)" $app { npm test } }
 if ($wantPython) {
   $marker = if ($Gpu) { "" } else { "not homr_gpu" }
   Step "Python tests (converter, library, analyzer)" $root { if ($marker) { & $python -m pytest -m $marker } else { & $python -m pytest } }
+}
+if ($What -in @("engines", "engines-full")) {
+  Ensure-Python
+  $bench = if ($env:LENTO_BENCH_DIR) { $env:LENTO_BENCH_DIR } else { "D:\Coding\datasets\lento-benchmark" }
+  if (-not (Test-Path (Join-Path $bench "manifest.json"))) {
+    Step "Build the benchmark (once)" $root { & $python -m lento_bench.cli build }
+  }
+  $quick = if ($What -eq "engines") { @("--quick") } else { @() }
+  Step "OMR engine benchmark" $root { & $python -m lento_bench.cli run @quick }
+  Write-Host ""
+  Write-Host "  Report: $bench\runs\<newest>\summary.md   (or: .\.venv\Scripts\python -m lento_bench.cli report)"
+  exit ($(if ($results.Values -contains $false) { 1 } else { 0 }))
 }
 switch ($What) {
   "gui-watch" { Push-Location $app; npm run e2e:watch; Pop-Location; exit 0 }

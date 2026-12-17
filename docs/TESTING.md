@@ -224,3 +224,7 @@ in a test and add `await expectNothingBlocking(page, "a name for this step")`.
 
 `npx playwright codegen http://localhost:5173` (with `npm run dev` running) opens the app and writes the test steps
 for you as you click around. It's a quick way to start a new test.
+
+## OMR engine benchmark
+
+Comparing PDF-to-MusicXML engines on fixed test pages (`.\\run-tests.ps1 engines`) has its own guide: [BENCHMARK.md](BENCHMARK.md).
