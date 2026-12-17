@@ -494,6 +494,57 @@ class Indexer:
             self.fp = fp
 
 
+class Intake:
+    """Files new PDFs and MusicXML from inbox/ into pieces/ by themselves (organize.auto_file), every INBOX_CHECK
+    seconds: in the watcher's ordinary looks and also in the middle of a conversion batch, so a long batch (hours,
+    with more conversions queued behind it) doesn't keep new downloads waiting in inbox/ until it is done."""
+
+    def __init__(self, lib: Library, indexer: Indexer, clock: Callable[[], float] = time.monotonic):
+        self.lib, self.indexer, self.clock = lib, indexer, clock
+        self.next = 0.0  # when to look in inbox/ again during a batch
+        self.moved = False  # filed something since the main loop last asked (it then checks the new PDFs soon)
+
+    def file(self, status: Status | None = None, keep: bool = False) -> bool:
+        """One look in inbox/. Returns True if library.json was written (only outside a batch: `keep`)."""
+        lib = self.lib
+        try:
+            # new downloads and split pieces are filed by themselves: no one checks their names first. The
+            # scan grade, split check and cleaned copy follow in the background jobs.
+            if organize.outside_inbox(lib):  # a plan from before Import read only inbox/
+                organize.plan(lib)
+            if not (lib.root / organize.INBOX).is_dir():
+                return False
+            if keep and status is not None:
+                with status.keepalive("organizing", "filing new PDFs from inbox"):
+                    res = organize.auto_file(lib)
+            else:  # mid-batch: the status keeps showing the conversion
+                res = organize.auto_file(lib)
+        except OSError as e:
+            print(f"couldn't look in inbox: {e}", flush=True)
+            return False
+        for line in res["notes"]:
+            print(f"inbox: {line}", flush=True)
+        for dest in res["moved"]:
+            print(f"inbox: filed {dest}", flush=True)
+        for line in res["problems"]:
+            print(f"inbox: not filed: {line}", flush=True)
+        if not res["moved"]:
+            return False
+        self.moved = True
+        if keep:
+            lib.write_index(f"{len(res['moved'])} new file(s) from inbox were filed")
+            return True
+        self.indexer.dirty = True  # shown at the batch's next library.json rebuild (BATCH_INDEX_EVERY)
+        return False
+
+    def mid_batch(self) -> None:
+        """Every heartbeat while a batch converts: a look in inbox/ at most every INBOX_CHECK seconds."""
+        if self.clock() < self.next:
+            return
+        self.next = self.clock() + INBOX_CHECK
+        self.file()
+
+
 UPDATE_EVERY = 300.0  # seconds between looks for updates on GitHub (--auto-update), while idle
 INBOX_CHECK = 30.0  # seconds between looks in inbox/ for new PDFs to file in the library by themselves
 WAIT_CHECK = 10.0  # seconds between looks for a library folder that isn't there yet
@@ -1120,6 +1171,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     status.write("idle", [])  # report in at once, before the first look (which can take a while)
     ready = Ready(status)
     indexer = Indexer(lib)
+    intake = Intake(lib, indexer)
     restarter = Restarter(lib, started)
 
     def every_tick() -> None:
@@ -1250,6 +1302,10 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
 
                 def mid_batch() -> None:
                     try:
+                        intake.mid_batch()  # new PDFs in inbox/ are filed while the batch converts, not after it
+                    except Exception as e:  # noqa: BLE001 - never let it stop a conversion
+                        print(f"couldn't look in inbox: {e}", flush=True)
+                    try:
                         indexer.mid_batch()
                     except Exception as e:  # noqa: BLE001 - never let it stop a conversion
                         print(f"couldn't rebuild library.json: {e}", flush=True)
@@ -1312,28 +1368,13 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     wrote = True  # apply and undo rebuild library.json
                 if res.get("step") == "plan":
                     next_lookup = 0.0  # new files to look up
-            if not pdfs and not org_waiting and time.monotonic() >= next_inbox:
+            if not org_waiting and time.monotonic() >= next_inbox:  # also right after a conversion batch
                 next_inbox = time.monotonic() + INBOX_CHECK
-                try:
-                    # new downloads and split pieces are filed by themselves: no one checks their names first. The
-                    # scan grade, split check and cleaned copy follow in the background jobs below.
-                    if organize.outside_inbox(lib):  # a plan from before Import read only inbox/
-                        organize.plan(lib)
-                    if (lib.root / organize.INBOX).is_dir():
-                        with status.keepalive("organizing", "filing new PDFs from inbox"):
-                            res = organize.auto_file(lib)
-                        for line in res["notes"]:
-                            print(f"inbox: {line}", flush=True)
-                        for dest in res["moved"]:
-                            print(f"inbox: filed {dest}", flush=True)
-                        for line in res["problems"]:
-                            print(f"inbox: not filed: {line}", flush=True)
-                        if res["moved"]:
-                            lib.write_index(f"{len(res['moved'])} new file(s) from inbox were filed")
-                            wrote = True
-                            next_scan_check = next_split_auto = next_clean = 0.0  # check the new PDFs soon
-                except OSError as e:
-                    print(f"couldn't look in inbox: {e}", flush=True)
+                if intake.file(status, keep=True):
+                    wrote = True
+            if intake.moved:  # filed here or in the middle of a conversion batch: check the new PDFs soon
+                intake.moved = False
+                next_scan_check = next_split_auto = next_clean = 0.0
             if not told_organize:
                 told_organize = True  # the app's Undo list, before any request has been made
                 try:

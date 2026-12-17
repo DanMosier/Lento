@@ -620,15 +620,15 @@ def _naming_parts(parts: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def unplanned_inbox(lib: Library) -> bool:
-    """True when inbox/ holds a score file that organize-plan.csv doesn't list yet and
-    that wasn't filed already (new downloads, pieces the app's splitter just saved), so the watcher can look for new
-    files without being asked."""
+    """True when inbox/ holds a score file that organize-plan.csv doesn't list yet (new downloads, pieces the app's
+    splitter just saved), so the watcher can look for new files without being asked."""
     inbox = lib.root / INBOX
     found = [p for p in inbox.rglob("*") if p.is_file() and p.suffix.lower() in SCORE_EXT] if inbox.is_dir() else []
     if not found:
         return False
     known = {r["source"] for r in read_csv(lib.root / PLAN)}
-    known |= {r["source"] for r in read_csv(lib.root / LOG) if r.get("moved") == "yes"}
+    # organize-log.csv doesn't count: a file still in inbox/ wasn't filed, even if one with the same path was before
+    # (the same download dropped in again, or a folder of downloads made again with the same name)
     return any(p.relative_to(lib.root).as_posix() not in known for p in found)
 
 
@@ -655,9 +655,9 @@ def apply(lib: Library, batch: str, rebuild: bool = True, only: set[str] | None 
     problems, todo = [], []
     seen: set[Path] = set()
     for r in rows:
-        if r["source"] in done:
-            continue
         src = lib.root / r["source"]
+        if r["source"] in done and not src.is_file():  # filed already; one still there was put back in later
+            continue
         pid, var = r["piece_id"].strip(), r["variant"].strip()
         dest = lib.pieces / pid / f"{pid}__{var}{src.suffix.lower()}"
         if not ID_RE.match(pid):
@@ -702,7 +702,8 @@ def apply(lib: Library, batch: str, rebuild: bool = True, only: set[str] | None 
                 log_new = False
             w.writerows(entries)
     for folder in sorted({src.parent for _, src, _ in todo}, key=lambda d: -len(d.parts)):
-        while folder != lib.root and folder.is_dir() and not any(folder.iterdir()):  # emptied folders go (undo remakes them)
+        # emptied folders go (undo remakes them), but inbox/ itself stays: it is where new downloads are dropped
+        while folder not in (lib.root, lib.root / INBOX) and folder.is_dir() and not any(folder.iterdir()):
             folder.rmdir()
             folder = folder.parent
     lib.append_catalog(cat_rows)
@@ -975,9 +976,11 @@ def auto_file(lib: Library, settle_s: float = SETTLE_S, now: float | None = None
     t = _time.time() if now is None else now
     ready: dict[str, set[str]] = {}
     for r in rows:
-        if not is_inbox(r["batch"]) or r["action"].strip().lower() != "move" or r["source"] in done:
+        if not is_inbox(r["batch"]) or r["action"].strip().lower() != "move":
             continue
         src = lib.root / r["source"]
+        if r["source"] in done and not src.is_file():  # a file filed before and dropped in again is filed again
+            continue
         try:
             if t - src.stat().st_mtime < settle_s:
                 continue
