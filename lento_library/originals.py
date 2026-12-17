@@ -32,6 +32,7 @@ import csv
 import datetime
 import json
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from lento_library.library import COLUMNS, REQUESTS, Library
@@ -270,11 +271,14 @@ def handle_request(lib: Library, req: dict) -> dict:
     return {"id": rid, "at": _now(), "step": step, **res}
 
 
-def handle_requests(lib: Library) -> list[dict]:
+def handle_requests(lib: Library, on_each: Callable[[int, int], None] | None = None) -> list[dict]:
     """Does every request from the app, oldest first, deleting each once done; recent answers go to
-    requests/_originals.json."""
+    requests/_originals.json. on_each(done, total) after each one, for the watcher's progress in the app."""
     results = []
-    for path in requests(lib):
+    todo = requests(lib)
+    for i, path in enumerate(todo, 1):
+        if on_each:
+            on_each(i - 1, len(todo))
         try:
             if path.stat().st_size == 0:
                 continue  # Drive still downloading it
@@ -292,6 +296,8 @@ def handle_requests(lib: Library) -> list[dict]:
         except OSError:
             pass
         results.append(res)
+    if on_each and todo:
+        on_each(len(todo), len(todo))
     if results:
         answers = lib.root / REQUESTS / ANSWERS
         try:

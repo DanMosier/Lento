@@ -70,6 +70,11 @@ body {
 .home-where { max-width: 960px; margin: 14px 0 0; font-size: 0.92rem; }
 .set-pc { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 8px; padding: 8px 12px; margin: 8px 0; background: var(--panel); }
 .set-pc span { color: var(--muted); }
+.pc-now { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; background: var(--panel); }
+.pc-now p { margin: 4px 0 0; }
+.pc-now p:empty { display: none; }
+.pc-now progress { width: 100%; height: 8px; }
+.pc-stall { color: #c47a12; font-weight: 600; }
 .set-pc[data-state="on"], .set-pc[data-state="busy"] { border-left-color: #2e8b57; }
 .set-pc[data-state="off"] { border-left-color: var(--accent); }
 .set-pc[data-state="late"] { border-left-color: #c47a12; }
