@@ -9,7 +9,9 @@ signature. Where the voice has had a marked tuplet earlier in the part (say 3 in
 for unmarked groups of the same shape in that bar: a beamed group, or a run, of the same number of notes of the same
 written value. If turning exactly one set of those groups into tuplets makes the bar exactly full, it does that, and
 nothing else. A bar that already fits, a bar where no set or more than one set fits, and a bar whose other voices it
-can't keep in step are left as read. Nothing is guessed from a threshold.
+can't keep in step are left as read. A marked tuplet is carried on for at most MAX_GAP (32) bars: further on,
+a bar that is too long more likely has a misread time signature (Brahms op. 51/1 read in 2/4 for 3/4 lost 0.02 to
+carried "triplets" 34 to 91 bars after the last marked one).
 
 What it writes: <time-modification> and the shorter <duration> on each note of a changed group (no printed bracket,
 as in the print), the divisions of the part made finer when the shorter durations need it, and the <backup> that
@@ -30,6 +32,7 @@ from math import gcd, lcm
 from pathlib import Path
 
 MAX_GROUPS = 16  # candidate groups in one bar before we stop trying sets (2^16 subsets)
+MAX_GAP = int(os.environ.get("LENTO_TUPLET_MAX_GAP", "32"))  # bars after the last marked tuplet that it still carries on
 
 
 def enabled() -> bool:
@@ -193,8 +196,8 @@ def _part_needs(part: ET.Element) -> list[tuple[ET.Element, str, list[list[int]]
     """Bars of the part to change: (measure, voice, groups to turn, ratio, voices)."""
     plan = []
     divisions, beats, beat_type = 1, 4, 4
-    marked: dict[tuple[str, str], tuple[int, int, int]] = {}  # (voice, value) -> (actual, normal, size) last marked
-    for measure in part.findall("measure"):
+    marked: dict[tuple[str, str], tuple[int, int, int, int]] = {}  # (voice, value) -> (actual, normal, size, bar) last marked
+    for index, measure in enumerate(part.findall("measure")):
         for attrs in measure.findall("attributes"):
             divisions = _int(attrs.findtext("divisions"), divisions) or divisions
             beats = _int(attrs.findtext("time/beats"), beats) or beats
@@ -212,7 +215,7 @@ def _part_needs(part: ET.Element) -> list[tuple[ET.Element, str, list[list[int]]
                     while j < len(slots) and slots[j].tuplet == t and slots[j].type == slots[i].type:
                         j += 1
                     size = t[0] if (j - i) % t[0] == 0 else j - i
-                    marked[(name, slots[i].type)] = (t[0], t[1], size)
+                    marked[(name, slots[i].type)] = (t[0], t[1], size, index)
                     i = j
                 else:
                     i += 1
@@ -220,8 +223,8 @@ def _part_needs(part: ET.Element) -> list[tuple[ET.Element, str, list[list[int]]
             over = Fraction(total) - length
             if over <= 0 or not simple or measure.find("attributes/measure-style/multiple-rest") is not None:
                 continue
-            for (vname, value), (actual, normal, size) in marked.items():
-                if vname != name:
+            for (vname, value), (actual, normal, size, seen) in marked.items():
+                if vname != name or index - seen > MAX_GAP:
                     continue
                 groups = _groups(slots, size, value)
                 if not groups:

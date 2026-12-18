@@ -116,3 +116,15 @@ def test_second_voice_keeps_its_start(tmp_path):
     assert carry_tuplets(path) == 1
     m = ET.parse(path).getroot().findall("part/measure")[1]
     assert m.findtext("backup/duration") == "18"
+
+
+def test_not_carried_far_past_the_last_marked_triplet(tmp_path):
+    # A misread time signature (2/4 for 3/4) makes every bar look a beat too long, which a carry from a triplet
+    # far back would "fix" by squeezing plain notes into triplets (Brahms op. 51/1 in the benchmark).
+    quarters = note("C", 6, "quarter") + note("D", 6, "quarter") + note("E", 6, "quarter")
+    fits = note("C", 6, "quarter") + note("D", 6, "quarter")
+    triplet_quarters = "".join(note(s, 4, "quarter", triplet=True) for s in "CDE")
+    near = score(tmp_path, triplet_quarters, *[fits] * 3, quarters, time="2/4")
+    assert carry_tuplets(near) == 1
+    far = score(tmp_path, triplet_quarters, *[fits] * 40, quarters, time="2/4")
+    assert carry_tuplets(far) == 0
