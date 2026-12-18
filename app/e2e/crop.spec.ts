@@ -5,7 +5,7 @@
  * Screenshots for a pull request:  LENTO_SHOTS=/some/folder npx playwright test e2e/crop.spec.ts --project=phone
  */
 import type { Page } from "@playwright/test";
-import { IMPORT_LIBRARY, openImport, showReviewMore, test, expect, useFakeLibrary } from "./fixtures";
+import { IMPORT_LIBRARY, openImport, openScreen, showReviewMore, test, expect, useFakeLibrary } from "./fixtures";
 import { sheetPdf } from "../perf/fixtures.mjs";
 
 const SHOTS = process.env.LENTO_SHOTS;
@@ -124,6 +124,37 @@ test("Split sits under Crop on a PDF waiting to convert and opens the splitter",
   await expect(page.locator("#sp-suggest")).toBeVisible();
   await page.click("#sp-close");
   await expect(crop).toHaveText("Crop");
+});
+
+test("Library: Make MusicXML asks to split or crop first; a crop shows there before converting", async ({ page }, info) => {
+  await openScreen(page, "library");
+  await page.locator(".lib-body .lib-row", { hasText: "Elgar Salut" }).click();
+  await page.click("#lib-detail .lib-make-xml");
+  const ask = page.locator("#lib-detail .lib-before");
+  await expect(ask.locator(".lib-before-go")).toHaveText("Convert the whole PDF");
+  if (SHOTS) await page.screenshot({ path: shot("7-before-converting", info.project.name) });
+
+  await ask.locator(".lib-before-crop").click();
+  await expect(page.locator("#sp-name")).toHaveText("Crop: Elgar Salut");
+  await expect(page.locator("#sp .sp-page")).toHaveCount(4, { timeout: 20_000 });
+  await cutAt(page, 2, 0);
+  await page.click("#sp-view-done");
+  await page.getByRole("checkbox", { name: "Read section 1" }).uncheck();
+  await page.click("#sp-save");
+  await expect(page.locator("#sp-save")).toHaveText("Crop saved ✓");
+  await page.click("#sp-close");
+  await expect(ask.locator(".lib-before-now")).toHaveText("Now: your PC reads pages 2-4 of 4");
+  await expect(ask.locator(".lib-before-go")).toHaveText("Convert the cropped part");
+  if (SHOTS) await page.screenshot({ path: shot("8-before-converting-cropped", info.project.name) });
+
+  // Split opens the splitter (not the crop window) over the same question
+  await ask.locator(".lib-before-split").click();
+  await expect(page.locator("#sp-name")).toHaveText("Elgar Salut");
+  await expect(page.locator("#sp-suggest")).toBeVisible();
+  await page.click("#sp-close");
+  await expect(ask).toBeVisible();
+  await ask.locator(".lib-before-go").click();
+  await expect(page.locator("#lib-detail")).toContainText("MusicXML requested");
 });
 
 test("the Review window crops the PDF of a converted score, ready to reconvert", async ({ page }) => {

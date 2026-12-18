@@ -7,7 +7,8 @@ import { library } from "../core/library/connection";
 import type { LibraryFile, Piece } from "../core/library/model";
 import type { Cut } from "./plan";
 
-export async function openBook(piece: Piece, file: LibraryFile, cuts?: Cut[]): Promise<void> {
+/** `done` runs once the pieces are saved (the Library's "Before converting" uses it). */
+export async function openBook(piece: Piece, file: LibraryFile, cuts?: Cut[], done?: () => void): Promise<void> {
   const lib = library();
   if (!lib) throw new Error("your library isn't connected yet");
   const [{ openSplitter }, { collectPieces }, { changeSplit }, { setSplit }] = await Promise.all([
@@ -23,7 +24,10 @@ export async function openBook(piece: Piece, file: LibraryFile, cuts?: Cut[]): P
     cuts,
     load: () => lib.downloadPdf(piece, file),
     save: (folder, files, progress) => lib.saveSplit(folder, files, progress),
-    saved: () => changeSplit((l) => setSplit(l, piece.id, file.name, piece.title, "done")),
+    saved: () => {
+      changeSplit((l) => setSplit(l, piece.id, file.name, piece.title, "done"));
+      done?.();
+    },
     moveOriginal: () => lib.originalRequest("move", piece.id, file.name),
     collect: collectPieces,
   });

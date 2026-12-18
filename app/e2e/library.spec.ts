@@ -48,6 +48,22 @@ test("a piece's window opens and closes (✕, and a tap outside it)", async ({ p
   await expect(page.locator("#lib-detail")).toBeHidden();
 });
 
+test("Make MusicXML asks about splitting or cropping first, then converts", async ({ page }) => {
+  await page.locator(".lib-body .lib-row", { hasText: "Elgar Salut" }).click();
+  await page.click("#lib-detail .lib-make-xml");
+  const ask = page.locator("#lib-detail .lib-before");
+  await expect(ask).toContainText("Do you want to split or crop the PDF first?");
+  await expect(ask.locator(".lib-before-split")).toBeVisible();
+  await expect(ask.locator(".lib-before-crop")).toBeVisible();
+  await expect(ask.locator(".lib-before-go")).toHaveText("Convert the whole PDF");
+  await ask.locator(".lib-before-back").click();
+  await expect(page.locator("#lib-detail .lib-make-xml")).toBeVisible();
+  await page.click("#lib-detail .lib-make-xml");
+  await page.click("#lib-detail .lib-before-go");
+  await expect(page.locator("#lib-detail")).toContainText("MusicXML requested");
+  await expect(page.locator("#lib-detail .lib-before")).toHaveCount(0);
+});
+
 test("selecting text in a piece's window and letting go outside it keeps the window open", async ({ page }) => {
   await page.locator(".lib-body .lib-row", { hasText: "Elgar Salut" }).click();
   const box = (await page.locator("#lib-detail .lib-facts").boundingBox())!;
