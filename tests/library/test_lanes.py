@@ -321,12 +321,16 @@ def test_lane_pipe_left_quiet_does_not_hold_up_a_child_process():
         threading.Thread(target=lambda: list(launcher_lines(sys.stdin)), daemon=True).start()
         time.sleep(1)
         started = time.monotonic()
+        import numpy  # noqa: F401 - OpenBLAS's DLL load is what waited on the stdin lock
         subprocess.run([sys.executable, "-c", "pass"], timeout=20)
-        print(f"took {time.monotonic() - started:.1f}")
+        print(f"took {time.monotonic() - started:.1f}", flush=True)
     """)
     proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
-        out, _ = proc.communicate(timeout=30)  # stdin stays open and silent until communicate closes it at the end
+        code_ = proc.wait(timeout=30)  # stdin stays open and silent the whole time, as in a lane
+        out = proc.stdout.read() if proc.stdout else ""
     finally:
         proc.kill()
-    assert proc.returncode == 0, out
+        if proc.stdin:
+            proc.stdin.close()
+    assert code_ == 0, out

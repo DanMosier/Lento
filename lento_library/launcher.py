@@ -331,8 +331,8 @@ def launcher_lines(stream, stop: threading.Event | None = None, peek_every: floa
     import _winapi
     import msvcrt
 
-    fd = stream.fileno()
     try:
+        fd = stream.fileno()
         handle = msvcrt.get_osfhandle(fd)
         _winapi.PeekNamedPipe(handle, 0)
     except OSError:  # not a pipe (run by hand in a console): the plain read is all there is
