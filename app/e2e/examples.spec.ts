@@ -106,3 +106,18 @@ test("an example piece is read-only and keeps its settings apart from a library 
   expect(keys.some((k) => k.includes("view:example:minuet-in-g.musicxml"))).toBe(true);
   expect(keys.some((k) => /view:minuet-in-g/.test(k))).toBe(false);
 });
+
+test("Open in Flat sends an example piece straight into Flat's editor by its public address", async ({ page }) => {
+  await page.evaluate(() => {
+    const w = window as unknown as { __opened: string[] };
+    w.__opened = [];
+    window.open = ((url: string) => (w.__opened.push(url), null)) as typeof window.open;
+  });
+  await page.click("#examples-btn");
+  const card = page.locator("#examples-dialog .ex-card", { hasText: "Minuet in G" });
+  await card.getByRole("button", { name: "Open in Flat" }).click();
+  const url = new URL((await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened))[0]);
+  expect(url.origin + url.pathname).toBe("https://flat.io/score/import-url");
+  expect(url.searchParams.get("url")).toMatch(/^https?:\/\/.+\/examples\/.+\.(musicxml|mxl|xml)$/);
+  expect(url.searchParams.get("title")).toContain("Minuet");
+});

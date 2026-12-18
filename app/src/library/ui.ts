@@ -654,7 +654,7 @@ function item(p: Piece): HTMLLIElement {
       const key = fileKey(p, xml);
       const b = button("Practice", "primary", (b) => void openFile(p, xml, b), offlineKeys.has(key) ? "Saved on this device, opens offline" : undefined);
       if (offlineKeys.has(key)) b.append(el("span", " ✓", "saved"));
-      row.append(b);
+      row.append(b, button("Open in Flat", "lib-flat", (b) => void openInFlat(p, xml, b), "Open this MusicXML in Flat's online editor (flat.io)"));
       if (xml.from === "musescore") {
         const q = el("span", "MuseScore", "quality ok");
         q.title = "Exported from a MuseScore file, so the notes are exact";
@@ -771,6 +771,28 @@ async function openFile(p: Piece, f: LibraryFile, button: HTMLButtonElement): Pr
     requestOpenScore({ name: f.name, data: got.data!, pieceId: p.id, youtube: p.youtube });
     status(got.offline ? `${p.title}: opened the copy saved on this device (Drive not reachable).` : `${p.title}: opened in Practice.`);
     render();
+  } catch (e) {
+    win?.close();
+    status((e as Error).message, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/** Open in Flat: the score is saved onto this device and Flat's library opens, ready for New score › Import file
+ * (Flat can't read the private Drive folder itself). */
+async function openInFlat(p: Piece, f: LibraryFile, button: HTMLButtonElement): Promise<void> {
+  const lib = setup();
+  if (!lib) return;
+  const win = window.open("", "_blank"); // now, while we still have the tap, so Flat isn't blocked as a popup
+  button.disabled = true;
+  status(`Getting ${p.title} for Flat…`);
+  try {
+    const got = await lib.open(p, f);
+    if (!got.data) throw new Error(`Couldn't get ${f.name} from Drive.`);
+    const { saveForFlat, FLAT_STEPS } = await import("../core/flat");
+    const file = saveForFlat(got.data, f.name, p.title, win);
+    status(`Saved ${file} and opened Flat. ${FLAT_STEPS}`);
   } catch (e) {
     win?.close();
     status((e as Error).message, "error");

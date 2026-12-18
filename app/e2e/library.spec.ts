@@ -256,3 +256,17 @@ test("Edit can delete the MusicXML or the whole piece (recoverable, asks first, 
   expect((await sent(page))[2]).toMatchObject({ step: "delete-piece", piece: "bach_suite" });
   await expect(edit.locator(".lib-edit-note")).toContainText("Deleted");
 });
+
+test("Open in Flat sits beside Practice, saves the MusicXML and opens Flat's library to import it", async ({ page }) => {
+  await page.locator(".lib-body .lib-row", { hasText: "Bach Suite" }).click();
+  const practice = page.locator('#lib-detail button:has-text("Practice")').first();
+  const flat = page.locator("#lib-detail .lib-flat").first();
+  await expect(flat).toHaveText("Open in Flat");
+  expect(await practice.evaluate((b) => b.nextElementSibling?.className)).toBe("lib-flat");
+  await catchOpens(page);
+  const saved = page.waitForEvent("download");
+  await flat.click();
+  expect((await saved).suggestedFilename()).toMatch(/\.(musicxml|xml|mxl)$/);
+  await expect.poll(() => opened(page)).toContain("https://flat.io/my-library");
+  await expect(page.locator("#lib-status")).toContainText("Import file");
+});
