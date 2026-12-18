@@ -10,6 +10,9 @@ export function fileKey(piece: Piece, file: LibraryFile): string {
   return `pieces/${piece.id}/${file.name}`;
 }
 
+/** The offline copy's stamp when it holds a `<score>.fixed` waiting for the PC, not the score itself. */
+const fixedStamp = (f: DriveFile): string => `fixed:${f.id}@${f.modifiedTime ?? ""}`;
+
 export const folderLink = (id: string): string => `https://drive.google.com/drive/folders/${encodeURIComponent(id)}`;
 
 /**
@@ -418,23 +421,25 @@ export class DriveLibrary {
    * Saves a corrected score as `<score>.fixed` beside it. The app can't change the PC's files, so the PC's watcher
    * puts it in place of the score (keeping the converter's version as `<score>.orig`).
    */
-  async writeFixedScore(pieceId: string, scoreName: string, xml: string): Promise<void> {
+  async writeFixedScore(pieceId: string, scoreName: string, xml: string): Promise<DriveFile> {
     const folderId = await this.folder(["pieces", pieceId]);
     const name = `${scoreName}.fixed`;
     const f = await this.drive.child(folderId, name);
-    await this.drive.putText(folderId, name, xml, "application/vnd.recordare.musicxml+xml", f?.id);
+    return this.drive.putText(folderId, name, xml, "application/vnd.recordare.musicxml+xml", f?.id);
   }
 
   /**
    * Saves a score changed in Practice (such as a new default tempo): as `<score>.fixed` for the PC's watcher to put
-   * in place, and as this device's copy right away, so opening it here again shows the change before the PC has
-   * run. When the PC replaces the score in Drive, its newer copy is downloaded as usual.
+   * in place, and as this device's copy right away. Until the PC has run, open() reads the waiting `.fixed` on every
+   * device, so the change shows everywhere at once. When the PC replaces the score in Drive, its newer copy is
+   * downloaded as usual.
    */
   async saveScore(pieceId: string, scoreName: string, xml: string): Promise<void> {
-    await this.writeFixedScore(pieceId, scoreName, xml);
+    const fixed = await this.writeFixedScore(pieceId, scoreName, xml);
     const key = `pieces/${pieceId}/${scoreName}`;
     const saved = await this.cache.get(key);
-    if (saved) await this.cache.put(key, { ...saved, data: new TextEncoder().encode(xml).buffer as ArrayBuffer });
+    const data = new TextEncoder().encode(xml).buffer as ArrayBuffer;
+    await this.cache.put(key, { ...saved, data, modifiedTime: fixed.modifiedTime ? fixedStamp(fixed) : saved?.modifiedTime });
   }
 
   /** A PDF's bytes, fetched fresh and not kept for offline use (for splitting, which needs Drive anyway). */
@@ -505,12 +510,20 @@ export class DriveLibrary {
     const saved = await this.cache.get(key);
     try {
       const folderId = await this.folder(["pieces", piece.id]);
-      const f = await this.drive.child(folderId, file.name);
+      // A MusicXML changed in the app (Save as default tempo, a Review fix) waits beside it as <score>.fixed until
+      // the PC puts it in place, which can be hours into a conversion batch. Newer than the score, it is what the
+      // score is about to become, so it is opened instead. Looked up alongside the score: no extra wait.
+      const [f, fix] = await Promise.all([
+        this.drive.child(folderId, file.name),
+        download && file.kind === "musicxml" ? this.drive.child(folderId, `${file.name}.fixed`) : Promise.resolve(null),
+      ]);
       if (!f) throw new Error(`${file.name} is missing from Drive. Run lento-library build again.`);
       if (!download) return { link: f.webViewLink, offline: false };
-      if (saved && saved.modifiedTime === f.modifiedTime) return { data: saved.data, link: f.webViewLink, offline: false };
-      const data = await this.drive.download(f.id);
-      await this.cache.put(key, { data, modifiedTime: f.modifiedTime, webViewLink: f.webViewLink });
+      const waiting = fix && (fix.modifiedTime ?? "") > (f.modifiedTime ?? "") ? fix : null;
+      const stamp = waiting ? fixedStamp(waiting) : f.modifiedTime;
+      if (saved && saved.modifiedTime === stamp) return { data: saved.data, link: f.webViewLink, offline: false };
+      const data = await this.drive.download((waiting ?? f).id);
+      await this.cache.put(key, { data, modifiedTime: stamp, webViewLink: f.webViewLink });
       return { data, link: f.webViewLink, offline: false };
     } catch (e) {
       if (saved) return { data: saved.data, link: saved.webViewLink, offline: true };
