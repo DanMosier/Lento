@@ -45,7 +45,7 @@ def test_inbox_is_filed_in_the_middle_of_a_conversion_batch(tmp_path: Path, monk
     monkeypatch.setattr(watch, "check_scans", lambda lib, stop=None: {"checked": 0, "poor": 0, "left": 0})
     watch.run(Library(tmp_path), ["true"], "no", interval=0, once=True)
     assert filed_during == [True]
-    assert (tmp_path / "pieces" / "bach_cello-suite-no-1" / "bach_cello-suite-no-1__score.pdf").is_file()
+    assert (tmp_path / "pieces" / "unknown_bach-cello-suite-no-1" / "unknown_bach-cello-suite-no-1__score.pdf").is_file()
     assert (tmp_path / "inbox").is_dir()
 
 

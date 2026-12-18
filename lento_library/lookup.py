@@ -276,7 +276,8 @@ def lookup_plan(lib: Library, site: Imslp | None = None, budget_s: float | None 
     groups: dict[str, list[dict[str, str]]] = {}
     for r in rows:
         if r["source"] in done or r.get("action", "").strip().lower() not in ("move", "check") \
-                or r["piece_id"].split("_")[0] in ("exercises", "excerpts"):  # not works IMSLP would name
+                or r["piece_id"].split("_")[0] in ("exercises", "excerpts") \
+                or org.AS_NAMED in r.get("note", ""):  # not works IMSLP would name; or named as the file is, on purpose
             continue
         groups.setdefault(re.sub(r"\.[^./]+$", "", r["source"]).lower(), []).append(r)
     prefixes, _ = org._library_prefixes(lib)

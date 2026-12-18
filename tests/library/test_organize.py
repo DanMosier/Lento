@@ -22,7 +22,7 @@ def messy(root: Path) -> None:
 
 def test_plan_names_files_and_moves_nothing(tmp_path: Path) -> None:
     messy(tmp_path)
-    path, n = org.plan(Library(tmp_path))
+    path, n = org.plan(Library(tmp_path), guess=True)
     rows = {r["source"]: r for r in org.read_csv(path)}
     assert n == 4
     aria = rows["inbox/Villa-Lobos, Heitor/Aria (Bachianas 5).pdf"]
@@ -36,13 +36,13 @@ def test_plan_names_files_and_moves_nothing(tmp_path: Path) -> None:
 def test_plan_keeps_edits_when_run_again(tmp_path: Path) -> None:
     messy(tmp_path)
     lib = Library(tmp_path)
-    path, _ = org.plan(lib)
+    path, _ = org.plan(lib, guess=True)
     rows = org.read_csv(path)
     for r in rows:
         if r["source"].endswith("Etude.pdf"):
             r["piece_id"], r["action"] = "siklos_etude-1", "skip"
     org.write_csv(path, org.PLAN_COLUMNS, rows)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     etude = next(r for r in org.read_csv(path) if r["source"].endswith("Etude.pdf"))
     assert (etude["piece_id"], etude["action"]) == ("siklos_etude-1", "skip")
 
@@ -50,7 +50,7 @@ def test_plan_keeps_edits_when_run_again(tmp_path: Path) -> None:
 def test_apply_one_batch_then_undo(tmp_path: Path, capsys) -> None:
     messy(tmp_path)
     lib = Library(tmp_path)
-    assert main(["organize", "plan", "--root", str(tmp_path)]) == 0
+    assert main(["organize", "plan", "--guess", "--root", str(tmp_path)]) == 0
     assert main(["organize", "apply", "inbox/Villa-Lobos, Heitor", "--root", str(tmp_path)]) == 0
     d = tmp_path / "pieces" / "villa-lobos_aria-bachianas-5"
     assert sorted(p.name for p in d.iterdir()) == [
@@ -76,7 +76,7 @@ def test_apply_one_batch_then_undo(tmp_path: Path, capsys) -> None:
 def test_apply_checks_everything_before_moving(tmp_path: Path) -> None:
     messy(tmp_path)
     lib = Library(tmp_path)
-    path, _ = org.plan(lib)
+    path, _ = org.plan(lib, guess=True)
     rows = org.read_csv(path)
     for r in rows:
         if r["source"].endswith(".musicxml") and r["batch"] == "inbox/Villa-Lobos, Heitor":
@@ -90,7 +90,7 @@ def test_apply_checks_everything_before_moving(tmp_path: Path) -> None:
 def test_files_already_in_pieces_are_not_planned(tmp_path: Path) -> None:
     (tmp_path / "pieces" / "bach_x").mkdir(parents=True)
     (tmp_path / "pieces" / "bach_x" / "bach_x__score.pdf").write_bytes(b"%PDF")
-    assert org.plan(Library(tmp_path))[1] == 0
+    assert org.plan(Library(tmp_path), guess=True)[1] == 0
 
 
 def test_names_from_real_file_names() -> None:
@@ -114,7 +114,7 @@ def test_composer_families_get_initials(tmp_path: Path) -> None:
                          ("Bach, J.S", "Bach, J.S - Suite.pdf"), ("Popper, David", "Popper, David - Etude.pdf")]:
         (tmp_path / "inbox" / folder).mkdir(parents=True, exist_ok=True)
         (tmp_path / "inbox" / folder / file).write_bytes(b"%PDF")
-    path, _ = org.plan(Library(tmp_path))
+    path, _ = org.plan(Library(tmp_path), guess=True)
     rows = {r["source"].split("/")[1]: (r["piece_id"], r["variant"]) for r in org.read_csv(path)}
     assert {rows["Bach, Johann Sebastian"], rows["Bach, J.S"]} == {("bach-js_suite", "score"), ("bach-js_suite", "score-2")}
     assert rows["Bach, CPE"][0] == "bach-cpe_concerto"
@@ -168,7 +168,7 @@ def test_plan_flags_copies_and_scans_without_names(tmp_path: Path) -> None:
     new.mkdir(parents=True)
     for f in ("Mr Crowley.pdf", "Mr Crowley (1).pdf", "img601.pdf", "Goltermann Etude Op 1.pdf", "Can Can Cello.pdf"):
         (new / f).write_bytes(b"%PDF")
-    path, _ = org.plan(Library(tmp_path))
+    path, _ = org.plan(Library(tmp_path), guess=True)
     rows = {r["source"].split("/")[-1]: r for r in org.read_csv(path)}
     assert rows["Mr Crowley (1).pdf"]["action"] == "check" and rows["Mr Crowley.pdf"]["action"] == "move"
     assert rows["img601.pdf"]["action"] == "check"
@@ -189,7 +189,7 @@ def test_similar_names_are_filed_as_usual(tmp_path: Path) -> None:
     new.mkdir(parents=True)
     for f in ("Lalo-Concerto-in-D-minor.pdf", "Faure - Elegie.pdf"):
         (new / f).write_bytes(b"%PDF")
-    path, _ = org.plan(Library(tmp_path))
+    path, _ = org.plan(Library(tmp_path), guess=True)
     rows = {r["source"].split("/")[-1]: r for r in org.read_csv(path)}
     for f in ("Lalo-Concerto-in-D-minor.pdf", "Faure - Elegie.pdf"):
         assert rows[f]["action"] == "move", rows[f]
@@ -208,7 +208,7 @@ def test_only_an_exact_file_name_clash_is_flagged(tmp_path: Path) -> None:
     (new / "Faure - Elegie.pdf").write_bytes(b"%PDF")  # would be faure_elegie__score.pdf: taken
     (new / "Faure - Elegie.musicxml").write_text("<score-partwise/>")  # same piece, a new file type: fine
     (new / "Faure - Elegie (cello part).pdf").write_bytes(b"%PDF")  # same piece, another variant: fine
-    path, _ = org.plan(Library(tmp_path))
+    path, _ = org.plan(Library(tmp_path), guess=True)
     rows = {r["source"].split("/")[-1]: r for r in org.read_csv(path)}
     clash = rows["Faure - Elegie.pdf"]
     assert clash["action"] == "check"
@@ -245,7 +245,7 @@ def test_composer_from_inside_the_file(tmp_path: Path) -> None:
         "<score-partwise><credit><credit-words>Halo Theme</credit-words></credit>"
         "<identification><creator type='composer'>Martin O'Donnell</creator></identification></score-partwise>")
     (new / "Can Can Cello.pdf").write_bytes(b"not really a pdf")
-    path, _ = org.plan(Library(tmp_path))
+    path, _ = org.plan(Library(tmp_path), guess=True)
     rows = {r["source"].split("/")[-1]: r for r in org.read_csv(path)}
     assert rows["Symphony_No._5_1st_Movement.mxl"]["piece_id"] == "shostakovich_symphony-no-5-1st-movement"
     assert "inside the file" in rows["Symphony_No._5_1st_Movement.mxl"]["note"]
@@ -279,7 +279,7 @@ def _ask(root: Path, name: str, req: dict) -> None:
 def test_app_requests_edit_then_apply_then_undo(tmp_path: Path) -> None:
     messy(tmp_path)
     lib = Library(tmp_path)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     src = "inbox/Siklós, Albert/Etude.pdf"
     _ask(tmp_path, "1", {"id": "a1", "step": "save", "edits": {src: {"piece_id": "siklos-a_etude-1", "variant": "cello"}}})
     [res] = org.handle_requests(lib)
@@ -305,7 +305,7 @@ def test_app_requests_edit_then_apply_then_undo(tmp_path: Path) -> None:
 def test_app_edits_that_cant_be_right_are_refused(tmp_path: Path) -> None:
     messy(tmp_path)
     lib = Library(tmp_path)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     before = (tmp_path / org.PLAN).read_text(encoding="utf-8-sig")
     _ask(tmp_path, "1", {"id": "b", "edits": {"inbox/Siklós, Albert/Etude.pdf": {"piece_id": "Not An Id"}, "gone.pdf": {"action": "skip"},
                                                "inbox/Villa-Lobos, Heitor/Aria (Bachianas 5).pdf": {"action": "maybe"}}})
@@ -317,7 +317,7 @@ def test_app_edits_that_cant_be_right_are_refused(tmp_path: Path) -> None:
 def test_apply_from_the_app_with_a_clash_moves_nothing(tmp_path: Path) -> None:
     messy(tmp_path)
     lib = Library(tmp_path)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     _ask(tmp_path, "1", {"id": "c", "step": "apply", "batch": "inbox/Villa-Lobos, Heitor",
                          "edits": {"inbox/Villa-Lobos, Heitor/Aria (Bachianas 5).musicxml": {"variant": "x"}}})
     (tmp_path / "inbox" / "Villa-Lobos, Heitor" / "Aria (Bachianas 5).musicxml").unlink()
@@ -329,13 +329,13 @@ def test_apply_from_the_app_with_a_clash_moves_nothing(tmp_path: Path) -> None:
 def test_app_can_start_the_plan_over(tmp_path: Path) -> None:
     messy(tmp_path)
     lib = Library(tmp_path)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     org.edit_plan(lib, {"inbox/Siklós, Albert/Etude.pdf": {"piece_id": "siklos_other"}})
     _ask(tmp_path, "1", {"id": "f", "step": "plan", "fresh": True})
     [res] = org.handle_requests(lib)
     assert res["ok"] and "new plan" in res["message"]
     rows = {r["source"]: r for r in org.read_csv(tmp_path / org.PLAN)}
-    assert rows["inbox/Siklós, Albert/Etude.pdf"]["piece_id"] == "siklos_etude"
+    assert rows["inbox/Siklós, Albert/Etude.pdf"]["piece_id"] == "unknown_etude"  # the app's plan guesses nothing
 
 
 def _mxl(path: Path, work: str = "", movement: str = "", composer: str = "") -> None:
@@ -370,7 +370,7 @@ def test_plan_writes_clean_names_from_messy_downloads(tmp_path: Path) -> None:
     for name in ["--mahler-symphony-no-4-1st-movement.mxl", "J_S_Bach__Cello_Suite_No_1_Menuet_1795992603620.pdf",
                  "Antonin_Dvorak_-_Symphony_No._7.pdf"]:
         (d / name).write_bytes(b"")
-    rows = {Path(r["source"]).name: r for r in org.read_csv(org.plan(Library(tmp_path))[0])}
+    rows = {Path(r["source"]).name: r for r in org.read_csv(org.plan(Library(tmp_path), guess=True)[0])}
     m = rows["--mahler-symphony-no-4-1st-movement.mxl"]
     assert (m["piece_id"], m["composer"], m["title"]) == ("mahler_symphony-no-4-1st-movement", "Mahler", "Symphony No 4 1st Movement")
     b = rows["J_S_Bach__Cello_Suite_No_1_Menuet_1795992603620.pdf"]
@@ -387,7 +387,7 @@ def test_title_from_inside_the_musicxml_names_it_and_its_pdf(tmp_path: Path) -> 
     (d / "8347261_score.pdf").write_bytes(b"%PDF")
     _mxl(d / "Symphony_No._5_4th_Movement.mxl", work="Symphony No. 5")
     _mxl(d / "Placeholder.mxl", work="Untitled score")
-    rows = {Path(r["source"]).name: r for r in org.read_csv(org.plan(Library(tmp_path))[0])}
+    rows = {Path(r["source"]).name: r for r in org.read_csv(org.plan(Library(tmp_path), guess=True)[0])}
     assert rows["8347261_score.mxl"]["piece_id"] == "elgar_salut-damour"
     assert rows["8347261_score.pdf"]["piece_id"] == "elgar_salut-damour"  # the PDF beside it goes with it
     assert "title from inside" in rows["8347261_score.mxl"]["note"]
@@ -399,7 +399,7 @@ def test_title_from_inside_the_musicxml_names_it_and_its_pdf(tmp_path: Path) -> 
 def test_app_can_file_only_the_ticked_files_of_a_batch(tmp_path: Path) -> None:
     messy(tmp_path)
     lib = Library(tmp_path)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     pdf, xml = "inbox/Villa-Lobos, Heitor/Aria (Bachianas 5).pdf", "inbox/Villa-Lobos, Heitor/Aria (Bachianas 5).musicxml"
     # the MusicXML has a problem, but it isn't ticked, so it doesn't hold the PDF back
     org.edit_plan(lib, {xml: {"variant": "score"}})
@@ -419,7 +419,7 @@ def test_app_can_file_only_the_ticked_files_of_a_batch(tmp_path: Path) -> None:
 def test_answers_are_kept_by_id_for_a_while(tmp_path: Path) -> None:
     messy(tmp_path)
     lib = Library(tmp_path)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     for i in range(3):
         _ask(tmp_path, str(i), {"id": f"r{i}", "step": "save", "edits": {}})
         org.handle_requests(lib)
@@ -466,7 +466,7 @@ def test_split_pieces_in_inbox_are_planned_as_their_own_batch(tmp_path: Path) ->
     _split(tmp_path)
     lib = Library(tmp_path)
     assert org.unplanned_inbox(lib)
-    path, n = org.plan(lib)
+    path, n = org.plan(lib, guess=True)
     rows = {r["source"]: r for r in org.read_csv(path)}
     assert n == 2
     one = rows["inbox/Bach Suites (split)/01 - Bach - Cello Suite No. 1.pdf"]
@@ -477,7 +477,7 @@ def test_split_pieces_in_inbox_are_planned_as_their_own_batch(tmp_path: Path) ->
 def test_filing_split_pieces_updates_their_collection_and_undo_puts_it_back(tmp_path: Path) -> None:
     _split(tmp_path)
     lib = Library(tmp_path)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     moved, bad = org.apply(lib, "inbox/Bach Suites (split)")
     assert not bad and len(moved) == 2
     lists = json.loads((tmp_path / "lento-lists.json").read_text(encoding="utf-8"))
@@ -506,14 +506,14 @@ def test_plan_dates_each_file_for_newest_added(tmp_path: Path) -> None:
     messy(tmp_path)
     os.utime(tmp_path / "inbox" / "Siklós, Albert" / "Etude.pdf", (1_700_000_000, 1_700_000_000))
     lib = Library(tmp_path)
-    path, _ = org.plan(lib)
+    path, _ = org.plan(lib, guess=True)
     rows = {r["source"]: r for r in org.read_csv(path)}
     assert rows["inbox/Siklós, Albert/Etude.pdf"]["added"] == "2023-11-14T22:13:20Z"
     assert all(r["added"] for r in rows.values())
     # a plan written before the column gets dated on the next run, keeping its edits
     old = [{k: v for k, v in r.items() if k != "added"} | {"action": "skip"} for r in rows.values()]
     org.write_csv(path, [c for c in org.PLAN_COLUMNS if c != "added"], old)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     again = {r["source"]: r for r in org.read_csv(path)}
     assert again["inbox/Siklós, Albert/Etude.pdf"]["added"] == "2023-11-14T22:13:20Z"
     assert again["inbox/Siklós, Albert/Etude.pdf"]["action"] == "skip"
@@ -528,7 +528,7 @@ def test_filing_split_pieces_updates_their_work_and_undo_puts_it_back(tmp_path: 
         "inbox:inbox/Bach Suites (split)/02 - Bach - Cello Suite No. 2.pdf"]}}}
     (tmp_path / "lento-works.json").write_text(json.dumps(works), encoding="utf-8")
     lib = Library(tmp_path)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     org.apply(lib, "inbox/Bach Suites (split)")
     work = json.loads((tmp_path / "lento-works.json").read_text(encoding="utf-8"))["works"]["w1"]
     assert work["movements"] == ["bach_cello-suite-no-1", "bach_cello-suite-no-2"]
@@ -549,7 +549,7 @@ def test_plan_skips_the_corrections_folder(tmp_path: Path) -> None:
     (kept / "bach_suite1_prelude__score.json").write_text("{}")
     lib = Library(tmp_path)
     assert not [p for p in org.scan(lib) if "corrections" in p.parts]
-    path, n = org.plan(lib)
+    path, n = org.plan(lib, guess=True)
     assert n == 4
     assert not [r for r in org.read_csv(path) if r["source"].startswith("corrections/")]
 
@@ -565,7 +565,7 @@ def test_old_plan_rows_for_corrections_drop_off(tmp_path: Path) -> None:
              "piece_id": "bach_suite1-prelude-score-reading", "variant": "score", "action": "move", "composer": "Bach",
              "title": "Suite1 Prelude Score.reading", "note": "", "added": ""}
     org.write_csv(tmp_path / org.PLAN, org.PLAN_COLUMNS, [stale])
-    path, _ = org.plan(lib)
+    path, _ = org.plan(lib, guess=True)
     assert not [r for r in org.read_csv(path) if r["source"].startswith("corrections/")]
 
 
@@ -600,33 +600,33 @@ def test_inbox_stays_when_emptied_and_a_file_dropped_in_again_is_filed(tmp_path:
     (folder / "Bach - Cello Suite No. 1.pdf").write_bytes(b"%PDF")
     lib = Library(tmp_path)
     later = _time.time() + 3600
-    assert org.auto_file(lib, now=later)["moved"] == ["pieces/bach_cello-suite-no-1/bach_cello-suite-no-1__score.pdf"]
+    assert org.auto_file(lib, now=later)["moved"] == ["pieces/unknown_bach-cello-suite-no-1/unknown_bach-cello-suite-no-1__score.pdf"]
     assert (tmp_path / "inbox").is_dir() and not folder.exists()
     folder.mkdir()
     (folder / "Bach - Cello Suite No. 1.pdf").write_bytes(b"%PDF again")
     (folder / "Popper - Requiem.mxl").write_bytes(b"PK")
     assert org.unplanned_inbox(lib)
     res = org.auto_file(lib, now=later)
-    assert sorted(res["moved"]) == ["pieces/bach_cello-suite-no-1/bach_cello-suite-no-1__score-2.pdf",
-                                    "pieces/popper_requiem/popper_requiem__score.mxl"]
-    assert (tmp_path / "pieces" / "bach_cello-suite-no-1" / "bach_cello-suite-no-1__score.pdf").read_bytes() == b"%PDF"
+    assert sorted(res["moved"]) == ["pieces/unknown_bach-cello-suite-no-1/unknown_bach-cello-suite-no-1__score-2.pdf",
+                                    "pieces/unknown_popper-requiem/unknown_popper-requiem__score.mxl"]
+    assert (tmp_path / "pieces" / "unknown_bach-cello-suite-no-1" / "unknown_bach-cello-suite-no-1__score.pdf").read_bytes() == b"%PDF"
     assert not org.unplanned_inbox(lib) and org.auto_file(lib, now=later)["moved"] == []
 
 
 def test_inbox_name_clash_is_filed_beside_with_a_numbered_variant(tmp_path: Path) -> None:
     import time as _time
 
-    (tmp_path / "pieces" / "bach_cello-suite-no-1").mkdir(parents=True)
-    (tmp_path / "pieces" / "bach_cello-suite-no-1" / "bach_cello-suite-no-1__score.pdf").write_bytes(b"%PDF")
+    (tmp_path / "pieces" / "unknown_bach-cello-suite-no-1").mkdir(parents=True)
+    (tmp_path / "pieces" / "unknown_bach-cello-suite-no-1" / "unknown_bach-cello-suite-no-1__score.pdf").write_bytes(b"%PDF")
     (tmp_path / "inbox").mkdir()
     (tmp_path / "inbox" / "Bach - Cello Suite No. 1.pdf").write_bytes(b"%PDF new")
     (tmp_path / "inbox" / "Bach - Cello Suite No. 1 (1).pdf").write_bytes(b"%PDF again")
     lib = Library(tmp_path)
     res = org.auto_file(lib, now=_time.time() + 3600)
-    assert sorted(res["moved"]) == ["pieces/bach_cello-suite-no-1/bach_cello-suite-no-1__score-2.pdf",
-                                    "pieces/bach_cello-suite-no-1/bach_cello-suite-no-1__score-3.pdf"]
+    assert sorted(res["moved"]) == ["pieces/unknown_bach-cello-suite-no-1/unknown_bach-cello-suite-no-1__score-2.pdf",
+                                    "pieces/unknown_bach-cello-suite-no-1/unknown_bach-cello-suite-no-1__score-3.pdf"]
     assert res["notes"] and not res["problems"]
-    assert (tmp_path / "pieces" / "bach_cello-suite-no-1" / "bach_cello-suite-no-1__score.pdf").read_bytes() == b"%PDF"
+    assert (tmp_path / "pieces" / "unknown_bach-cello-suite-no-1" / "unknown_bach-cello-suite-no-1__score.pdf").read_bytes() == b"%PDF"
 
 
 def test_plan_reads_only_inbox(tmp_path: Path) -> None:
@@ -640,7 +640,7 @@ def test_plan_reads_only_inbox(tmp_path: Path) -> None:
     (tmp_path / "Loose Sonata.pdf").write_bytes(b"%PDF")
     lib = Library(tmp_path)
     assert all(p.relative_to(tmp_path).parts[0] == "inbox" for p in org.scan(lib))
-    path, n = org.plan(lib)
+    path, n = org.plan(lib, guess=True)
     assert n == 4 and all(r["source"].startswith("inbox/") for r in org.read_csv(path))
 
 
@@ -650,13 +650,69 @@ def test_old_plan_rows_outside_inbox_drop_off(tmp_path: Path) -> None:
     (tmp_path / "Lento Example Pieces").mkdir()
     (tmp_path / "Lento Example Pieces" / "beethoven-symphony-no-9-op-125.pdf").write_bytes(b"%PDF")
     lib = Library(tmp_path)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     assert not org.outside_inbox(lib)
     stale = {"batch": "Lento Example Pieces", "source": "Lento Example Pieces/beethoven-symphony-no-9-op-125.pdf",
              "piece_id": "beethoven_symphony-no-9-op-125", "variant": "score", "action": "check", "composer": "Beethoven",
              "title": "Symphony No 9 Op 125", "note": "", "added": ""}
     org.write_csv(tmp_path / org.PLAN, org.PLAN_COLUMNS, [*org.read_csv(tmp_path / org.PLAN), stale])
     assert org.outside_inbox(lib)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     assert not org.outside_inbox(lib)
     assert (tmp_path / "Lento Example Pieces" / "beethoven-symphony-no-9-op-125.pdf").is_file()  # nothing moved
+
+
+BAD = "symphony-no-2-in-e-minor-op-27-3rd-movement-sergei-rachmaninoff"
+
+
+def test_a_title_at_the_front_of_an_id_is_not_learned_as_a_composer(tmp_path: Path) -> None:
+    """An id that begins with a title (an older planner made BAD_symphony-no-2-...) used to teach the planner that
+    "symphony" is a composer, so every new "Symphony ..." file was filed under that id. Only real composers count."""
+    lib = Library(tmp_path)
+    (lib.pieces / f"{BAD}_{BAD[:-13]}").mkdir(parents=True)
+    (lib.pieces / f"{BAD}_no1-op21-ludwig-van-beethoven").mkdir()
+    (lib.pieces / "bach-js_cello-suite-no-1").mkdir()
+    (lib.pieces / "Popper, David - Hungarian Rhapsody").mkdir()  # a readable folder: no prefix at all
+    lib.write_catalog([{"piece_id": f"{BAD}_{BAD[:-13]}", "file": "x.pdf", "variant": "score", "composer": "Rachmaninoff, Sergei"}])
+    prefixes, _ = org._library_prefixes(lib)
+    assert "symphony" not in prefixes and BAD not in prefixes.values()
+    assert prefixes["bach"] == "bach-js"
+    (tmp_path / "inbox").mkdir()
+    for name in ("symphony-no5-op64-pyotr-ilyich-tchaikovsky.mxl", "symphony-no7-op92-ludwig-van-beethoven.mxl",
+                 "trauermarsch-from-mahlers-5th-symphony.mxl", "minute-waltz-frederic-chopin.mxl"):
+        (tmp_path / "inbox" / name).write_bytes(b"")
+    path, _ = org.plan(lib, guess=True)
+    ids = {r["source"].split("/")[-1]: r["piece_id"] for r in org.read_csv(path)}
+    assert ids["symphony-no5-op64-pyotr-ilyich-tchaikovsky.mxl"] == "tchaikovsky_symphony-no5-op64"
+    assert ids["symphony-no7-op92-ludwig-van-beethoven.mxl"] == "beethoven_symphony-no7-op92"
+    assert ids["trauermarsch-from-mahlers-5th-symphony.mxl"].startswith("mahler_trauermarsch")
+    assert ids["minute-waltz-frederic-chopin.mxl"] == "chopin_minute-waltz"
+
+
+def test_composer_prefix_takes_composers_with_initials_only() -> None:
+    assert org.composer_prefix("bach-js", set())
+    assert org.composer_prefix("villa-lobos", set())
+    assert org.composer_prefix("harrington-jm", {"harrington"})
+    assert not org.composer_prefix(BAD, set())
+    assert not org.composer_prefix("symphony", set())
+    assert not org.composer_prefix("Rachmaninoff, Sergei - Cello Sonata", set())
+
+
+def test_nothing_is_guessed_by_default(tmp_path: Path) -> None:
+    """Daniel 2026-12-18: the file name is the title and the composer stays blank, unless a MusicXML file states
+    one inside itself (its PDF of the same name then shares it)."""
+    folder = tmp_path / "inbox" / "New downloads (to file)"
+    folder.mkdir(parents=True)
+    (folder / "symphony-no1-op21-ludwig-van-beethoven.pdf").write_bytes(b"%PDF")
+    (folder / "Elgar - Salut d'Amour.pdf").write_bytes(b"%PDF")
+    _mxl(folder / "Mystery_Tune.mxl", work="Something else", composer="Edward Elgar")
+    (folder / "Mystery_Tune.pdf").write_bytes(b"%PDF")
+    path, _ = org.plan(Library(tmp_path))
+    rows = {r["source"].split("/")[-1]: r for r in org.read_csv(path)}
+    r = rows["symphony-no1-op21-ludwig-van-beethoven.pdf"]
+    assert (r["piece_id"], r["title"], r["composer"]) == (
+        "unknown_symphony-no1-op21-ludwig-van-beethoven", "symphony-no1-op21-ludwig-van-beethoven", "")
+    r = rows["Elgar - Salut d'Amour.pdf"]
+    assert (r["piece_id"], r["title"], r["composer"]) == ("unknown_elgar-salut-damour", "Elgar - Salut d'Amour", "")
+    for name in ("Mystery_Tune.mxl", "Mystery_Tune.pdf"):
+        assert (rows[name]["piece_id"], rows[name]["title"], rows[name]["composer"]) == ("elgar_mystery-tune", "Mystery Tune", "Edward Elgar")
