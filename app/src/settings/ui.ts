@@ -19,7 +19,7 @@ import { engineStatusChanged, showEngineSettings } from "./engines";
 import "./fresh";
 import "./rename";
 import { showBatchDetails } from "./batch-details";
-import { FEATURES, LOG_LINES, WHERE_LABEL, ago, lastPc, learningSummary, logTail, pcActivity, pcSummary } from "../core/pc";
+import { FEATURES, LOG_LINES, WHERE_LABEL, ago, lastPc, learningSummary, logTail, pcActivity, pcLanes, pcSummary, type LogLine } from "../core/pc";
 import type { PcStatus } from "../core/library/model";
 
 const ui = {
@@ -64,6 +64,8 @@ const ui = {
   pcText: $("set-pc-text"),
   pcBeat: $("set-pc-beat"),
   pcNow: $("set-pc-now"),
+  pcLanes: $("set-pc-lanes"),
+  logLane: $<HTMLSelectElement>("set-log-lane"),
   pcJob: $("set-pc-job"),
   pcBar: $<HTMLProgressElement>("set-pc-bar"),
   pcStall: $("set-pc-stall"),
@@ -126,9 +128,28 @@ function showActivity(s: PcStatus | null): void {
   if (a.bar && ui.pcBar.value !== a.bar[0] / (a.bar[1] || 1)) ui.pcBar.value = a.bar[0] / (a.bar[1] || 1);
   ui.pcStall.hidden = !a.stalled;
   setText(ui.pcStall.firstElementChild as HTMLElement, a.stalled ?? "");
+  showLanes(s);
   setText(ui.pcWaiting, a.waiting);
   setText(ui.pcNext, a.next);
   setText(ui.pcBg, a.background);
+}
+
+/** One line per lane (conversions, importing, editing data, housekeeping), redrawn only when a line changes. */
+function showLanes(s: PcStatus | null): void {
+  const lines = pcLanes(s);
+  ui.pcLanes.hidden = !lines.length;
+  ui.logLane.hidden = !lines.length && !ui.logLane.value;
+  const key = JSON.stringify(lines);
+  if (ui.pcLanes.dataset.key === key) return;
+  ui.pcLanes.dataset.key = key;
+  ui.pcLanes.replaceChildren(...lines.map((l) => {
+    const li = document.createElement("li");
+    li.dataset.state = l.state;
+    const span = document.createElement("span");
+    span.append(Object.assign(document.createElement("b"), { textContent: `${l.label}:` }), l.what);
+    li.append(span);
+    return li;
+  }));
 }
 
 /**
@@ -277,26 +298,10 @@ async function loadLog(fromClick: boolean): Promise<void> {
     }
     if (got.link) ui.logOpen.href = got.link;
     ui.logOpen.hidden = !got.link;
-    const lines = logTail(got.text, LOG_LINES, got.cut);
+    logLines = logTail(got.text, LOG_LINES * 4, got.cut); // four lanes write it: enough left for one lane's 200
     ui.logWhen.textContent = got.modifiedTime ? `last written ${ago(got.modifiedTime)}` : "";
-    if (!lines.length) return logNote("The log is empty.");
-    const frag = document.createDocumentFragment();
-    let day = "";
-    for (const l of lines) {
-      const d = l.time.slice(0, 10);
-      if (d && d !== day) {
-        frag.append(Object.assign(document.createElement("li"), { className: "day", textContent: new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) }));
-        day = d;
-      }
-      const li = document.createElement("li");
-      if (l.problem) li.className = "problem";
-      if (l.time) li.append(Object.assign(document.createElement("time"), { dateTime: l.time.replace(" ", "T"), textContent: l.time.slice(11) }));
-      li.append(l.text);
-      frag.append(li);
-    }
-    ui.log.replaceChildren(frag);
-    showPcStatus(pcShown); // the live heartbeat line goes back at the bottom
-    ui.log.scrollTop = ui.log.scrollHeight;
+    if (logLines.some((l) => l.lane)) ui.logLane.hidden = false;
+    drawLog();
   } catch {
     ui.logWhen.textContent = "";
     if (fromClick || !ui.log.childElementCount) logNote("Couldn't fetch the log (offline, or not signed in to Google Drive).");
@@ -306,6 +311,35 @@ async function loadLog(fromClick: boolean): Promise<void> {
   }
 }
 ui.logRefresh.addEventListener("click", () => void loadLog(true));
+ui.logLane.addEventListener("change", () => drawLog());
+
+let logLines: LogLine[] = []; // the log as last fetched, so choosing a lane needs no new fetch
+
+/** The log box: the last 200 lines, of one lane when one is chosen, newest at the bottom. */
+function drawLog(): void {
+  const lane = ui.logLane.value;
+  // the launcher's own lines (restarts, a lane that stopped) show with every lane
+  const lines = (lane ? logLines.filter((l) => l.lane === lane || !l.lane) : logLines).slice(-LOG_LINES);
+  if (!lines.length) return logNote(lane ? `No lines from ${lane} in the last part of the log.` : "The log is empty.");
+  const frag = document.createDocumentFragment();
+  let day = "";
+  for (const l of lines) {
+    const d = l.time.slice(0, 10);
+    if (d && d !== day) {
+      frag.append(Object.assign(document.createElement("li"), { className: "day", textContent: new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) }));
+      day = d;
+    }
+    const li = document.createElement("li");
+    if (l.problem) li.className = "problem";
+    if (l.time) li.append(Object.assign(document.createElement("time"), { dateTime: l.time.replace(" ", "T"), textContent: l.time.slice(11) }));
+    if (l.lane && !lane) li.append(Object.assign(document.createElement("span"), { className: "lane", textContent: l.lane }));
+    li.append(l.text);
+    frag.append(li);
+  }
+  ui.log.replaceChildren(frag);
+  showPcStatus(pcShown); // the live heartbeat line goes back at the bottom
+  ui.log.scrollTop = ui.log.scrollHeight;
+}
 
 function showProblems(): void {
   const list = problems().reverse();

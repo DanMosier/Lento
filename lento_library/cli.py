@@ -156,13 +156,13 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
                  "check-details", "split-scan", "scan-check", "start-fresh", "originals", "make-pdfs", "corrections",
-                 "homr-train", "headers", "rename", "batch-details", "strays", "rejected", "drive-login"):
+                 "homr-train", "headers", "rename", "batch-details", "strays", "rejected", "drive-login", "lane"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
             p.add_argument("--list", help="practice list CSV to cross-check")
             p.add_argument("--column", default="piece_id")
-        if name in ("convert", "watch"):
+        if name in ("convert", "watch", "lane"):
             p.add_argument("--converter", help="command that runs Lento_ConvertPDF (default: this Python's lento_convertpdf)")
             p.add_argument("--gpu", default="force", choices=["force", "auto", "no"])
             p.add_argument("--musescore", help="the MuseScore program (default: found in the usual places)")
@@ -180,6 +180,12 @@ def main(argv: list[str] | None = None) -> int:
                            help="pull merged changes from GitHub while idle and restart with them (needs git)")
             p.add_argument("--no-auto-update", action="store_true", help="--install: start it at sign-in without --auto-update")
             p.add_argument("--log", type=Path, help="append output to this file (opened once the library folder is there)")
+            p.add_argument("--single", action="store_true",
+                           help="do everything in one process, as before the lanes (conversions then hold up other work)")
+        if name == "lane":
+            p.add_argument("lane", choices=["convert", "import", "edit", "housekeeping"],
+                           help="one of the watcher's lanes; started by `watch`, not by hand")
+            p.add_argument("--interval", type=float, default=30)
         if name == "organize":
             p.add_argument("step", choices=["plan", "status", "lookup", "apply", "undo"])
             p.add_argument("batch", nargs="?", help="the batch (a folder in inbox/, e.g. \"inbox/New downloads\") for apply and undo, or all")
@@ -308,7 +314,19 @@ def main(argv: list[str] | None = None) -> int:
             if args.install or args.uninstall:
                 print(watch.install(lib.root, args.interval, not args.no_tray, not args.no_auto_update) if args.install else watch.uninstall())
                 return 0
-            if args.tray and not args.once:
+            if not args.once and not args.single:  # the four lanes (lanes.py), each its own process
+                from lento_library import launcher
+
+                child = ["--interval", f"{args.interval:g}", "--gpu", args.gpu]
+                if args.converter:
+                    child += ["--converter", args.converter]
+                if args.musescore:
+                    child += ["--musescore", args.musescore]
+                if args.tray:
+                    code = launcher.run_with_tray(lib, child, args.interval, log=args.log, auto_update=args.auto_update)
+                else:
+                    code = launcher.launch(lib, child, args.interval, log=args.log, auto_update=args.auto_update)
+            elif args.tray and not args.once:
                 code = watch.run_with_tray(lib, converter_cmd(args), args.gpu, args.interval, musescore=args.musescore, log=args.log,
                                            auto_update=args.auto_update)
             else:
@@ -320,6 +338,10 @@ def main(argv: list[str] | None = None) -> int:
                 update.restart()
                 return 0
             return code
+        if args.cmd == "lane":
+            from lento_library import launcher
+
+            return launcher.lane_main(lib, args.lane, converter_cmd(args), args.gpu, args.interval, musescore=args.musescore)
         if args.cmd == "organize":
             return organize(lib, args.step, args.batch, args.fresh, args.guess)
         if args.cmd == "join":
@@ -652,7 +674,8 @@ def run_converter(args: list[str], on_line=None, on_tick=None, tick: float = 10,
     page, on_text(line) for every other line (stripped), and on_tick() every `tick` seconds while it works (the
     watcher's heartbeat). Setting `stop` ends it early."""
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", **(env or {})}
-    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, encoding="utf-8", errors="replace")
+    proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                            encoding="utf-8", errors="replace")
 
     def read() -> None:
         assert proc.stdout

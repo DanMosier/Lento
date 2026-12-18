@@ -126,7 +126,24 @@ the tray icon's hover text ("Ready, waiting for work (last check 19:30:04)"), a 
 the last check. The log file itself only gets a "Ready" line when the watcher goes quiet and one an hour after that,
 so it stays short.
 
-What the watcher does, every 30 seconds:
+**Four lanes.** The watcher runs its work in four separate programs side by side, so a conversion batch of hours
+never holds anything else up, and if one of them stops the others carry on (the watcher starts it again by itself):
+
+| Lane | What it does |
+| --- | --- |
+| Conversions | the PDF → MusicXML queue: homr and the other engines, Pause, Cancel, Prioritize, Watch live |
+| Importing | filing new PDFs from `inbox/`, MuseScore files, Soundslice readings, looking new downloads up online |
+| Editing data | Library Edit and Details, deletes and moves, tempo saves and Review fixes, Readable names, Start fresh; the only lane that writes `library.json` |
+| Housekeeping | the slow jobs, at the lowest priority: grading scans, cleaned copies, finding PDFs to split, Batch import data, score headers, PDFs from MusicXML, learning from corrections |
+
+Each line of the log says which lane wrote it (`[Conversions] 2 PDF(s) queued`), and Settings > Your PC shows a line
+per lane. A delete or move of the one piece converting right now waits until that PDF is done; every other piece goes
+ahead at once. Readable names and Start fresh ask the other lanes to stop after what they're doing, then run alone.
+**Restart PC watcher** restarts the quick lanes at once and the conversions once the PDF converting now is done (press
+it again to stop that PDF too). Updates from GitHub are picked up the same way, so a long batch no longer keeps
+running old code. To run everything in one program as before, add `--single` to the watch command.
+
+What each lane does, every 30 seconds (the diagram shows them as one loop):
 
 ```mermaid
 flowchart TD

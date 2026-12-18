@@ -534,6 +534,8 @@ async function saveDefaultTempo(): Promise<void> {
       s.parts = score.parts;
       score = s;
       plainXml = partXml(s.doc, choice.shown);
+      accompParts.clear(); // the other heard parts are read again, at the new tempo
+      analysis = null;
     }
     [ui.from.value, ui.to.value] = keep;
     ui.tempo.value = "100";

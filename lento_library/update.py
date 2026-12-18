@@ -44,19 +44,31 @@ def reinstall(repo: Path) -> None:
         raise RuntimeError(f"reinstall failed: {(out.stderr or out.stdout).strip()[-300:]}")
 
 
-def check(repo: Path = REPO) -> str | None:
-    """Pulls new commits if there are any. Returns what changed (the newest commit's subject) when it updated,
-    None when there was nothing to do or it couldn't (the reason is printed for the log)."""
+def behind(repo: Path = REPO) -> int:
+    """How many commits this copy is behind its GitHub branch (fetching first); 0 when up to date, not a git copy,
+    has local edits, or it couldn't tell (the reason is printed for the log)."""
     if not (repo / ".git").exists():
-        return None
+        return 0
     try:
         git(repo, "fetch", "--quiet")
         upstream = git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
-        behind = int(git(repo, "rev-list", "--count", f"HEAD..{upstream}") or 0)
-        if not behind:
-            return None
-        if git(repo, "status", "--porcelain", "--untracked-files=no"):
-            print(f"update: {behind} new commit(s) on {upstream}, but this copy has local edits; not updating", flush=True)
+        n = int(git(repo, "rev-list", "--count", f"HEAD..{upstream}") or 0)
+        if n and git(repo, "status", "--porcelain", "--untracked-files=no"):
+            print(f"update: {n} new commit(s) on {upstream}, but this copy has local edits; not updating", flush=True)
+            return 0
+        return n
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:  # no git, offline, ...: try later
+        print(f"update: couldn't check for updates: {e}", flush=True)
+        return 0
+
+
+def pull(repo: Path = REPO) -> str | None:
+    """Fast-forwards to the GitHub branch (never merges or overwrites anything) and reinstalls if pyproject.toml
+    changed. Returns the newest commit's subject, or None if it couldn't (the reason is printed for the log)."""
+    try:
+        upstream = git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+        n = int(git(repo, "rev-list", "--count", f"HEAD..{upstream}") or 0)
+        if not n:
             return None
         old = git(repo, "rev-parse", "HEAD")
         git(repo, "merge", "--ff-only", "--quiet", upstream)
@@ -64,11 +76,19 @@ def check(repo: Path = REPO) -> str | None:
         if "pyproject.toml" in changed:
             reinstall(repo)
         subject = git(repo, "log", "-1", "--format=%s")
-        print(f"update: pulled {behind} commit(s) from {upstream}: {subject}", flush=True)
+        print(f"update: pulled {n} commit(s) from {upstream}: {subject}", flush=True)
         return subject
-    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:  # no git, offline, ...: try later
-        print(f"update: couldn't check for updates: {e}", flush=True)
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+        print(f"update: couldn't update: {e}", flush=True)
         return None
+
+
+def check(repo: Path = REPO) -> str | None:
+    """Pulls new commits if there are any. Returns what changed (the newest commit's subject) when it updated,
+    None when there was nothing to do or it couldn't (the reason is printed for the log)."""
+    if not behind(repo):
+        return None
+    return pull(repo)
 
 
 def restart_command(argv: list[str] | None = None) -> list[str]:

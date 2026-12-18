@@ -576,6 +576,7 @@
           <p id="set-pc-job"></p>
           <progress id="set-pc-bar" max="1" hidden></progress>
           <p id="set-pc-stall" class="pc-stall" role="status" hidden><span></span> <button id="set-pc-stall-restart" type="button" class="small">Restart PC watcher</button></p>
+          <ul id="set-pc-lanes" class="pc-lanes" aria-label="Each kind of work on your PC, running side by side" hidden></ul>
           <p id="set-pc-waiting"></p>
           <p id="set-pc-next" class="hint"></p>
           <p id="set-pc-bg" class="hint"></p>
@@ -594,9 +595,9 @@
           </ul>
         </details>
         <div class="pc-log">
-          <div class="pc-log-head"><strong>Watcher log</strong><span id="set-log-when"></span><button id="set-log-refresh" type="button" class="small">Refresh</button></div>
+          <div class="pc-log-head"><strong>Watcher log</strong><span id="set-log-when"></span><select id="set-log-lane" aria-label="Show the lines of" hidden><option value="">All lanes</option><option>Conversions</option><option>Importing</option><option>Editing data</option><option>Housekeeping</option></select><button id="set-log-refresh" type="button" class="small">Refresh</button></div>
           <ol id="set-log" class="pc-log-lines" tabindex="0" aria-label="The last 200 lines of your PC's watcher log, newest at the bottom"></ol>
-          <p class="hint">What your PC's watcher has been doing, newest at the bottom. Each line starts with the time on your PC. The green line at the bottom is live: the watcher checks in every 10 seconds while it waits for work, and the seconds count up until the next check reaches this device. Red lines mean something went wrong: the lines just above say what it was working on. “Open log in Drive” shows the whole file.</p>
+          <p class="hint">What your PC's watcher has been doing, newest at the bottom. Each line starts with the time on your PC. The green line at the bottom is live: the watcher checks in every 10 seconds while it waits for work, and the seconds count up until the next check reaches this device. Red lines mean something went wrong: the lines just above say what it was working on. Your PC runs four lanes side by side (Conversions, Importing, Editing data, Housekeeping), so a long conversion never holds up the rest; each line says which lane wrote it, and the menu shows one lane's lines only. “Open log in Drive” shows the whole file.</p>
         </div>
         <details class="advanced where-list">
           <summary>What runs where</summary>
