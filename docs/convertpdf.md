@@ -28,6 +28,11 @@ flowchart LR
   so `multirests.py` reads the number above each lone bar of rest with homr's text reader; and where homr writes
   a multi-bar rest as one measure, `rests.py` adds the missing bars back in every part. Both keep bar numbers in
   line with the printed score.
+- Triplets the print stops marking: engravers often print the "3" over the first few groups only. homr reads the
+  rest as plain eighths, so those bars come out too long. `tuplets.py` turns such groups into triplets, but only in a
+  bar that is too long, only after a marked triplet of the same shape earlier in that voice, and only where exactly
+  one choice of groups makes the bar exactly full. It notes how many bars it changed in the quality report. The
+  engine benchmark (Dec 2026) found this was the main rhythm mistake left. `LENTO_TUPLET_CARRY=0` turns it off.
 - Before the quality check, `repair.py` fixes marks that start and never end (or end and never start): slurs,
   ties, octave lines (8va), hairpins, tuplet and volta brackets. homr never says when it misses half of one, and a
   single such slur could leave the score blank in the app. Broken ones are left out (a volta bracket is closed),

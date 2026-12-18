@@ -172,14 +172,23 @@ def _run_lento(engine: Engine, source: Path, target: Path) -> Result:
     from lento_convertpdf.models import PdfConversionItem
     from lento_convertpdf.omr_engines import convert_single_pdf
 
-    with tempfile.TemporaryDirectory(prefix="bench_lento_", ignore_cleanup_errors=True) as tmp:
-        cfg = OMRConfig(instrument="", output_dir=Path(tmp), **engine.variant)
-        item = convert_single_pdf(PdfConversionItem(pdf_path=source, relative_path=source.name), cfg)
-        if item.status != "converted" or not item.output_musicxml_path:
-            return Result("failed", 0.0, None, item.error_message or item.status)
-        shutil.copyfile(item.output_musicxml_path, target)
-        level = item.quality.level if item.quality else ""
-        return Result("ok", 0.0, target, f"Lento's check: {level}" if level else "")
+    saved = {k: os.environ.get(k) for k in engine.env}
+    os.environ.update({k: str(v) for k, v in engine.env.items()})  # e.g. LENTO_TUPLET_CARRY=0 for a before/after
+    try:
+        with tempfile.TemporaryDirectory(prefix="bench_lento_", ignore_cleanup_errors=True) as tmp:
+            cfg = OMRConfig(instrument="", output_dir=Path(tmp), **engine.variant)
+            item = convert_single_pdf(PdfConversionItem(pdf_path=source, relative_path=source.name), cfg)
+            if item.status != "converted" or not item.output_musicxml_path:
+                return Result("failed", 0.0, None, item.error_message or item.status)
+            shutil.copyfile(item.output_musicxml_path, target)
+            level = item.quality.level if item.quality else ""
+            return Result("ok", 0.0, target, f"Lento's check: {level}" if level else "")
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 LOW_PRIORITY = 0x00004000  # Windows BELOW_NORMAL_PRIORITY_CLASS: games and the desktop get the processor first

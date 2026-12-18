@@ -313,3 +313,22 @@ def test_gregology_sets_from_their_metadata(tmp_path, monkeypatch):
     monkeypatch.setitem(sets.QUICK, "gregology-photos", 2)
     quick = [i.name for i in sets.select(items, ["gregology-photos"], quick=True)]
     assert quick == ["a1-angle-01", "b1-flat-01"]  # two sheets, two conditions
+
+
+def test_lento_engine_env_is_set_only_while_it_runs(monkeypatch, tmp_path):
+    import lento_convertpdf.omr_engines as oe
+
+    seen = {}
+
+    class Item:
+        status, output_musicxml_path, error_message, quality = "failed", None, "stand-in", None
+
+    def fake(item, cfg):
+        seen["carry"] = os.environ.get("LENTO_TUPLET_CARRY")
+        return Item()
+
+    monkeypatch.setattr(oe, "convert_single_pdf", fake)
+    monkeypatch.delenv("LENTO_TUPLET_CARRY", raising=False)
+    engine = eng.load_engines()["homr-lento-no-tuplets"]
+    eng.run(engine, WALTZ.with_suffix(".pdf"), tmp_path / "out.musicxml")
+    assert seen["carry"] == "0" and "LENTO_TUPLET_CARRY" not in os.environ
