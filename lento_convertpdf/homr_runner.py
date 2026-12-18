@@ -315,6 +315,16 @@ def model_env(config: OMRConfig) -> dict[str, str]:
     return {"LENTO_HOMR_MODEL": ""} if folder else {}
 
 
+def _carry_tuplets(produced: Path) -> int:
+    """Triplets the print stopped marking (tuplets.py). Never stops a conversion."""
+    from . import tuplets
+
+    try:
+        return tuplets.apply_if_enabled(produced)
+    except Exception:  # noqa: BLE001 - a reading that this can't handle is kept as homr wrote it
+        return 0
+
+
 def _learned_fixes(produced: Path, rules: str) -> list[dict]:
     """Put right mistakes homr keeps making (learned_fixes.py). Never stops a conversion: a fix that fails is skipped."""
     from . import learned_fixes
@@ -424,6 +434,7 @@ def run_homr(
         trace = _read_trace(trace_path)
         split = _split_pairs(produced, trace)
         expand_multirests(produced)
+        carried = _carry_tuplets(produced)
         parts = check_output(produced)
         fixed = _learned_fixes(produced, config.learned_fixes)
         report = check_score(produced, trace, config.review_below)
@@ -436,6 +447,8 @@ def run_homr(
                 report.problems.append(doubt)
                 if report.level == "good":
                     report.level = "review"
+        if carried:
+            report.problems.append(f"carried unmarked triplets on in {carried} bar{'s' if carried != 1 else ''}")
         if fixed:
             report.learned_fixes = fixed
             report.problems.append("fixed homr's usual mistakes: " + "; ".join(f["text"] for f in fixed))

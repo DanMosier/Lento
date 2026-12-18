@@ -2,7 +2,11 @@
   "_about": "OMR engines the benchmark knows. kind 'lento' runs Lento's own converter (lento_convertpdf) with one of its engines; kind 'cli' runs another program in its own folder and venv under the engines folder (LENTO_ENGINES_DIR, default D:\\Coding\\omr-engines). install-engines.ps1 puts each 'cli' engine at its pinned commit. Placeholders: {python} the engine's venv python, {dir} its folder, {input} the page or PDF, {out} the output folder, {device} cuda or cpu, {bench} this package's folder. A file engines.local.json in the engines folder can override any field.",
   "homr-lento": {
     "kind": "lento", "variant": {"engine": "homr", "gpu": "auto"},
-    "label": "homr as Lento runs it today (learned fixes, repairs)", "round": "quick"
+    "label": "homr as Lento runs it today (learned fixes, repairs, triplet carry)", "round": "quick"
+  },
+  "homr-lento-no-tuplets": {
+    "kind": "lento", "variant": {"engine": "homr", "gpu": "auto"}, "env": {"LENTO_TUPLET_CARRY": "0"},
+    "label": "homr as Lento ran it before the triplet carry (for a before/after)", "round": "full"
   },
   "audiveris": {
     "kind": "lento", "variant": {"engine": "audiveris"}, "label": "Audiveris (Lento's fallback)", "round": "full"
