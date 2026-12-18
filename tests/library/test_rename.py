@@ -34,7 +34,7 @@ def touch(p: Path, text: str = "x") -> Path:
 
 
 def make(tmp_path: Path) -> Library:
-    """Two pieces with every kind of file beside their scores, one with no composer, and records naming them."""
+    """Two pieces with every kind of file beside their scores, one with no title, and records naming them."""
     lib = Library(tmp_path)
     b = lib.pieces / BACH
     for name in (f"{BACH}__score.pdf", f"{BACH}__score.review.json", f"{BACH}__score.quality.json",
@@ -49,7 +49,7 @@ def make(tmp_path: Path) -> Library:
         row(BACH, composer="Bach, Johann Sebastian", title="Cello Suite No. 1 in G major, BWV 1007", locked="yes"),
         row(POPPER, "cello", composer="David Popper", title="Hungarian Rhapsody", catalog_no="Op. 68"),
         row(POPPER, "piano", composer="David Popper", title="Hungarian Rhapsody"),
-        row("anonymous_la-pavane", title="La Pavane"),
+        row("anonymous_la-pavane", composer="Anonymous"),
     ])
     touch(lib.root / "lento-lists.json", json.dumps({"format": "lento-lists", "favorites": {BACH: {"on": True}},
                                                      "setlists": {"s1": {"id": "s1", "name": "Recital", "pieces": [POPPER, BACH], "created": 1, "updated": 1}}}, indent=1))
@@ -116,7 +116,7 @@ def test_dry_run_plans_every_folder_and_file_and_changes_nothing(tmp_path: Path,
     out = capsys.readouterr().out
     assert f"rename  {BACH}  ->  {BACH_NEW}  (6 files)" in out
     assert f"rename  {POPPER}  ->  {POPPER_NEW}  (3 files)" in out
-    assert "skip    anonymous_la-pavane: no composer in catalog.csv" in out
+    assert "skip    anonymous_la-pavane: no title in catalog.csv" in out
     after = snapshot(tmp_path)
     plan_csv = after.pop(rename.PLAN).decode("utf-8-sig")
     assert after == before  # only the plan was written
@@ -264,3 +264,33 @@ def test_the_log_written_on_windows_is_read_the_same(tmp_path: Path):
     rename.save_log(lib, log)
     assert rename.renames(lib)[0]["pieces"][BACH] == BACH_NEW
     assert rename.undo(lib, say=lambda s: None)["ok"] and (lib.pieces / BACH).is_dir()
+
+
+def test_misnamed_ids_get_their_title_from_the_file_they_were_filed_from(tmp_path: Path):
+    """Pieces an older planner filed under another piece's title (BAD_no1-op21-ludwig-van-beethoven) have no title in
+    the catalog. The plan reads one from organize-log.csv's source name, Apply writes it, and the piece is renamed."""
+    bad = "symphony-no-2-in-e-minor-op-27-3rd-movement-sergei-rachmaninoff"
+    pid = f"{bad}_no1-op21-ludwig-van-beethoven"
+    lib = Library(tmp_path)
+    touch(lib.pieces / pid / f"{pid}__score.mxl")
+    touch(lib.pieces / "never-filed-by-organize_x" / "never-filed-by-organize_x__score.pdf")
+    lib.write_catalog([row(pid, composer="Beethoven, Ludwig van"), row("never-filed-by-organize_x", composer="Someone")])
+    touch(lib.root / "organize-log.csv", "batch,source,dest,moved\n"
+          f"inbox,inbox\\symphony-no1-op21-ludwig-van-beethoven.mxl,pieces\\{pid}\\{pid}__score.mxl,yes\n")
+    rows = {r.old: r for r in rename.plan(lib)}
+    new = "Beethoven, Ludwig van - symphony-no1-op21-ludwig-van-beethoven"  # the file name as it was: nothing guessed
+    assert rows[pid].new == new
+    assert rows[pid].fill == {"title": "symphony-no1-op21-ludwig-van-beethoven"} and "misnamed" in rows[pid].reason
+    assert rows["never-filed-by-organize_x"].status == "skip"
+    assert not lib.catalog()[0]["title"]  # the plan writes nothing
+    rename.apply(lib, say=lambda s: None)
+    assert (lib.pieces / new / f"{new}.mxl").is_file()
+    cat = {r["piece_id"]: r for r in lib.catalog()}
+    assert cat[new]["title"] == "symphony-no1-op21-ludwig-van-beethoven"
+
+
+def test_a_piece_with_a_title_and_no_composer_is_named_by_its_title(tmp_path: Path):
+    lib = Library(tmp_path)
+    touch(lib.pieces / "unknown_halo-theme" / "unknown_halo-theme__score.pdf")
+    lib.write_catalog([row("unknown_halo-theme", title="Halo Theme")])
+    assert {r.old: r.new for r in rename.plan(lib)}["unknown_halo-theme"] == "Halo Theme"

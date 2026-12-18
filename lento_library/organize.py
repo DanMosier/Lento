@@ -74,7 +74,7 @@ WORKS = [(r"nutcracker|swan lake|1812", "tchaikovsky"), (r"danse macabre", "sain
          (r"\bla mer\b", "debussy"), (r"cello suite no|suite no\.? ?1 for solo cello|bwv ?100[7-9]|bwv ?101[0-2]", "bach")]
 # Given names that go with a surname in a file name ("frederic-chopin", "Pyotr_Ilyich_Tchaikovsky")
 GIVEN = set("""
-frederic francois f gustav sergei pyotr ptr ili ilyich antonin antonn claude gabriel camille johann sebastian j s js
+frederic francois f gustav sergei pyotr ptr ili ilyich ilich ilitch antonin antonn claude gabriel camille johann sebastian j s js
 wolfgang amadeus ludwig van d dmitri david julius nikolai w h edward felix franz giuseppe george max ozzy
 bela béla jean joseph carl karl modest edvard leos johannes robert richard igor maurice sergey sergej anton
 """.split())
@@ -150,7 +150,11 @@ def _plausible_name(last: str, first: str) -> bool:
 def _surname(word: str, known: set[str]) -> str | None:
     cand = slug(word.removesuffix("'s"))
     cand = ALIASES.get(cand, cand)
-    return cand if cand in known else None
+    if cand in known:
+        return cand
+    if len(cand) >= 6 and cand.endswith("s") and cand[:-1] in COMPOSERS:  # "mahlers-5th": an apostrophe lost in a slug
+        return cand[:-1]
+    return None
 
 
 def find_composer(text: str, known: set[str]) -> tuple[str, str] | None:
@@ -467,13 +471,40 @@ def _words(title: str) -> set[str]:
     return {w for w in slug(title).split("-") if w not in _IGNORED}
 
 
+def _catalog_surnames(lib: Library) -> set[str]:
+    """Surnames from the composer column of catalog.csv ("Beethoven, Ludwig van" -> "beethoven")."""
+    try:
+        return {_surname_of(r.get("composer", "")) for r in lib.catalog() if r.get("composer", "").strip()} - {""}
+    except Exception:
+        return set()
+
+
+def composer_prefix(prefix: str, surnames: set[str]) -> bool:
+    """Whether the first half of a piece id names a composer ("bach-js", "villa-lobos", "popper") and not a title
+    that ended up there ("symphony-no-2-in-e-minor-op-27-3rd-movement-sergei-rachmaninoff"). Only a known composer's
+    surname counts, with or without initials after it, so a title word like "symphony" or "waltz" is never learned
+    as a composer and stuck onto every new file that has it in its name."""
+    if not prefix or not re.fullmatch(r"[a-z]+(-[a-z]+)*", prefix):
+        return False
+    names = COMPOSERS | surnames
+    parts = prefix.split("-")
+    if prefix in names or ALIASES.get(prefix) in names:
+        return True
+    return len(parts) > 1 and len(parts[-1]) <= 3 and "-".join(parts[:-1]) in names
+
+
 def _library_prefixes(lib: Library) -> tuple[dict[str, str], dict[str, set[str]]]:
-    """From pieces/: composer prefix by surname ("bach" -> "bach-js", the most used), and title words by piece id."""
+    """From pieces/: composer prefix by surname ("bach" -> "bach-js", the most used), and title words by piece id.
+    Only prefixes that name a composer count (see composer_prefix): readable "Composer - Title" folders and ids
+    that begin with a title are left out."""
     counts: dict[str, dict[str, int]] = {}
     titles: dict[str, set[str]] = {}
+    surnames = _catalog_surnames(lib)
     for folder in lib.folders():
         prefix, _, title = folder.name.partition("_")
         titles[folder.name] = _words(title)
+        if not composer_prefix(prefix, surnames):
+            continue
         for key in {prefix, prefix.split("-")[0]}:
             counts.setdefault(key, {}).setdefault(prefix, 0)
             counts[key][prefix] += 1
@@ -481,9 +512,65 @@ def _library_prefixes(lib: Library) -> tuple[dict[str, str], dict[str, set[str]]
     return best, titles
 
 
-def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
+AS_NAMED = "named as the file is (no guessing)"
+
+
+def file_title(path: Path) -> str:
+    """The title a file gets when nothing is guessed: its own name, without the extension ("_" read as a space)."""
+    stem = re.sub(r"\s*\(\d\)$", "", path.stem)  # "Aerials (1)": a second download of the same file
+    return re.sub(r"\s+", " ", stem.replace("_", " ")).strip() or "Untitled"
+
+
+def stated_composer(path: Path) -> str:
+    """The composer a MusicXML file states in its <creator type="composer"> ("" for a PDF, a placeholder like
+    "Composer", or an arranger alone). Nothing is read from the file name or guessed from printed text."""
+    if path.suffix.lower() not in (".mxl", ".musicxml", ".xml"):
+        return ""
+    try:
+        root = _musicxml_root(path)
+    except Exception:
+        return ""
+    if root is None:
+        return ""
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1] == "creator" and el.get("type", "composer") == "composer" and (el.text or "").strip():
+            return _composer_part(" ".join(el.text.split()))
+    return ""
+
+
+def _plan_as_named(files: list[Path], old: dict[str, dict[str, str]], lib: Library) -> list[dict[str, str]]:
+    """Rows for new files with no guessing (Daniel, 2026-12-18): the title is the file name and the composer is the
+    one a MusicXML file states inside itself, else blank. A PDF takes the composer of the MusicXML of the same name
+    beside it, so the two stay one piece. The id is "<composer surname>_<title>", or "unknown_<title>"."""
+    stated: dict[tuple[Path, str], str] = {}
+    for p in files:
+        if p.relative_to(lib.root).as_posix() not in old:
+            who = stated_composer(p)
+            if who and _surname_of(who):
+                stated.setdefault((p.parent, p.stem.lower()), who)
+    rows = []
+    for p in files:
+        rel = p.relative_to(lib.root).as_posix()
+        if rel in old:
+            continue
+        composer = stated.get((p.parent, p.stem.lower()), "")
+        title = file_title(p)
+        comp = slug(_surname_of(composer)) if composer else "unknown"
+        rows.append({"batch": batch_of(p.relative_to(lib.root).parts), "source": rel,
+                     "piece_id": f"{comp or 'unknown'}_{title_slug(title)}", "variant": "score", "action": "move",
+                     "composer": tidy_composer(composer), "title": title,
+                     "note": "; ".join(filter(None, [AS_NAMED, f"composer from inside the file: {composer}" if composer else ""])),
+                     "added": _added(p)})
+    return rows
+
+
+def plan(lib: Library, fresh: bool = False, guess: bool = False) -> tuple[Path, int]:
     """Writes organize-plan.csv, keeping the rows of a plan already there (so edits survive a re-run) unless
     `fresh`. Files already moved (in organize-log.csv) are never planned again.
+
+    Without `guess` (the default, and what the watcher's automatic filing uses) nothing is guessed: each new file
+    is titled by its own file name, with the composer only if a MusicXML file states one (see _plan_as_named).
+    With `guess` (lento-library organize plan --guess) composer and title are read from the file name and folder.
 
     Rows marked "check" are not moved by apply: a second download of the same file, a file whose name in pieces/
     is already taken (the exact same piece_id, variant and file type), or a scan without a name. The note column
@@ -496,15 +583,25 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
         lookup.forget(lib)  # new guesses for every file: look them all up again
     old = {} if fresh else {r["source"]: r for r in read_csv(path)}
     files = scan(lib)
+    if guess:
+        return _finish_plan(lib, path, old, files, _plan_guessed(lib, old, files))
+    # pieces the app's splitter saved were named by Daniel in the splitter ("01 - Bach - Cello Suite No. 1"), so
+    # their names are read as before; everything else is named as the file is
+    split = [p for p in files if batch_of(p.relative_to(lib.root).parts).endswith(" (split)")]
+    rest = [p for p in files if p not in set(split)]
+    rows = _plan_guessed(lib, old, split) if split else []
+    return _finish_plan(lib, path, old, files, rows + _plan_as_named(rest, old, lib))
+
+
+def _plan_guessed(lib: Library, old: dict[str, dict[str, str]], files: list[Path]) -> list[dict[str, str]]:
+    """New rows with composer and title read from each file's name and folder (and a MusicXML's own title)."""
     prefixes, _ = _library_prefixes(lib)
     # composers the library already has, by the composer column of catalog.csv (piece ids alone are not enough:
     # some begin with a title word, like "can-can_")
-    try:
-        filed = {_surname_of(r.get("composer", "")) for r in lib.catalog() if r.get("composer", "").strip()}
-    except Exception:
-        filed = set()
+    filed = _catalog_surnames(lib)
     from_lib = filed | set(prefixes)
-    known = COMPOSERS | {k for k in from_lib if len(k) >= 4 and k not in _NOT_SURNAMES and k not in GIVEN}
+    known = COMPOSERS | {k for k in from_lib if len(k) >= 4 and k not in _NOT_SURNAMES and k not in GIVEN
+                         and k not in _NOT_NAMES and k not in _IGNORED}
     names = {p: parse(_naming_parts(p.relative_to(lib.root).parts), p.stem, known) for p in files}
     # a MusicXML file's own title (and composer) names it and the PDF beside it with the same name, so the two still
     # share a piece_id. Read for new files only.
@@ -553,9 +650,6 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
     for p in files:
         rel = p.relative_to(lib.root).as_posix()
         if rel in old:
-            if not old[rel].get("added"):  # a plan from before the column: date it now
-                old[rel]["added"] = _added(p)
-            rows.append(old[rel])
             continue
         batch = batch_of(p.relative_to(lib.root).parts)
         nm = names[p]
@@ -602,6 +696,40 @@ def plan(lib: Library, fresh: bool = False) -> tuple[Path, int]:
             note = "; ".join(filter(None, [f"pieces/{pid}/{name} already exists: change the variant to file it beside", note]))
         rows.append({"batch": batch, "source": rel, "piece_id": pid, "variant": variant, "action": action,
                      "composer": nm.composer, "title": nm.title, "note": note, "added": _added(p)})
+    return rows
+
+
+def _finish_plan(lib: Library, path: Path, old: dict[str, dict[str, str]], files: list[Path],
+                 new: list[dict[str, str]]) -> tuple[Path, int]:
+    """Writes the plan: rows kept from the old plan, then the new rows with the same checks as a guessed plan (a
+    second download, a scan without a name, two files with one name numbered, an exact clash in pieces/)."""
+    rows: list[dict[str, str]] = []
+    taken: set[tuple[str, str, str]] = set()
+    for p in files:
+        rel = p.relative_to(lib.root).as_posix()
+        if rel in old:
+            if not old[rel].get("added"):
+                old[rel]["added"] = _added(p)
+            rows.append(old[rel])
+            taken.add((old[rel]["piece_id"], old[rel]["variant"], p.suffix.lower()))
+    stems = {(p.parent, p.stem.lower(), p.suffix.lower()) for p in files}
+    for r in new:
+        p = lib.root / r["source"]
+        ext = p.suffix.lower()
+        copy = re.match(r"^(.*?)\s*\(\d\)$", p.stem)
+        if copy and (p.parent, copy.group(1).lower(), ext) in stems:
+            r["action"], r["note"] = "check", f"second download of {copy.group(1)}{p.suffix}"
+        elif re.fullmatch(r"(img|scan|image|doc)[\s_-]*\d+", p.stem, re.IGNORECASE):
+            r["action"], r["note"] = "check", "a scan without a name: open it and give it one"
+        n, base = 2, r["variant"]
+        while (r["piece_id"], r["variant"], ext) in taken:
+            r["variant"], n = f"{base}-{n}", n + 1
+        taken.add((r["piece_id"], r["variant"], ext))
+        name = f"{r['piece_id']}__{r['variant']}{ext}"
+        if r["action"] == "move" and (lib.pieces / r["piece_id"] / name).exists():
+            r["action"] = "check"
+            r["note"] = "; ".join(filter(None, [f"pieces/{r['piece_id']}/{name} already exists: change the variant to file it beside", r["note"]]))
+        rows.append(r)
     rows.sort(key=lambda r: (r["batch"], r["source"]))
     write_csv(path, PLAN_COLUMNS, rows)
     return path, len(rows)

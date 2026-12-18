@@ -184,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("step", choices=["plan", "status", "lookup", "apply", "undo"])
             p.add_argument("batch", nargs="?", help="the batch (a folder in inbox/, e.g. \"inbox/New downloads\") for apply and undo, or all")
             p.add_argument("--fresh", action="store_true", help="plan: start over instead of keeping an existing plan's edits")
+            p.add_argument("--guess", action="store_true",
+                           help="plan: guess composer and title from file names (default: the file name is the title, composer only if a MusicXML states it)")
         if name == "details":
             p.add_argument("sheet", help="a spreadsheet saved as CSV, with Composer and Title columns")
             p.add_argument("--apply", action="store_true", help="write catalog.csv (without it, only the report is made)")
@@ -319,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return code
         if args.cmd == "organize":
-            return organize(lib, args.step, args.batch, args.fresh)
+            return organize(lib, args.step, args.batch, args.fresh, args.guess)
         if args.cmd == "join":
             return join(lib, args)
         if args.cmd == "exercise":
@@ -558,11 +560,11 @@ def batch_details_cmd(lib: Library, which: str, resume: bool) -> int:
     return 1 if n["failed"] else 0
 
 
-def organize(lib: Library, step: str, batch: str | None, fresh: bool = False) -> int:
+def organize(lib: Library, step: str, batch: str | None, fresh: bool = False, guess: bool = False) -> int:
     from lento_library import organize as org
 
     if step == "plan":
-        path, n = org.plan(lib, fresh)
+        path, n = org.plan(lib, fresh, guess=guess)
         print(f"wrote {path} ({n} files). Check it, then: lento-library organize status")
         step = "status"
     if step == "lookup":

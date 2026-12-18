@@ -155,11 +155,22 @@ def test_a_fresh_plan_looks_everything_up_again(tmp_path: Path) -> None:
     (tmp_path / "inbox" / "New downloads (to file)").mkdir(parents=True)
     (tmp_path / "inbox" / "New downloads (to file)" / "Kol Nidrei.pdf").write_bytes(b"%PDF")
     lib = Library(tmp_path)
-    org.plan(lib)
+    org.plan(lib, guess=True)
     lookup.lookup_plan(lib, site(FakeImslp(["Kol Nidrei, Op.47 (Bruch, Max)"])))
     assert json.loads((tmp_path / lookup.CACHE).read_text(encoding="utf-8"))["sources"]
-    org.plan(lib, fresh=True)
+    org.plan(lib, fresh=True, guess=True)
     assert not (tmp_path / lookup.CACHE).exists()
+
+
+def test_files_named_as_they_are_are_not_renamed_from_imslp(tmp_path: Path) -> None:
+    """Daniel 2026-12-18: no guessing. The automatic plan titles a file by its own name; IMSLP doesn't rename it."""
+    (tmp_path / "inbox" / "New downloads (to file)").mkdir(parents=True)
+    (tmp_path / "inbox" / "New downloads (to file)" / "Kol Nidrei.pdf").write_bytes(b"%PDF")
+    lib = Library(tmp_path)
+    org.plan(lib)
+    assert lookup.lookup_plan(lib, site(FakeImslp(["Kol Nidrei, Op.47 (Bruch, Max)"])))["looked"] == 0
+    [row] = org.read_csv(tmp_path / org.PLAN)
+    assert (row["piece_id"], row["title"], row["composer"]) == ("unknown_kol-nidrei", "Kol Nidrei", "")
 
 
 def test_the_watcher_looks_new_downloads_up_by_itself(tmp_path: Path, monkeypatch) -> None:

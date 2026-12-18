@@ -4,7 +4,9 @@ bach-js_cello-suite-no-1-in-g-major-bwv-1007__score.pdf) to "Composer - Title" f
 "... [cello].pdf", "... [piano].pdf" for the other variants).
 
 The name is made by lento_convertpdf.names.composer_title, the same helper the PDF splitter names its pieces with.
-Pieces without a composer or a title in catalog.csv are skipped and listed, never guessed from the id. Two pieces
+A piece without a composer is named by its title alone; one without a title is skipped and listed, never guessed
+from the id (pieces an older planner filed under another piece's title get the name of the file they came from,
+see guesses()). Two pieces
 that would get the same name get the catalog number added; if they still clash, both are skipped and listed.
 
 A piece's folder name is its id everywhere in Lento, so renaming also carries every record over to the new names:
@@ -123,19 +125,69 @@ class PieceRename:
     reason: str = ""
     files: list[tuple[str, str]] = field(default_factory=list)  # (old name, new name), only those that change
     kept: list[str] = field(default_factory=list)  # files in the folder that aren't the piece's own: left as they are
+    fill: dict[str, str] = field(default_factory=dict)  # catalog fields to fill in first (composer, title), see guesses()
+
+
+def guesses(lib: Library, info: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+    """Titles for pieces whose id begins with another piece's title instead of a composer
+    ("symphony-no-2-...-sergei-rachmaninoff_no1-op21-ludwig-van-beethoven"): an older organize planner learned title
+    words like "symphony" as composers and filed new files under that id. The catalog has no title for most of them,
+    so the readable rename skipped them. Nothing is guessed: the title is the name of the file the piece was filed
+    from (organize-log.csv), as it was. Only an empty title is filled; the composer is left as the catalog has it.
+    Pieces never filed by organize are left alone."""
+    from lento_library import organize as org
+
+    surnames = org._catalog_surnames(lib)
+    bad = {f.name for f in lib.folders() if is_piece_name(f.name) and "_" in f.name
+           and not org.composer_prefix(f.name.partition("_")[0], surnames)
+           and f.name.partition("_")[0] not in org._KINDS_WITHOUT_COMPOSER
+           and not info.get(f.name, {}).get("title")}
+    if not bad:
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    for r in org.read_csv(lib.root / org.LOG):
+        parts = _parts(r.get("dest", ""))
+        if len(parts) >= 2 and parts[0] == "pieces" and parts[1] in bad and parts[1] not in out:
+            src = _parts(r.get("source", ""))
+            if src:
+                out[parts[1]] = {"title": org.file_title(Path(src[-1]))}
+    return out
+
+
+def fill_catalog(lib: Library, fills: dict[str, dict[str, str]], say: Callable[[str], None] = print) -> int:
+    """Writes guessed composers/titles into the empty catalog fields of those pieces (the first row of each)."""
+    if not fills:
+        return 0
+    rows = lib.catalog()
+    done: set[str] = set()
+    for r in rows:
+        f = fills.get(r["piece_id"])
+        if not f or r["piece_id"] in done:
+            continue
+        for k, v in f.items():
+            if not (r.get(k) or "").strip():
+                r[k] = v
+                say(f"catalog: {r['piece_id']} {k} = {v} (read from the file name it was filed from)")
+        done.add(r["piece_id"])
+    if done:
+        lib.write_catalog(rows)
+    return len(done)
 
 
 def plan(lib: Library) -> list[PieceRename]:
     info = details(lib)
+    fills = guesses(lib, info)
     folders = [f for f in lib.folders() if is_piece_name(f.name)]
     out: list[PieceRename] = []
     for folder in folders:
-        d = info.get(folder.name, {})
-        missing = [k for k in ("composer", "title") if not d.get(k)]
-        if missing:
-            out.append(PieceRename(folder.name, status="skip", reason=f"no {' or '.join(missing)} in catalog.csv"))
+        fill = fills.get(folder.name, {})
+        d = {**info.get(folder.name, {}), **fill}
+        info[folder.name] = d
+        if not d.get("title"):  # a blank composer is fine: the name is then the title alone
+            out.append(PieceRename(folder.name, status="skip", reason="no title in catalog.csv"))
             continue
-        out.append(PieceRename(folder.name, readable_name(d["composer"], d["title"])))
+        reason = f"misnamed id; title = the file it was filed from: {fill['title']}" if fill else ""
+        out.append(PieceRename(folder.name, readable_name(d.get("composer", ""), d["title"]), reason=reason, fill=fill))
     # the same name twice (Drive and Windows don't tell case apart): add the catalog number, then give up on both
     for attempt in ("catalog_no", None):
         by_name: dict[str, list[PieceRename]] = {}
@@ -149,7 +201,7 @@ def plan(lib: Library) -> list[PieceRename]:
             for r in group:
                 d = info.get(r.old, {})
                 if attempt and d.get("catalog_no"):
-                    r.new = readable_name(d["composer"], d["title"], d["catalog_no"])
+                    r.new = readable_name(d.get("composer", ""), d["title"], d["catalog_no"])
                 elif not attempt:
                     r.status, r.reason = "skip", "same name as " + ", ".join(o.old for o in group if o is not r)
     taken = {f.name.lower() for f in folders}
@@ -376,6 +428,7 @@ def apply(lib: Library, rows: list[PieceRename] | None = None, say: Callable[[st
     todo = [r for r in rows if r.status == "rename"]
     if not todo:
         return {"ok": True, "at": _now(), "renamed": 0, "message": "nothing to rename"}
+    fill_catalog(lib, {r.old: r.fill for r in todo if r.fill}, say)
     folders = {r.old: r.new for r in todo if r.new != r.old}
     files = {r.old: dict(r.files) for r in todo}
     mapper = mapper_for(folders, files)
