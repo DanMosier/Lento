@@ -7,6 +7,7 @@
 import { $ } from "../core/app";
 import { drawPage, openDoc, pdfjs, type PdfDoc } from "../core/pdf";
 import { scoreSize } from "../core/score-size";
+import { openPublicInFlat } from "../core/flat";
 
 export interface ExamplePiece {
   id: string;
@@ -128,12 +129,16 @@ function pieceCard(p: ExamplePiece, open: OpenExample, d: HTMLDialogElement): HT
       practise.textContent = "Practice";
     }
   });
+  const flat = el("button", "Open in Flat", "button");
+  flat.type = "button";
+  flat.title = "Open this score in Flat's online editor (flat.io)";
+  flat.addEventListener("click", () => openPublicInFlat(BASE + p.musicxml, p.title));
   const pdf = el("button", "PDF", "button");
   pdf.type = "button";
   pdf.addEventListener("click", () => void showPdf(p));
   const about = el("details", "", "ex-about");
   about.append(el("summary", "Source and license"), el("p", p.source), el("p", p.license));
-  actions.append(practise, pdf, el("span", sizeLabel(p.bytes), "ex-size"));
+  actions.append(practise, flat, pdf, el("span", sizeLabel(p.bytes), "ex-size"));
   card.append(head, facts, blurb, actions, about);
   return card;
 }

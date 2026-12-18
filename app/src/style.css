@@ -922,8 +922,8 @@ a.button { text-decoration: none; }
 .ex-level { flex: none; font-size: 0.78rem; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; color: var(--muted); }
 .ex-facts, .ex-blurb { margin: 0; font-size: 0.9rem; }
 .ex-facts { color: var(--muted); }
-.ex-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.ex-actions .button { min-height: 40px; }
+.ex-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.ex-actions .button { min-height: 40px; white-space: nowrap; }
 .ex-size { color: var(--muted); font-size: 0.82rem; margin-left: auto; }
 .ex-about { font-size: 0.85rem; color: var(--muted); }
 .ex-about summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
