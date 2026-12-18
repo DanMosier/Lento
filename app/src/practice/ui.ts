@@ -358,7 +358,7 @@ function readScore(doc: Document, v: ScoreView, title: string, picked?: PartChoi
   const c = (picked && cleanChoice(parts, picked)) ?? { practise: first, shown: [first] };
   const copy = new DOMParser().parseFromString(partXml(doc, c.shown), "application/xml");
   applyView(copy, v, c.shown, c.practise);
-  const s = parseScore(copy, c.practise, title, holdSettings());
+  const s = parseScore(copy, c.practise, title, holdSettings(), doc); // tempo marks from the whole score
   s.parts = parts; // the part picker still offers every part
   return Object.assign(s, { full: doc });
 }
@@ -503,7 +503,7 @@ async function saveDefaultTempo(): Promise<void> {
   if (waiting()) stopWait();
   const before = Math.round((writtenTempo() * pct) / 100);
   const doc = fullDoc.cloneNode(true) as Document;
-  scaleTempos(doc, pct / 100);
+  scaleTempos(doc, pct / 100, score.tempos[0][1]);
   const body = new XMLSerializer().serializeToString(doc);
   const text = body.startsWith("<?xml") ? body : `<?xml version="1.0" encoding="UTF-8"?>\n${body}`;
   savingTempo = true;
@@ -599,7 +599,7 @@ function accompaniment(): Score[] {
         doc = new DOMParser().parseFromString(partXml(fullDoc!, [id]), "application/xml");
         applyView(doc, view, [id], choice!.practise);
       }
-      p = parseScore(doc, id, undefined, holdSettings());
+      p = parseScore(doc, id, undefined, holdSettings(), fullDoc!);
       accompParts.set(id, p);
     }
     return p;
@@ -935,7 +935,7 @@ async function checkNow(): Promise<void> {
   if (!take || !score) return;
   await new Promise((r) => setTimeout(r, 30)); // let the status paint
   try {
-    const fresh = parseScore(plainXml, score.partId, score.title, holdSettings()); // a copy of the shown parts, to color
+    const fresh = parseScore(plainXml, score.partId, score.title, holdSettings(), fullDoc ?? undefined); // a copy of the shown parts, to color
     const s = settings();
     if (!track || track.take !== take || track.a4 !== s.a4) {
       const t = take;
@@ -1341,7 +1341,7 @@ async function trainerPass(t: Float32Array): Promise<void> {
   try {
     const s = settings();
     const pitch = await timed("track-pitch", () => trackPitchAsync(t, s.a4));
-    const a = await timed("analyze", () => analyze(parseScore(plainXml, score!.partId, score!.title, holdSettings()), pitch, s));
+    const a = await timed("analyze", () => analyze(parseScore(plainXml, score!.partId, score!.title, holdSettings(), fullDoc ?? undefined), pitch, s));
     if (!trainer) return; // stopped while listening
     analysis = a;
     take = t;
