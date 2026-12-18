@@ -47,6 +47,7 @@ function loadGis(): Promise<void> {
  * The token only reaches Google Drive for the scopes above. Sign out clears all of it.
  */
 const SAVED = "lento.library.auth";
+const SIGN_IN_LIMIT_MS = 120_000; // time to pick an account and say yes in Google's window
 
 interface Saved {
   clientId: string;
@@ -116,7 +117,11 @@ export class GoogleAuth {
     }
     const client = this.client;
     return new Promise<string>((resolve, reject) => {
+      // Google's window can close without either callback (a blocked popup, the app sent to the background on a
+      // phone): give up after a while so nothing waiting on a token stays stuck. A later click asks again.
+      const timer = setTimeout(() => reject(new Error("Google sign-in didn't answer. Try again.")), SIGN_IN_LIMIT_MS);
       client.callback = (r) => {
+        clearTimeout(timer);
         if (r.error || !r.access_token) return reject(new Error(r.error_description || r.error || "Google sign-in failed."));
         this.token = r.access_token;
         this.expires = Date.now() + ((r.expires_in ?? 3600) - 60) * 1000;
@@ -125,7 +130,10 @@ export class GoogleAuth {
         if (!this.hint) void this.learnAccount();
         resolve(this.token);
       };
-      client.error_callback = (e) => reject(new Error(e.type === "popup_closed" ? "Sign-in was closed." : e.message || `Google sign-in failed (${e.type}).`));
+      client.error_callback = (e) => {
+        clearTimeout(timer);
+        reject(new Error(e.type === "popup_closed" ? "Sign-in was closed." : e.message || `Google sign-in failed (${e.type}).`));
+      };
       // after the first yes: no consent screen, and the same account, so Google's window closes by itself
       client.requestAccessToken(this.consented ? { prompt: "", ...(this.hint ? { login_hint: this.hint } : {}) } : {});
     });

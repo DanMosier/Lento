@@ -1193,7 +1193,7 @@ def engines_installed(cmd: list[str], env: dict[str, str] | None = None) -> dict
     try:
         # no timeout: waiting with one polls with time.sleep, which tests of the watcher replace (it runs in a
         # daemon thread, so a converter that never answers holds up nothing)
-        res = subprocess.run([*cmd, "--list-engines"], capture_output=True, text=True,
+        res = subprocess.run([*cmd, "--list-engines"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                              env={**os.environ, **env} if env else None,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         line = next((ln for ln in reversed(res.stdout.splitlines()) if ln.startswith("{")), "")

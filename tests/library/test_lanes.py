@@ -295,3 +295,42 @@ def test_launcher_quit_stops_every_lane(tmp_path: Path, monkeypatch: pytest.Monk
     assert code == [0] and all("quit" in f.told for f in fakes.values())
     status = json.loads((tmp_path / "requests" / "_status.json").read_text(encoding="utf-8"))
     assert status["state"] == "stopped"
+
+
+# --- the launcher's pipe: never a blocking read on Windows --------------------------------------------------------
+
+def test_launcher_lines_reads_each_line_then_stops_at_the_end():
+    import io
+
+    from lento_library.launcher import launcher_lines
+
+    assert list(launcher_lines(io.StringIO("restart\nquit\n"))) == ["restart\n", "quit\n"]
+    assert list(launcher_lines(None)) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the stdin lock is a Windows C runtime matter")
+def test_lane_pipe_left_quiet_does_not_hold_up_a_child_process():
+    """2026-12-18: a lane's blocking read of its silent stdin pipe held the C runtime's stdin lock, so importing
+    numpy (OpenBLAS) and starting children waited until the launcher spoke; library.json rebuilds hung for hours."""
+    import subprocess
+    import textwrap
+
+    code = textwrap.dedent("""
+        import subprocess, sys, threading, time
+        from lento_library.launcher import launcher_lines
+        threading.Thread(target=lambda: list(launcher_lines(sys.stdin)), daemon=True).start()
+        time.sleep(1)
+        started = time.monotonic()
+        import numpy  # noqa: F401 - OpenBLAS's DLL load is what waited on the stdin lock
+        subprocess.run([sys.executable, "-c", "pass"], timeout=20)
+        print(f"took {time.monotonic() - started:.1f}", flush=True)
+    """)
+    proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        code_ = proc.wait(timeout=30)  # stdin stays open and silent the whole time, as in a lane
+        out = proc.stdout.read() if proc.stdout else ""
+    finally:
+        proc.kill()
+        if proc.stdin:
+            proc.stdin.close()
+    assert code_ == 0, out
