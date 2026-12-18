@@ -82,6 +82,10 @@ def test_degrade_is_repeatable(tmp_path):
     other = degrade_pdf(pdf, tmp_path / "c" / "synthetic_waltz.pdf", seed="another piece")
     assert other.read_bytes() != one.read_bytes()
     assert pages.page_count(one) == pages.page_count(pdf)
+    from PIL import Image, ImageStat
+
+    with Image.open(pages.render(one, tmp_path / "look", dpi=50)[0]) as look:
+        assert ImageStat.Stat(look).mean[0] > 180  # still dark notes on light paper
 
 
 def test_sideways_photos_are_turned(tmp_path):
