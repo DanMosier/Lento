@@ -12,6 +12,7 @@ import { barsLabel, countInBars, saveCountInBars } from "../core/count-in";
 import { holdSettings, saveHolds } from "../core/hold-settings";
 import { fermataLabel, pauseLabel } from "../core/holds";
 import { customPitch, customTiming, saveCustomPitch, saveCustomTiming } from "../core/tolerance";
+import { timeLimit } from "../core/time-limit";
 import { publishedVersion, reloadToNewest, VERSION, versionLabel } from "../core/version";
 import { clearProblems, problems } from "../core/diag";
 import { showAiSettings } from "./ai";
@@ -197,6 +198,7 @@ function startBeat(): void {
 
 let pcChecking = false;
 const RECHECK_MS = 4000;
+const CHECK_LIMIT_MS = 25_000; // a Drive read (or a Google sign-in window) that never answers gives up after this
 /**
  * Reads requests/_status.json from Drive, past any cache. Quietly skipped when not signed in, unless asked from the
  * button. From the button, a PC that doesn't look on is checked once more a few seconds later: Google Drive on the PC
@@ -218,11 +220,12 @@ async function checkPc(fromClick: boolean): Promise<void> {
     ui.pcCheck.textContent = "Checking…";
   }
   try {
-    let s = await lib.pcStatus();
+    const read = () => timeLimit(lib.pcStatus(), CHECK_LIMIT_MS, "no answer from Google Drive");
+    let s = await read();
     if (fromClick && s && pcSummary(s).state !== "on" && pcSummary(s).state !== "busy") {
       showPcStatus(s);
       await new Promise((r) => setTimeout(r, RECHECK_MS));
-      s = await lib.pcStatus();
+      s = await read();
     }
     lastPc.save(s);
     showPcStatus(s);
@@ -230,7 +233,7 @@ async function checkPc(fromClick: boolean): Promise<void> {
   } catch {
     if (fromClick) {
       ui.pc.dataset.state = "none";
-      ui.pcText.textContent = "Couldn't check on your PC (offline, or not signed in to Google Drive).";
+      ui.pcText.textContent = "Couldn't check on your PC: Google Drive didn't answer (offline, or not signed in). Press Check now to try again.";
     }
   } finally {
     pcChecking = false;
@@ -290,7 +293,7 @@ async function loadLog(fromClick: boolean): Promise<void> {
   ui.logRefresh.disabled = true;
   ui.logWhen.textContent = "Loading…";
   try {
-    const got = await lib.watchLog();
+    const got = await timeLimit(lib.watchLog(), CHECK_LIMIT_MS, "no answer from Google Drive");
     if (!got) {
       ui.logOpen.hidden = true;
       ui.logWhen.textContent = "";

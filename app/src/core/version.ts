@@ -21,7 +21,7 @@ export function versionLabel(v = VERSION): string {
 /** The published version, or null when offline or in development. */
 export async function publishedVersion(): Promise<{ commit: string; built: string } | null> {
   try {
-    const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" }); // past every cache, the CDN's too
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(15_000) }); // past every cache, the CDN's too
     if (!r.ok) return null;
     const v = await r.json();
     return typeof v?.commit === "string" ? v : null;

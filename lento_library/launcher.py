@@ -313,6 +313,51 @@ def run_with_tray(lib: Library, child_args: list[str], interval: float = 30, log
     return code[0]
 
 
+PEEK_EVERY = 0.5  # seconds between looks at the launcher's pipe on Windows
+
+
+def launcher_lines(stream, stop: threading.Event | None = None, peek_every: float = PEEK_EVERY):
+    """The lines the launcher writes to this lane's stdin, until it closes the pipe.
+
+    On Windows this never sits in a blocking read: such a read holds the C runtime's lock on stdin for as long as it
+    waits, and loading some DLLs (numpy's OpenBLAS, imported mid-rebuild) or starting a child process that inherits
+    stdin needs that lock too. They then hung until the launcher next said something, which held library.json
+    rebuilds for hours (2026-12-18). So the pipe is peeked every `peek_every` seconds and read only when bytes wait."""
+    if stream is None:
+        return
+    if sys.platform != "win32":
+        yield from stream
+        return
+    import _winapi
+    import msvcrt
+
+    fd = stream.fileno()
+    try:
+        handle = msvcrt.get_osfhandle(fd)
+        _winapi.PeekNamedPipe(handle, 0)
+    except OSError:  # not a pipe (run by hand in a console): the plain read is all there is
+        yield from stream
+        return
+    buf = b""
+    while stop is None or not stop.is_set():
+        try:
+            waiting = _winapi.PeekNamedPipe(handle, 0)[0]
+        except OSError:  # broken pipe: the launcher is gone
+            break
+        if not waiting:
+            time.sleep(peek_every)
+            continue
+        chunk = os.read(fd, waiting)
+        if not chunk:
+            break
+        buf += chunk
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            yield line.decode("utf-8", "replace")
+    if buf:
+        yield buf.decode("utf-8", "replace")
+
+
 def lane_main(lib: Library, name: str, cmd: list[str], gpu: str, interval: float = 30, musescore: str | None = None) -> int:
     """One lane's process (`lento-library lane NAME`, started by the launcher). The launcher talks to it through
     stdin: "restart" (after what it is doing now) and "quit" (now); stdin closing means the launcher is gone, and the
@@ -329,15 +374,16 @@ def lane_main(lib: Library, name: str, cmd: list[str], gpu: str, interval: float
             pass
     stop, restart = threading.Event(), threading.Event()
 
+    def heard(what: str) -> None:
+        if what == "restart":
+            restart.set()
+        elif what == "quit":
+            stop.set()
+
     def listen() -> None:
-        stream = sys.stdin
         try:
-            for line in stream if stream is not None else ():
-                what = line.strip()
-                if what == "restart":
-                    restart.set()
-                elif what == "quit":
-                    stop.set()
+            for line in launcher_lines(sys.stdin, stop):
+                heard(line.strip())
         except (OSError, ValueError):
             pass
         stop.set()  # the launcher closed the pipe (or quit): stop
