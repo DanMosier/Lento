@@ -126,6 +126,37 @@ export interface PcStatus {
   background?: Record<string, number>;
   /** Request files waiting in requests/, by kind ("convert", "original"...), with the first few PDFs asked for. */
   waiting?: { counts: Record<string, number>; convert: string[]; at: string };
+  /** "lanes" when the PC runs its work in four separate processes (lento_library/lanes.py, 2026-12-18 on). */
+  mode?: string;
+  /** Each lane's own line: conversions, importing, editing data, housekeeping. */
+  lanes?: Partial<Record<LaneName, PcLane>>;
+  /** Set while the watcher restarts (after an update, or asked from the app), waiting for the PDF converting now. */
+  restarting?: string;
+}
+
+export type LaneName = "convert" | "import" | "edit" | "housekeeping";
+
+/** One lane of the PC's watcher (lento_library/lanes.py merge): its own state, as the whole status used to be. */
+export interface PcLane {
+  state: string;
+  current?: string | null;
+  since?: string;
+  progress_at?: string;
+  progress?: { done: number; total: number };
+  job?: { name: string; started: string };
+  updating?: string;
+  /** Stopped for a whole-library job in another lane (Readable names, Start fresh). */
+  held?: boolean;
+  checked?: [number, number];
+  current_files?: string[];
+  batch?: { total: number; done: number; started: string };
+  page?: { pdf: string; page: number; pages: number };
+  /** The convert lane: the piece folder converting now. */
+  folder?: string;
+  /** The process is running and checking in. */
+  running: boolean;
+  heartbeat?: string;
+  background?: Record<string, number>;
 }
 
 export interface FlatFlag {

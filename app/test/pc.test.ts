@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, FEATURES, fixLabel, learningSummary, LOG_LINES, logTail, pcActivity, pcSummary, secondsAgo } from "../src/core/pc";
+import { ago, FEATURES, fixLabel, learningSummary, LOG_LINES, logTail, pcActivity, pcLanes, pcSummary, secondsAgo } from "../src/core/pc";
 import type { PcStatus } from "../src/core/library/model";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
@@ -69,7 +69,7 @@ describe("the PC watcher's log", () => {
   it("splits each line into the PC's time and the message", () => {
     const lines = logTail(LOG);
     expect(lines).toHaveLength(8);
-    expect(lines[0]).toEqual({ time: "2026-12-02 06:50:00", text: "watching G:/Cello/requests every 30 s (Ctrl+C to stop)", problem: false });
+    expect(lines[0]).toEqual({ time: "2026-12-02 06:50:00", text: "watching G:/Cello/requests every 30 s (Ctrl+C to stop)", problem: false, lane: "" });
   });
   it("marks problems, a whole Python error included, but not a summary saying 0 failed", () => {
     expect(logTail(LOG).map((l) => l.problem)).toEqual([false, false, false, true, true, true, true, false]);
@@ -82,8 +82,8 @@ describe("the PC watcher's log", () => {
     expect(lines[LOG_LINES - 1].text).toBe("line 499");
   });
   it("drops a partial first line when the text starts part-way into the file, and copes with old lines without a time", () => {
-    expect(logTail("ed 3 PDFs\nlibrary folder found\n", 200, true)).toEqual([{ time: "", text: "library folder found", problem: false }]);
-    expect(logTail("an old line\r\n")[0]).toEqual({ time: "", text: "an old line", problem: false });
+    expect(logTail("ed 3 PDFs\nlibrary folder found\n", 200, true)).toEqual([{ time: "", text: "library folder found", problem: false, lane: "" }]);
+    expect(logTail("an old line\r\n")[0]).toEqual({ time: "", text: "an old line", problem: false, lane: "" });
   });
 });
 
@@ -166,5 +166,49 @@ describe("what your PC is doing", () => {
     const a = pcActivity(status({ state: "organizing", current: "filing new downloads", heartbeat: T(0) }), NOW)!;
     expect(a).toMatchObject({ now: "Filing new downloads.", waiting: "", next: "", background: "" });
     expect(a.stalled).toBeUndefined();
+  });
+});
+
+describe("the PC's four lanes (2026-12-18: conversions apart from everything else)", () => {
+  const T = (min: number): string => new Date(NOW - min * 60_000).toISOString();
+  const lane = (over: Record<string, unknown> = {}) => ({ state: "idle", running: true, heartbeat: T(0), progress_at: T(0), ...over });
+  it("gives each lane its own line: converting, filing, ready, and one that isn't running", () => {
+    const lines = pcLanes(status({
+      heartbeat: T(0), state: "converting", mode: "lanes",
+      lanes: {
+        convert: lane({ state: "converting", current_files: ["bach__suite.pdf"], since: T(3), batch: { total: 4, done: 1, started: T(10) } }),
+        import: lane({ state: "organizing", current: "filing new PDFs from inbox", since: T(0.5) }),
+        edit: lane(),
+        housekeeping: lane({ running: false, state: "stopped" }),
+      },
+    }), NOW);
+    expect(lines.map((l) => [l.label, l.state])).toEqual([["Conversions", "busy"], ["Importing", "busy"], ["Editing data", "idle"], ["Housekeeping", "off"]]);
+    expect(lines[0].what).toMatch(/^Converting bach · suite\. PDF 2 of 4 in this batch/);
+    expect(lines[1].what).toMatch(/^Filing new PDFs from inbox\./);
+    expect(lines[2].what).toBe("Ready.");
+  });
+  it("names a background job, a held lane, and a stuck one", () => {
+    const lines = pcLanes(status({
+      heartbeat: T(0), lanes: {
+        convert: lane({ held: true }),
+        housekeeping: lane({ job: { name: "scan_check", started: T(1) } }),
+        edit: lane({ state: "deleting", current: "moving and deleting pieces", since: T(40), progress_at: T(30) }),
+      },
+    }), NOW);
+    const by = Object.fromEntries(lines.map((l) => [l.name, l]));
+    expect(by.convert.state).toBe("held");
+    expect(by.housekeeping.what).toMatch(/^Grading scans\./);
+    expect(by.edit.state).toBe("stalled");
+  });
+  it("is empty for a one-process watcher and for a PC that's off", () => {
+    expect(pcLanes(status({ heartbeat: T(0) }), NOW)).toEqual([]);
+    expect(pcLanes(status({ heartbeat: T(60 * 5), lanes: { edit: lane() } }), NOW)).toEqual([]);
+  });
+  it("takes each log line's lane tag off and keeps it", () => {
+    const lines = logTail(["2026-12-18 05:32:37  starting the watcher in four lanes", "2026-12-18 05:32:38  [Conversions] 2 PDF(s) queued",
+      "2026-12-18 05:32:39  [Editing data] couldn't rebuild library.json: busy"].join("\n"));
+    expect(lines.map((l) => [l.lane, l.text, l.problem])).toEqual([
+      ["", "starting the watcher in four lanes", false], ["Conversions", "2 PDF(s) queued", false],
+      ["Editing data", "couldn't rebuild library.json: busy", true]]);
   });
 });

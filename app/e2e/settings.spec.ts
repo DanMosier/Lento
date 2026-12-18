@@ -456,3 +456,55 @@ test("Batch import data asks your PC to look pieces up, shows progress, and what
   expect(start.body).toMatchObject({ step: "start", which: "all" });
   await expect(page.locator("#set-bd-status")).toContainText("Nothing changes in your library");
 });
+
+test("Your PC shows each of the four lanes, and the log can show one lane's lines", async ({ page }) => {
+  await useFakeLibrary(page);
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    const now = Date.now();
+    const at = (min: number) => new Date(now - min * 60_000).toISOString();
+    const lane = (over: object) => ({ state: "idle", running: true, heartbeat: at(0), progress_at: at(0), ...over });
+    (DriveLibrary.prototype as unknown as Record<string, unknown>).pcStatus = async () => ({
+      pc: "CELLO-PC", state: "converting", mode: "lanes", heartbeat: at(0), interval_s: 30, beat_s: 10, current: "bach__suite.pdf",
+      current_files: ["bach__suite.pdf"], queue: ["faure__elegie.pdf"], results: [], since: at(6), progress_at: at(0),
+      batch: { total: 3, done: 1, started: at(20) }, page: { pdf: "bach__suite.pdf", page: 4, pages: 9 },
+      job: { name: "scan_check", started: at(0.3) }, background: { scan_check: 12, pdfs: 0 },
+      waiting: { counts: { convert: 2, original: 3 }, convert: ["faure__elegie"], at: at(0) },
+      lanes: {
+        convert: lane({ state: "converting", current_files: ["bach__suite.pdf"], since: at(6), batch: { total: 3, done: 1, started: at(20) }, page: { pdf: "bach__suite.pdf", page: 4, pages: 9 }, folder: "bach_suite" }),
+        import: lane({ state: "organizing", current: "filing new PDFs from inbox", since: at(0.2) }),
+        edit: lane({ state: "deleting", current: "moving and deleting pieces", since: at(1), progress: { done: 2, total: 3 } }),
+        housekeeping: lane({ job: { name: "scan_check", started: at(0.3) } }),
+      },
+    });
+    const rows = [
+      "2026-12-18 05:32:37  starting the watcher in four lanes (Conversions, Importing, Editing data, Housekeeping)",
+      "2026-12-18 05:32:37  [Conversions] 2 PDF(s) queued",
+      "2026-12-18 05:32:40  [Conversions] page 4/9: bach__suite.pdf",
+      "2026-12-18 05:32:41  [Editing data] originals delete-piece: moved popper_requiem/* (1 file) to Deleted (recoverable)",
+      "2026-12-18 05:32:42  [Importing] inbox: filed pieces/unknown_the-swan/unknown_the-swan__score.pdf",
+      "2026-12-18 05:32:43  [Housekeeping] scan check: graded 3 PDF(s) before conversion, 1 poor, 12 to go",
+    ];
+    (window as unknown as { __watchLog: unknown }).__watchLog = { text: rows.join("\n") + "\n", link: "https://drive.google.com/file/d/LOG/view", modifiedTime: new Date().toISOString(), cut: false };
+  });
+  await openScreen(page, "settings");
+  await page.locator("#set-pc-check").click();
+  const lanes = page.locator("#set-pc-lanes li");
+  await expect(lanes).toHaveCount(4);
+  await expect(lanes.nth(0)).toContainText("Conversions:Converting bach · suite (page 4 of 9)");
+  await expect(lanes.nth(1)).toContainText("Importing:Filing new PDFs from inbox");
+  await expect(lanes.nth(2)).toContainText("Editing data:Moving and deleting pieces: 2 of 3");
+  await expect(lanes.nth(3)).toContainText("Housekeeping:Grading scans");
+  const log = page.locator("#set-log");
+  await expect(log.locator("li:not(.day) .lane")).toHaveCount(5);
+  await page.locator("#set-log-lane").selectOption("Editing data");
+  await expect(log.locator("li:not(.day):not(.live)")).toHaveCount(2); // the launcher's own line, and the lane's
+  await expect(log.locator("li:not(.live)").last()).toContainText("moved popper_requiem");
+  await page.locator("#set-log-lane").selectOption("");
+  if (process.env.SHOT_DIR) {
+    await page.locator("#set-pc-head").evaluate((el) => el.scrollIntoView());
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/lanes-${test.info().project.name}.png` });
+    await page.locator(".pc-log").evaluate((el) => el.scrollIntoView());
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/lanes-log-${test.info().project.name}.png` });
+  }
+});
