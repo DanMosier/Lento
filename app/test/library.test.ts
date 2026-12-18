@@ -383,3 +383,46 @@ describe("the library file the PC uploads itself", () => {
     expect(JSON.parse(d.files["requests/_rebuild.json"].body!)).toMatchObject({ from: "app" });
   });
 });
+
+describe("a score saved in the app, waiting for the PC", () => {
+  const swan: Piece = { id: "saint-saens_the-swan", title: "", composer: "", files: [] };
+  const file = { name: "saint-saens_the-swan.musicxml", kind: "musicxml" as const, variant: "" };
+  const files = () => ({
+    pieces: { id: "P" },
+    "pieces/saint-saens_the-swan": { id: "S" },
+    "pieces/saint-saens_the-swan/saint-saens_the-swan.musicxml": { id: "X", body: "<old/>", modifiedTime: "2026-12-01T00:00:00Z" },
+  });
+
+  it("opens the waiting .fixed on any device until the PC puts it in place", async () => {
+    const f: Record<string, { id: string; body?: string; modifiedTime?: string }> = files();
+    f["pieces/saint-saens_the-swan/saint-saens_the-swan.musicxml.fixed"] = { id: "FX", body: "<slower/>", modifiedTime: "2026-12-18T05:00:00Z" };
+    const d = fakeDrive(f);
+    const lib = new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache()); // another device
+    expect(new TextDecoder().decode((await lib.open(swan, file)).data)).toBe("<slower/>");
+    const before = d.calls.length;
+    await lib.open(swan, file); // kept on the device, not downloaded again
+    expect(d.calls.slice(before).filter((c) => c.includes("alt=media"))).toHaveLength(0);
+
+    // the PC puts it in place: the score is newer now, and is what opens
+    delete f["pieces/saint-saens_the-swan/saint-saens_the-swan.musicxml.fixed"];
+    f["pieces/saint-saens_the-swan/saint-saens_the-swan.musicxml"].body = "<slower-in-place/>";
+    f["pieces/saint-saens_the-swan/saint-saens_the-swan.musicxml"].modifiedTime = "2026-12-18T06:00:00Z";
+    expect(new TextDecoder().decode((await lib.open(swan, file)).data)).toBe("<slower-in-place/>");
+  });
+
+  it("ignores an old .fixed the score has since replaced", async () => {
+    const f: Record<string, { id: string; body?: string; modifiedTime?: string }> = files();
+    f["pieces/saint-saens_the-swan/saint-saens_the-swan.musicxml.fixed"] = { id: "FX", body: "<stale/>", modifiedTime: "2026-11-01T00:00:00Z" };
+    const lib = new DriveLibrary("ROOT", new Drive(async () => "token", fakeDrive(f).fetcher), new MemoryCache());
+    expect(new TextDecoder().decode((await lib.open(swan, file)).data)).toBe("<old/>");
+  });
+
+  it("saving keeps the new score on this device without downloading it again", async () => {
+    const d = fakeDrive(files());
+    const lib = new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache());
+    await lib.open(swan, file);
+    await lib.saveScore(swan.id, file.name, "<saved/>");
+    expect(d.files["pieces/saint-saens_the-swan/saint-saens_the-swan.musicxml.fixed"].body).toBe("<saved/>");
+    expect(new TextDecoder().decode((await lib.open(swan, file)).data)).toBe("<saved/>");
+  });
+});

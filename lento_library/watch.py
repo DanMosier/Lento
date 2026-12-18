@@ -456,6 +456,19 @@ def rebuild_asked(lib: Library, clock: Callable[[], float] = time.time) -> float
     return ago
 
 
+def apply_app_fixes(lib: Library, when: str) -> list[str]:
+    """Puts scores changed in the app (<score>.fixed: Save as default tempo, Review fixes) in place, and logs each.
+    Safe to call in the middle of a conversion batch: it never raises."""
+    try:
+        fixes = lib.apply_fixes()
+    except Exception as e:  # noqa: BLE001 - never let it stop a conversion
+        print(f"couldn't apply fixes from the app {when}: {e}", flush=True)
+        return []
+    if fixes:
+        print(f"applied fixes from the app {when}: {', '.join(fixes)}", flush=True)
+    return fixes
+
+
 class Indexer:
     """When library.json is rebuilt outside the watcher's ordinary looks: at once when the app asks (checked every
     few seconds, also in the middle of a conversion batch), and during a batch after each finished piece folder (at
@@ -1411,6 +1424,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                                 indexer.last, indexer.dirty = time.monotonic(), False
                         except Exception as e:  # noqa: BLE001 - never let it stop a conversion
                             print(f"couldn't do what the app asked mid-batch: {e}", flush=True)
+                        if apply_app_fixes(lib, "mid-batch"):  # a tempo saved in Practice: not left waiting for hours
+                            indexer.dirty = True
                     try:
                         intake.mid_batch()  # new PDFs in inbox/ are filed while the batch converts, not after it
                     except Exception as e:  # noqa: BLE001 - never let it stop a conversion
