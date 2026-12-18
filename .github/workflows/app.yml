@@ -88,6 +88,29 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    # One deploy at a time, and never an older build over a newer one: when two merges land a minute apart, the
+    # first run can finish its tests last and put the older app back on the site (#158 was hidden by #159 that way).
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
     steps:
+      - id: latest
+        name: Skip if main has newer app changes (their own run deploys them)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)
+          newer=""
+          if [ "$head" != "${{ github.sha }}" ]; then
+            newer=$(gh api "repos/${{ github.repository }}/compare/${{ github.sha }}...$head" \
+              --jq '[.files[].filename | select(startswith("app/") or . == ".github/workflows/app.yml")] | length')
+          fi
+          if [ -n "$newer" ] && [ "$newer" != "0" ]; then
+            echo "main is at $head with newer app changes: leaving the deploy to that run."
+            echo "deploy=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=yes" >> "$GITHUB_OUTPUT"
+          fi
       - id: deployment
+        if: steps.latest.outputs.deploy == 'yes'
         uses: actions/deploy-pages@v4
