@@ -22,6 +22,17 @@ export function pdfjs(): Promise<PdfJs> {
 
 export type PdfDoc = PDFDocumentProxy;
 
+/**
+ * Opens a PDF from its bytes (pdf.js takes them over, so pass a copy if you still need them). Always open PDFs
+ * here: pdf.js needs to know where its scan decoders live (see vite.config.ts), or pages scanned as black-and-white
+ * fax images (CCITT, JBIG2) or JPEG 2000 show white.
+ */
+export async function openDoc(data: Uint8Array): Promise<PdfDoc> {
+  const m = await pdfjs();
+  const base = new URL("pdfjs/", document.baseURI).href;
+  return m.getDocument({ data, wasmUrl: `${base}wasm/`, iccUrl: `${base}iccs/` }).promise;
+}
+
 /** Draws a page into the canvas, `width` CSS pixels wide (sharp on high-density screens). */
 export async function drawPage(doc: PdfDoc, pageNo: number, canvas: HTMLCanvasElement, width: number): Promise<void> {
   const page = await doc.getPage(pageNo);

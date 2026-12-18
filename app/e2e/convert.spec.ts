@@ -2,6 +2,7 @@
 import type { Page } from "@playwright/test";
 import { expectOpensDriveFolder, openImport, pdfBytes, showReviewMore, test, expect } from "./fixtures";
 import { sheetPdf } from "../perf/fixtures.mjs";
+import { readFileSync } from "node:fs";
 
 test.beforeEach(async ({ page }) => {
   await openImport(page, "convert");
@@ -190,6 +191,22 @@ test("tapping a note in the Review window plays from there", async ({ page }) =>
   await expect(page.locator("#rv-play-at")).not.toHaveText("m. 1"); // the last note is in measure 2
   await page.click("#rv-play");
   await page.click("#rv-close");
+});
+
+test("the PDF splitter shows pages scanned as black-and-white fax images", async ({ page }) => {
+  // fax-scan.pdf: one page of ruled lines stored as a CCITT fax image, the way many scanned books (IMSLP, the
+  // Clarinet Institute) are. pdf.js needs its decoder files for these, or the page comes out white.
+  const scan = readFileSync(new URL("./fax-scan.pdf", import.meta.url));
+  await page.setInputFiles("#cv-split-file", { name: "fax-scan.pdf", mimeType: "application/pdf", buffer: scan });
+  await expect(page.locator("#sp .sp-page")).toHaveCount(1, { timeout: 20_000 });
+  const inked = () =>
+    page.locator("#sp .sp-page canvas").evaluate((c: HTMLCanvasElement) => {
+      const px = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+      let dark = 0;
+      for (let i = 0; i < px.length; i += 4) if (px[i] < 128) dark++;
+      return dark / (c.width * c.height);
+    });
+  await expect.poll(inked, { timeout: 15_000 }).toBeGreaterThan(0.05);
 });
 
 test("the PDF splitter splits a PDF from this device into pieces", async ({ page }) => {

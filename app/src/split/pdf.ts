@@ -5,16 +5,15 @@
  * off the page. It copies pages without changing them, and it copes with the permission-locked PDFs many free
  * sheet music sites publish.
  */
-import { pdfjs, type PdfDoc } from "../core/pdf";
+import { openDoc, type PdfDoc } from "../core/pdf";
 import type { Bookmark } from "./plan";
 
 export { drawPage, type PdfDoc } from "../core/pdf";
 
 /** Opens the PDF. pdf.js takes over the bytes, so pass a copy if you still need them. */
 export async function openPdf(bytes: Uint8Array): Promise<PdfDoc> {
-  const m = await pdfjs();
   try {
-    return await m.getDocument({ data: bytes }).promise;
+    return await openDoc(bytes);
   } catch (e) {
     if ((e as { name?: string }).name === "PasswordException") throw new Error("This PDF needs a password to open, so it can't be split here.");
     throw new Error(`Couldn't read this PDF (${(e as Error).message}).`);
@@ -63,7 +62,7 @@ export async function extractPart(doc: PdfDoc, p: Span): Promise<Uint8Array> {
 export async function cropToPart(
   bytes: Uint8Array,
   p: Span,
-  open: (b: Uint8Array) => Promise<PdfDoc> = async (b) => (await pdfjs()).getDocument({ data: b }).promise,
+  open: (b: Uint8Array) => Promise<PdfDoc> = openDoc,
 ): Promise<Uint8Array> {
   if (p.startY <= 0 && p.endY >= 1) return bytes;
   const [{ cropPages }, out] = await Promise.all([import("./crop"), open(bytes.slice())]);

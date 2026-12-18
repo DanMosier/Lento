@@ -5,7 +5,7 @@
  * the service worker keeps what was opened (and everything, after "Keep all offline") for use without a connection.
  */
 import { $ } from "../core/app";
-import { drawPage, pdfjs, type PdfDoc } from "../core/pdf";
+import { drawPage, openDoc, pdfjs, type PdfDoc } from "../core/pdf";
 import { scoreSize } from "../core/score-size";
 
 export interface ExamplePiece {
@@ -174,8 +174,8 @@ async function showPdf(p: ExamplePiece): Promise<void> {
   d.addEventListener("close", closePdf, { once: true });
   const mine = ++shownPdf;
   try {
-    const [m, data] = await Promise.all([pdfjs(), fetchFile(p.pdf)]);
-    const doc = await m.getDocument({ data: new Uint8Array(data) }).promise;
+    const [, data] = await Promise.all([pdfjs(), fetchFile(p.pdf)]); // load pdf.js while the file downloads
+    const doc = await openDoc(new Uint8Array(data));
     if (mine !== shownPdf || !d.open) {
       void doc.loadingTask.destroy();
       return;
