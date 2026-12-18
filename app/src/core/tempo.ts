@@ -2,19 +2,20 @@
  * Changing how fast a score is written: every tempo in it, scaled by one factor. Used by Practice's "Save as default
  * tempo", so the speed chosen with the tempo slider becomes the score's own and the slider goes back to 100%.
  */
-import { DEFAULT_TEMPO } from "./score";
+import { DEFAULT_TEMPO, forgetTempos } from "./score";
 
 const round = (n: number): string => String(Math.max(1, Math.round(n)));
 
 /**
  * Multiplies every tempo in `doc` by `factor`: the sound tempo players follow (`<sound tempo>`) and the number in
  * every metronome mark (♩ = 72 becomes ♩ = 61 at 0.85), each rounded to a whole number. Words like "Allegro" stay.
- * A score with no tempo at all gets one: ♩ = the default tempo × factor at the start of the first part, with a
+ * A score with no tempo at all gets one: ♩ = `base` (the speed it was played at, default 90) × factor at the start of the first part, with a
  * silent sound tempo at the start of every other part, so whichever part is practised plays at it.
  * Returns how many tempo values changed (or were added).
  */
-export function scaleTempos(doc: Document, factor: number): number {
+export function scaleTempos(doc: Document, factor: number, base = DEFAULT_TEMPO): number {
   if (!(factor > 0) || !Number.isFinite(factor)) throw new Error("That tempo can't be saved.");
+  forgetTempos(doc);
   let changed = 0;
   for (const snd of Array.from(doc.getElementsByTagName("sound"))) {
     const t = parseFloat(snd.getAttribute("tempo") ?? "");
@@ -30,7 +31,7 @@ export function scaleTempos(doc: Document, factor: number): number {
     pm.textContent = text.slice(0, m.index) + round(+m[0] * factor) + text.slice(m.index + m[0].length);
     changed++;
   }
-  if (!changed) changed = addTempo(doc, DEFAULT_TEMPO * factor);
+  if (!changed) changed = addTempo(doc, base * factor);
   return changed;
 }
 

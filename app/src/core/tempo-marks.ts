@@ -3,6 +3,8 @@
  * field (convert/fixes.ts) and Library › Edit MusicXML. They change the document in place.
  */
 
+import { forgetTempos } from "./score";
+
 const kids = (el: Element, name: string) => Array.from(el.children).filter((c) => c.localName === name);
 const kid = (el: Element, name: string) => Array.from(el.children).find((c) => c.localName === name) ?? null;
 const text = (el: Element | null, name: string) => (el ? kid(el, name)?.textContent?.trim() ?? "" : "");
@@ -58,6 +60,7 @@ export function tempoAt(doc: Document, at: number): number | null {
  */
 export function setTempo(doc: Document, from: number, bpm: number): number {
   if (!(bpm >= 10 && bpm <= 500)) throw new Error("Choose a tempo between 10 and 500 BPM.");
+  forgetTempos(doc);
   const all = parts(doc);
   const first = kids(all[0] ?? doc.documentElement, "measure");
   if (from < 1 || from > first.length) throw new Error(`Measure ${from} is not in this score.`);

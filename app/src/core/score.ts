@@ -126,11 +126,129 @@ export function listParts(doc: Document): PartInfo[] {
   });
 }
 
+/** A tempo mark's speed in quarter notes per minute: its sound tempo, else its printed metronome mark; null if neither. */
+function tempoOf(el: Element): number | null {
+  if (el.localName === "sound") return num(el.getAttribute("tempo")) || null;
+  const snd = child(el, "sound");
+  if (snd?.hasAttribute("tempo")) return num(snd.getAttribute("tempo")) || null;
+  for (const dt of children(el, "direction-type")) {
+    const met = child(dt, "metronome");
+    const perMinute = met ? childText(met, "per-minute") : null;
+    if (!met || !perMinute) continue;
+    let unit = BEAT_UNITS[(childText(met, "beat-unit") ?? "quarter").trim()] ?? 1;
+    if (child(met, "beat-unit-dot")) unit *= 1.5;
+    const bpm = num(/\d+(?:\.\d+)?/.exec(perMinute)?.[0] ?? ""); // "c. 72" is 72
+    if (bpm > 0) return bpm * unit;
+  }
+  return null;
+}
+
+/**
+ * Every tempo mark in the score, from all parts, as [measure index, quarter notes into the measure, quarter notes per
+ * minute]. A mark at the same place in several parts counts once, as the earliest part has it.
+ */
+function scoreTempoMarks(doc: Document): [number, number, number][] {
+  // kept per document, since each part of a big score is read in turn (code that changes tempos calls forgetTempos)
+  let marks = tempoCache.get(doc);
+  if (!marks) tempoCache.set(doc, (marks = readTempoMarks(doc)));
+  return marks;
+}
+const tempoCache = new WeakMap<Document, [number, number, number][]>();
+
+/** Drops what scoreTempoMarks kept for `doc`, after its tempo marks changed. */
+export function forgetTempos(doc: Document): void {
+  tempoCache.delete(doc);
+}
+
+function readTempoMarks(doc: Document): [number, number, number][] {
+  const seen = new Map<string, [number, number, number]>();
+  for (const partEl of children(doc.documentElement, "part")) {
+    let divisions = 1;
+    children(partEl, "measure").forEach((mEl, mIdx) => {
+      const kids = Array.from(mEl.children);
+      // most measures have no tempo mark: only those that do are walked note by note
+      if (!kids.some(maybeTempo)) {
+        for (const el of kids) if (el.localName === "attributes") divisions = num(childText(el, "divisions"), 0) || divisions;
+        return;
+      }
+      let pos = 0;
+      for (const el of kids) {
+        const tag = el.localName;
+        if (tag === "attributes") divisions = num(childText(el, "divisions"), 0) || divisions;
+        else if (tag === "direction" || tag === "sound") {
+          const bpm = tempoOf(el);
+          const key = `${mIdx}:${pos.toFixed(4)}`;
+          if (bpm != null && !seen.has(key)) seen.set(key, [mIdx, pos, bpm]);
+        } else if (tag === "backup") pos -= num(childText(el, "duration")) / divisions;
+        else if (tag === "forward") pos += num(childText(el, "duration")) / divisions;
+        else if (tag === "note" && !child(el, "grace") && !child(el, "cue") && !child(el, "chord")) pos += num(childText(el, "duration")) / divisions;
+      }
+    });
+  }
+  return [...seen.values()];
+}
+
+/** A quick look for a tempo in a measure's child: a sound tempo, or a direction with one or a metronome mark. */
+function maybeTempo(el: Element): boolean {
+  if (el.localName === "sound") return el.hasAttribute("tempo");
+  if (el.localName !== "direction") return false;
+  for (let c = el.firstElementChild; c; c = c.nextElementSibling) {
+    if (c.localName === "sound" && c.hasAttribute("tempo")) return true;
+    if (c.localName === "direction-type") for (let d = c.firstElementChild; d; d = d.nextElementSibling) if (d.localName === "metronome") return true;
+  }
+  return false;
+}
+
+/** Usual speeds (quarter notes per minute) for tempo words, most specific first (Larghetto before Largo). */
+const TEMPO_WORDS: [RegExp, number][] = [
+  [/\bprestissimo\b/i, 200],
+  [/\bpresto\b/i, 176],
+  [/\bvivacissimo\b/i, 168],
+  [/\bvivace\b/i, 152],
+  [/\ballegretto\b/i, 108],
+  [/\ballegro\b/i, 128],
+  [/\bmoderato\b/i, 100],
+  [/\bandantino\b/i, 88],
+  [/\bandante\b/i, 80],
+  [/\badagietto\b/i, 72],
+  [/\badagio\b/i, 66],
+  [/\blarghetto\b/i, 60],
+  [/\blargo\b/i, 50],
+  [/\blento\b/i, 52],
+  [/\bgrave\b/i, 40],
+];
+
+/**
+ * For a score with no tempo number: a usual speed for the tempo word written at its start (in the first two measures
+ * of any part), else in its title, such as "Larghetto". Null when there is none.
+ */
+function tempoFromWords(doc: Document, title: string): { word: string; bpm: number } | null {
+  const texts: string[] = [];
+  for (const partEl of children(doc.documentElement, "part"))
+    for (const mEl of children(partEl, "measure").slice(0, 2))
+      for (const w of Array.from(mEl.getElementsByTagName("words"))) if (!w.getAttribute("id")?.startsWith("lento-check")) texts.push(w.textContent ?? "");
+  texts.push(title);
+  for (const text of texts)
+    for (const [re, bpm] of TEMPO_WORDS) {
+      const m = re.exec(text);
+      if (m) return { word: m[0][0].toUpperCase() + m[0].slice(1).toLowerCase(), bpm };
+    }
+  return null;
+}
+
 /**
  * Parse one part. `part` is a part id or part of its name; without it the first
- * part named like a cello is used, else the first part.
+ * part named like a cello is used, else the first part. Tempo marks come from every part of the score (or of
+ * `tempoDoc`, the whole score, when `xml` is a copy holding only some of its parts), so all parts play at the
+ * tempo the score gives, whichever part has it written.
  */
-export function parseScore(xml: string | Document, part?: string, fallbackTitle = "Untitled", holds: HoldSettings = NO_HOLDS): Score {
+export function parseScore(
+  xml: string | Document,
+  part?: string,
+  fallbackTitle = "Untitled",
+  holds: HoldSettings = NO_HOLDS,
+  tempoDoc?: Document,
+): Score {
   const doc = typeof xml === "string" ? new DOMParser().parseFromString(xml, "application/xml") : xml;
   const root = doc.documentElement;
   if (!root || root.localName === "parsererror" || doc.getElementsByTagName("parsererror").length) {
@@ -181,23 +299,6 @@ export function parseScore(xml: string | Document, part?: string, fallbackTitle 
         if (time && childText(time, "beats")) {
           timeSignature = [Math.round(num(childText(time, "beats"), 4)) || 4, Math.round(num(childText(time, "beat-type"), 4)) || 4];
         }
-      } else if (tag === "direction") {
-        const snd = child(el, "sound");
-        if (snd?.hasAttribute("tempo")) {
-          tempos.push([pos, num(snd.getAttribute("tempo"), DEFAULT_TEMPO)]);
-        } else {
-          const dt = child(el, "direction-type");
-          const met = dt ? child(dt, "metronome") : null;
-          const perMinute = met ? childText(met, "per-minute") : null;
-          if (met && perMinute) {
-            let unit = BEAT_UNITS[(childText(met, "beat-unit") ?? "quarter").trim()] ?? 1;
-            if (child(met, "beat-unit-dot")) unit *= 1.5;
-            const bpm = num(/\d+(?:\.\d+)?/.exec(perMinute)?.[0] ?? ""); // "c. 72" is 72
-            if (bpm > 0) tempos.push([pos, bpm * unit]);
-          }
-        }
-      } else if (tag === "sound" && el.hasAttribute("tempo")) {
-        tempos.push([pos, num(el.getAttribute("tempo"), DEFAULT_TEMPO)]);
       } else if (tag === "barline" && child(el, "repeat")) {
         sawRepeat = true;
       } else if (tag === "backup") {
@@ -255,11 +356,18 @@ export function parseScore(xml: string | Document, part?: string, fallbackTitle 
   });
 
   if (sawRepeat) warnings.push("The score has repeat signs. Notes are read once, as written; play repeats only once.");
-  if (!tempos.length || tempos[0][0] > 0) {
-    tempos.unshift([0, tempos.length ? tempos[0][1] : DEFAULT_TEMPO]);
-    if (tempos.length === 1) warnings.push(`No tempo marking found; assuming ${DEFAULT_TEMPO} quarter notes per minute.`);
-  }
+  // Tempo marks usually sit in the score's first part only, so they're read from every part, not just this one
+  for (const [m, offset, bpm] of scoreTempoMarks(tempoDoc ?? doc)) if (m < measureStarts.length) tempos.push([measureStarts[m] + offset, bpm]);
   tempos.sort((a, b) => a[0] - b[0]);
+  if (!tempos.length) {
+    const guess = tempoFromWords(tempoDoc ?? doc, title);
+    tempos.push([0, guess?.bpm ?? DEFAULT_TEMPO]);
+    warnings.push(
+      guess
+        ? `No tempo number in the score; using ${guess.bpm} quarter notes per minute for "${guess.word}".`
+        : `No tempo marking found; assuming ${DEFAULT_TEMPO} quarter notes per minute.`,
+    );
+  } else if (tempos[0][0] > 0) tempos.unshift([0, tempos[0][1]]);
 
   const byOnset = new Map<string, ScoreNote[]>();
   for (const n of notes) {
