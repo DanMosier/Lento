@@ -939,6 +939,19 @@ a.button { text-decoration: none; }
 .lib-edit .org-field small { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .lib-edit .lib-use { min-height: 32px; }
 .lib-edit-note:empty { display: none; }
+.lib-before h3 { margin: 0 0 2px; }
+.lib-before-name { margin: 0 0 10px; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
+.lib-before-ask { margin: 0 0 8px; font-weight: 600; }
+.lib-before-hint { margin: 0 0 8px; color: var(--slightly_off); font-size: 0.92rem; }
+.lib-before-choices { display: grid; gap: 8px; }
+.lib-before-choice { display: grid; gap: 2px; text-align: left; min-height: 56px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); }
+.lib-before-choice small { color: var(--muted); font-size: 0.85rem; }
+.lib-before-choice.on { border-color: var(--in_tune); }
+.lib-before-choice .lib-before-now { color: var(--in_tune); }
+.lib-before-now:empty, .lib-before-said:empty { display: none; }
+.lib-before-said { margin: 10px 0 0; font-size: 0.92rem; }
+.lib-before-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.lib-before-acts button { min-height: 44px; }
 .lib-edit-note[data-kind="error"] { color: var(--rec); font-weight: 600; }
 .lib-edit .danger { border-color: var(--rec); color: var(--rec); }
 .lib-edit hr { border: none; border-top: 1px solid var(--line); width: 100%; margin: 4px 0; }

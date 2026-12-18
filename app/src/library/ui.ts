@@ -687,7 +687,7 @@ function item(p: Piece): HTMLLIElement {
       } else {
         if (f.convert_failed) row.append(el("span", "last conversion failed", "requested"));
         row.append(
-          button(f.convert_failed ? "Try again" : "Make MusicXML", undefined, (b) => void request([{ piece: p, file: f }], b), "Ask your PC to make MusicXML from this PDF with homr"),
+          button(f.convert_failed ? "Try again" : "Make MusicXML", "lib-make-xml", () => void beforeConvert(p, f), "Ask your PC to make MusicXML from this PDF, after splitting or cropping it if you like"),
         );
       }
     }
@@ -695,6 +695,25 @@ function item(p: Piece): HTMLLIElement {
   }
   li.append(files);
   return li;
+}
+
+/** The window turns into "Before converting": split or crop the PDF first, or convert it as it is. */
+async function beforeConvert(p: Piece, f: LibraryFile): Promise<void> {
+  try {
+    const { beforeConvertPanel } = await import("./before-convert");
+    if (open?.id !== p.id) return; // the window moved on meanwhile
+    panel(
+      beforeConvertPanel(p, f, {
+        convert: async (b) => {
+          await request([{ piece: p, file: f }], b);
+          if (ui.detail.open) showDetail(p, openFrom);
+        },
+        back: () => showDetail(p, openFrom),
+      }),
+    );
+  } catch (e) {
+    status(`Couldn't open that: ${(e as Error).message}`, "error");
+  }
 }
 
 const LIGHT: Record<string, [string, string]> = { good: ["Good scan", "good"], check: ["Check scan", "check"], poor: ["Bad scan", "poor"] };
