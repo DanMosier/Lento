@@ -82,7 +82,9 @@ class Library:
         self.pieces = self.root / "pieces"
         self.catalog_path = self.root / "catalog.csv"
         self.tags_path = self.root / "tags.md"
-        self.index_note = None  # the watcher's Status.noting: "updating library.json" in the status while it rebuilds
+        # the watcher's Status.noting: "updating library.json" in the status while it rebuilds
+        self.index_note: Callable[[str], contextlib.AbstractContextManager] | None = None
+        self.index_to: Callable[[str], None] | None = None  # a watcher lane other than edit: asks the edit lane to rebuild instead (lanes.py)
 
     # ---- reading ----
 
@@ -741,6 +743,9 @@ class Library:
         or if that fails, it is written into the library folder as before. Logs one line with the timings."""
         started = time.monotonic()
         why = why or "rebuilding the list of pieces the app shows"
+        if self.index_to:  # only the watcher's edit lane writes library.json
+            self.index_to(why)
+            return self.root / INDEX_NAME, 0
         print(f"updating library.json: {why}", flush=True)
         with self.index_note(why) if self.index_note else contextlib.nullcontext():
             return self._write_index(started)

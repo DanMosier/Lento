@@ -4,7 +4,7 @@
  * requests/_status.json, and this turns that into one plain sentence. No Drive calls here: callers fetch the status.
  */
 import { store } from "./app";
-import { PC_OFF_AFTER_MS, pcSeen, type HomrLearning, type PcStatus } from "./library/model";
+import { PC_OFF_AFTER_MS, pcSeen, type HomrLearning, type LaneName, type PcStatus } from "./library/model";
 
 /** "just now", "12 min ago", "3 h ago", or the date. */
 export function ago(iso: string, now = Date.now()): string {
@@ -110,6 +110,9 @@ export interface LogLine {
   time: string;
   text: string;
   problem: boolean;
+  /** The lane that wrote it ("Conversions", "Importing"...), from its "[Conversions] " tag; "" for the launcher's own
+   * lines and for logs from before the lanes. The tag is taken off `text`. */
+  lane: string;
 }
 
 export const LOG_LINES = 200;
@@ -139,7 +142,40 @@ export function logTail(text: string, max = LOG_LINES, cut = false): LogLine[] {
       problem = true;
       if (!/^\s/.test(msg)) inTrace = false; // the unindented last line names the error
     }
-    return { time: m ? m[1] : "", text: msg, problem };
+    const tag = LANE_TAG.exec(msg);
+    return { time: m ? m[1] : "", text: tag ? tag[2] : msg, problem, lane: tag ? tag[1] : "" };
+  });
+}
+
+/** The lanes in the order Settings shows them, with the tag their log lines carry (lento_library/lanes.py LABELS). */
+export const LANES: [LaneName, string][] = [["convert", "Conversions"], ["import", "Importing"], ["edit", "Editing data"], ["housekeeping", "Housekeeping"]];
+const LANE_TAG = new RegExp(`^\\[(${LANES.map(([, l]) => l).join("|")})\\] (.*)$`);
+
+export interface LaneLine {
+  name: LaneName;
+  label: string;
+  /** What the lane is doing, in a sentence ("Ready." when it waits for work). */
+  what: string;
+  /** "busy", "idle", "held", "stalled" or "off", for its dot. */
+  state: "busy" | "idle" | "held" | "stalled" | "off";
+}
+
+/** One line per lane for "What your PC is doing", from a lanes-mode status; empty for an older one-process watcher. */
+export function pcLanes(s: PcStatus | null, now = Date.now()): LaneLine[] {
+  if (!s?.lanes || pcSeen(s, now) === "off") return [];
+  return LANES.map(([name, label]) => {
+    const lane = s.lanes?.[name];
+    if (!lane || !lane.running) return { name, label, what: lane?.state === "starting" ? "Starting." : "Not running: the watcher starts it again by itself.", state: "off" };
+    if (lane.held) return { name, label, what: "Waiting while Readable names or Start fresh runs on its own.", state: "held" };
+    const one: PcStatus = {
+      ...s, ...lane, current: lane.current ?? null, heartbeat: s.heartbeat,
+      queue: [], waiting: undefined, background: undefined, lanes: undefined, job: lane.job, updating: lane.updating,
+      progress: lane.progress, checked: lane.checked, current_files: lane.current_files, batch: lane.batch, page: lane.page,
+    };
+    const a = pcActivity(one, now);
+    const busy = lane.state !== "idle" || !!lane.job || !!lane.updating;
+    if (!a || !busy) return { name, label, what: "Ready.", state: "idle" };
+    return { name, label, what: a.now, state: a.stalled ? "stalled" : "busy" };
   });
 }
 

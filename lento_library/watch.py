@@ -1,5 +1,9 @@
 """The background watcher: converts PDFs queued from the app whenever this PC is on.
 
+Since 2026-12-18 `lento-library watch` runs this in four lanes, each its own process (lento_library/lanes.py and
+launcher.py): run(lane=...) does one lane's share. run() without a lane still does everything in one process
+(`watch --single`, `watch --once`, the tests), as described below.
+
 It looks at requests/ in the library folder (kept in sync with Google Drive by Drive for Desktop) every few
 seconds. When requests appear it runs the converter on them, then rebuilds library.json, so the phone sees the
 new MusicXML after its next refresh. It also rebuilds library.json whenever score files are added, moved or renamed
@@ -87,8 +91,15 @@ class Status:
     files in requests/ by kind, counted at most every WAITING_EVERY seconds).
     """
 
-    def __init__(self, lib: Library, interval: float, on_save: Callable[[dict], None] | None = None):
-        self.path = lib.root / REQUESTS / STATUS
+    def __init__(self, lib: Library, interval: float, on_save: Callable[[dict], None] | None = None,
+                 lane: str | None = None):
+        self.lane = lane  # a lane of the watcher (lanes.py): its own status on this PC, merged by the launcher
+        if lane:
+            from lento_library import lanes
+
+            self.path = lanes.state_path(lane)
+        else:
+            self.path = lib.root / REQUESTS / STATUS
         self.lib = lib
         self.on_save = on_save  # the tray icon, fed the same data as the file
         self.lock = threading.RLock()  # keepalive() beats from another thread
@@ -97,12 +108,19 @@ class Status:
         self.previous: dict = {}  # the last run's status as it left it, for last_run_note()
         self._waiting_at = -WAITING_EVERY  # when requests/ was last counted (monotonic)
         self._progress_saved = 0.0  # when progress() last saved the file (monotonic)
+        if lane:
+            self.data.update(lane=lane, pid=os.getpid(), held=False)
         try:  # keep earlier results across restarts
             old = json.loads(self.path.read_text(encoding="utf-8"))
             self.previous = old if isinstance(old, dict) else {}
             self.data["results"] = list(old.get("results", []))[-KEEP_RESULTS:]
         except (OSError, ValueError, AttributeError):
-            pass
+            if lane == "convert":  # the first run in lanes: the conversions' results so far come along
+                try:
+                    old = json.loads((lib.root / REQUESTS / STATUS).read_text(encoding="utf-8"))
+                    self.data["results"] = [r for r in old.get("results", []) if isinstance(r, dict) and r.get("pdf", "").endswith(".pdf")][-KEEP_RESULTS:]
+                except (OSError, ValueError, AttributeError):
+                    pass
 
     def set_paused(self, info: dict | None, waiting: int = 0) -> None:
         """Conversions paused from the app: `paused` {since, waiting} in the status (saved with the next write)."""
@@ -114,10 +132,12 @@ class Status:
 
     def write(self, state: str, queue: list[str], current: str | None = None, **extra) -> None:
         if state in ("idle", "stopped"):
-            for k in ("current_files", "started", "batch", "page", "engine", "checked", "progress"):
+            for k in ("current_files", "started", "batch", "page", "engine", "checked", "progress", "folder"):
                 self.data.pop(k, None)
-        self.flat()
-        self.count_waiting()
+        if self.lane in (None, "convert"):
+            self.flat()
+        if self.lane is None:  # in lanes the launcher counts them, once for all four
+            self.count_waiting()
         with self.lock:
             t = now()
             if state != self.data.get("state") or current != self.data.get("current") or "since" not in self.data:
@@ -253,9 +273,17 @@ class Status:
                 self.data.pop("updating", None)
                 self.save()
 
+    def held(self, hold: dict | None) -> None:
+        """A lane stopped (or carries on) for another lane's whole-library job: `held` in its status."""
+        with self.lock:
+            if bool(hold) != bool(self.data.get("held")):
+                self.data["held"] = bool(hold)
+                print(f"waiting while {hold.get('why')} runs alone" if hold else "carrying on", flush=True)
+                self.save()
+
     def save(self) -> None:
-        self.path.parent.mkdir(exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(f"{self.path.stem}.{os.getpid()}.tmp") if self.lane else self.path.with_suffix(".tmp")
         try:
             tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             tmp.replace(self.path)
@@ -305,6 +333,7 @@ class Batch:
 
     def folder(self, i: int, n: int, folder: Path, here: list[Path]) -> None:
         self.current = [p.name for p in here]
+        self.status.data["folder"] = folder.name  # the piece converting now: other lanes leave it alone (lanes.py)
         self.paths.update({p.name: p for p in here})
         if self.lib and here:
             from lento_library import live
@@ -409,14 +438,15 @@ class Restarter:
     watcher restarts at its next look; in the middle of a batch it lets the PDF converting now finish, then stops
     the batch there (the rest stay queued) and restarts."""
 
-    def __init__(self, lib: Library, started: float):
+    def __init__(self, lib: Library, started: float, asked: Callable[[], bool] | None = None):
         self.lib, self.started = lib, started
+        self.asked = asked  # a lane: the launcher tells it (an update, or a restart asked from the app)
         self.pending = False
 
     def check(self, when: str = "at the next look") -> bool:
-        if not self.pending and restart_asked(self.lib, self.started):
+        if not self.pending and (self.asked() if self.asked else restart_asked(self.lib, self.started)):
             self.pending = True
-            print(f"restart asked from the app: restarting {when}", flush=True)
+            print(f"restart asked {'by the launcher' if self.asked else 'from the app'}: restarting {when}", flush=True)
         return self.pending
 
 
@@ -429,9 +459,10 @@ class Halt:
         self.restart = False
         self.pause = False  # Pause in the app's Queue: stop now, everything stays queued
         self.cancel: list[str] = []  # Cancel in the app's Queue: the PDFs converting now that were cancelled
+        self.hold = False  # a whole-library job in another lane (lanes.py): stop before the next piece, all stay queued
 
     def is_set(self) -> bool:
-        return self.restart or self.pause or bool(self.cancel) or (self.stop is not None and self.stop.is_set())
+        return self.restart or self.pause or self.hold or bool(self.cancel) or (self.stop is not None and self.stop.is_set())
 REBUILD_FILE = "_rebuild.json"  # written by the app's Rebuild library now (Library and Settings > Your PC)
 BATCH_INDEX_EVERY = 300.0  # during a conversion batch, rebuild library.json at most this often as pieces finish
 TIMED_INDEX_EVERY = 1800.0  # and at least this often if anything else changed meanwhile
@@ -756,7 +787,7 @@ CRASH_FILE = "watch-crash.log"  # in this PC's own Lento folder (drive_index.app
 _crash_file = None  # kept open for faulthandler while the watcher runs
 
 
-def record_crashes() -> str:
+def record_crashes(name: str = CRASH_FILE) -> str:
     """Turns on Python's crash recorder (faulthandler) for this run: if the process dies inside native code (a PDF
     or image library, the tray icon, onnx), where no Python error can be logged, it writes which code every thread
     was in to watch-crash.log on this PC. Returns what the last run's recorder caught ("" if it didn't crash)."""
@@ -765,7 +796,7 @@ def record_crashes() -> str:
 
     from lento_library.drive_index import app_dir
 
-    path = app_dir() / CRASH_FILE
+    path = app_dir() / name
     caught = ""
     try:
         caught = path.read_text(encoding="utf-8", errors="replace").strip() if path.is_file() else ""
@@ -806,7 +837,7 @@ def recheck(lib: Library, status: Status, stop: threading.Event | None = None) -
             return False
         seen[0] = time.monotonic()
         status.beat()
-        return bool(lib.requests())
+        return give_way(lib, lib.requests)
 
     def on_file(i: int, n: int, path: Path) -> None:
         if i == 1 or i % 10 == 0:
@@ -820,6 +851,28 @@ def recheck(lib: Library, status: Status, stop: threading.Event | None = None) -
     return bool(found)
 
 
+LANE: str | None = None  # the lane this process runs (lanes.py), or None for the one-process watcher
+
+
+def give_way(lib: Library, *waiting: Callable[[], object]) -> bool:
+    """Whether a slow step should stop and give way. In the one-process watcher: when anything is waiting (the
+    `waiting` checks: queued conversions, requests from the app). In a lane, other lanes' work runs beside it, so only
+    this lane's own requests count, and a hold for a whole-library job (lanes.py)."""
+    if LANE is None:
+        return any(f() for f in waiting)
+    from lento_library import lanes
+
+    if lanes.held_for(LANE):
+        return True
+    if LANE == "housekeeping":
+        from lento_library import batch_details, split_scan
+
+        return bool(split_scan.requests(lib) or batch_details.requests(lib))
+    if LANE == "import":
+        return bool(organize.organize_requests(lib) or strays_requests(lib))
+    return False
+
+
 LOOKUP_BUDGET = 20.0  # seconds of online lookups per look, so requests from the app are never kept waiting long
 LOOKUP_RETRY = 600.0  # after a failed lookup (offline), seconds before trying again
 
@@ -829,7 +882,7 @@ def lookup_newfiles(lib: Library) -> float:
     from lento_library import lookup
 
     try:
-        n = lookup.lookup_plan(lib, budget_s=LOOKUP_BUDGET, stop=lambda: bool(lib.requests() or organize.organize_requests(lib)))
+        n = lookup.lookup_plan(lib, budget_s=LOOKUP_BUDGET, stop=lambda: give_way(lib, lib.requests, lambda: organize.organize_requests(lib)))
     except Exception as e:  # never let it stop the watcher
         print(f"lookup: {e}", flush=True)
         return time.monotonic() + LOOKUP_RETRY
@@ -854,7 +907,7 @@ def check_library_details(lib: Library) -> float:
     try:
         _sites = _sites or check_details.Sites()
         n = check_details.check(lib, _sites, budget_s=DETAILS_BUDGET,
-                                stop=lambda: bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)))
+                                stop=lambda: give_way(lib, lib.requests, lambda: organize.organize_requests(lib), lambda: check_details.requests(lib)))
     except Exception as e:  # never let it stop the watcher
         print(f"check-details: {e}", flush=True)
         return time.monotonic() + LOOKUP_RETRY
@@ -878,9 +931,9 @@ def batch_lookup(lib: Library, stop: threading.Event | None = None) -> bool:
         if stop and stop.is_set():
             return True
         if time.monotonic() - last[0] >= 2:
-            last[:] = [time.monotonic(), bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
-                                               or split_scan.requests(lib) or originals_requests(lib) or rename_requests(lib) or strays_requests(lib)
-                                               or batch_details.requests(lib))]
+            last[:] = [time.monotonic(), give_way(lib, lambda: lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
+                                                   or split_scan.requests(lib) or originals_requests(lib) or rename_requests(lib) or strays_requests(lib)
+                                                   or batch_details.requests(lib))]
         return bool(last[1])
 
     try:
@@ -909,8 +962,8 @@ def scan_for_splits(lib: Library, stop: threading.Event | None = None) -> bool:
         if stop and stop.is_set():
             return True
         if time.monotonic() - last[0] >= 2:
-            last[:] = [time.monotonic(), bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
-                                               or split_scan.requests(lib) or originals_requests(lib) or rename_requests(lib) or strays_requests(lib))]
+            last[:] = [time.monotonic(), give_way(lib, lambda: lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
+                                                   or split_scan.requests(lib) or originals_requests(lib) or rename_requests(lib) or strays_requests(lib))]
         return bool(last[1])
 
     try:
@@ -940,9 +993,9 @@ def check_scans(lib: Library, stop: threading.Event | None = None) -> dict:
         if stop and stop.is_set():
             return True
         if time.monotonic() - last[0] >= 2:
-            last[:] = [time.monotonic(), bool(lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
-                                               or split_scan.requests(lib) or reset_requests(lib)
-                                               or originals_requests(lib) or rename_requests(lib) or strays_requests(lib))]
+            last[:] = [time.monotonic(), give_way(lib, lambda: lib.requests() or organize.organize_requests(lib) or check_details.requests(lib)
+                                                   or split_scan.requests(lib) or reset_requests(lib)
+                                                   or originals_requests(lib) or rename_requests(lib) or strays_requests(lib))]
         return bool(last[1])
 
     try:
@@ -961,7 +1014,7 @@ def clean_imports(lib: Library, stop: threading.Event | None = None) -> dict:
     from lento_library import clean_scans
 
     try:
-        n = clean_scans.clean(lib, budget_s=SCAN_CHECK_BUDGET, stop=lambda: bool(stop and stop.is_set()) or bool(lib.requests()))
+        n = clean_scans.clean(lib, budget_s=SCAN_CHECK_BUDGET, stop=lambda: bool(stop and stop.is_set()) or give_way(lib, lib.requests))
     except Exception as e:  # e.g. Pillow missing: never let it stop the watcher
         print(f"cleaning scans: {e}", flush=True)
         return {"checked": 0, "made": 0, "left": 0, "failed": True}
@@ -991,7 +1044,7 @@ def make_pdfs(lib: Library, musescore: str | None = None, stop: threading.Event 
 
     try:
         n = mp.run(lib, budget_s=mp.BUDGET, musescore=musescore,
-                   stop=lambda: bool(stop and stop.is_set()) or bool(lib.requests()))
+                   stop=lambda: bool(stop and stop.is_set()) or give_way(lib, lib.requests))
     except Exception as e:  # never let it stop the watcher
         print(f"making PDFs: {e}", flush=True)
         return {"made": 0, "refreshed": 0, "failed": 0, "left": 0, "adopted": 0, "error": True}
@@ -1012,7 +1065,7 @@ def sync_headers(lib: Library, stop: threading.Event | None = None) -> dict:
     from lento_library import headers
 
     try:
-        n = headers.run(lib, budget_s=headers.BUDGET, stop=lambda: bool(stop and stop.is_set()) or bool(lib.requests()))
+        n = headers.run(lib, budget_s=headers.BUDGET, stop=lambda: bool(stop and stop.is_set()) or give_way(lib, lib.requests))
     except Exception as e:  # noqa: BLE001 - never let it stop the watcher
         print(f"score headers: {e}", flush=True)
         return {"checked": 0, "changed": 0, "failed": 0, "left": 0, "error": True}
@@ -1028,7 +1081,7 @@ def learn_from_corrections(lib: Library, status: "Status", stop: threading.Event
     from lento_library import corrections
 
     try:
-        n = corrections.update(lib, corrections.BUDGET, stop=lambda: bool(stop and stop.is_set()))
+        n = corrections.update(lib, corrections.BUDGET, stop=lambda: bool(stop and stop.is_set()) or give_way(lib))
     except Exception as e:  # noqa: BLE001 - never let it stop the watcher
         print(f"corrections: {e}", flush=True)
         return {"checked": 0, "updated": 0, "left": 0}
@@ -1155,14 +1208,28 @@ def report_engines(status: "Status", cmd: list[str], lib: Library | None = None)
     return t
 
 
+LANE_INDEX_GAP = 60.0  # edit lane: seconds between rebuilds for the other lanes' notes (each rebuild takes ~20 s)
+
+
 def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool = False, musescore: str | None = None,
         stop: threading.Event | None = None, on_status: Callable[[dict], None] | None = None, log: Path | None = None,
-        auto_update: bool = False) -> int:
+        auto_update: bool = False, lane: str | None = None, restart: threading.Event | None = None) -> int:
     """Watches until Ctrl+C or until `stop` is set (the tray's Quit, which also ends a conversion under way; its
     requests stay queued for next time). on_status gets every status update. It first waits for the library
     folder if it isn't there (Google Drive not running yet), then sends its output to `log` if given. With
-    auto_update it pulls merged changes from GitHub while idle and returns RESTART after updating."""
+    auto_update it pulls merged changes from GitHub while idle and returns RESTART after updating.
+
+    With `lane` it does only that lane's share of the work (lento_library/lanes.py), as one of the launcher's
+    processes: its status goes to this PC's lane file for the launcher to merge, library.json is left to the edit
+    lane, and `restart` (set by the launcher, for an update or a restart asked from the app) takes the place of the
+    app's restart request. Without it, it does everything in one process, as before (`watch --once`, tests)."""
+    global LANE
+    from lento_library import lanes
     from lento_library.cli import convert_pdfs, export_musescore
+
+    def mine(*names: str) -> bool:
+        """This process does that work: it is in its lane, or it is the one-process watcher."""
+        return lane is None or lane in names
 
     try:
         if not wait_for_library(lib, stop, on_status):
@@ -1171,13 +1238,22 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
         return 0
     if log:
         open_log(log)
-    elif sys.stdout is not None and sys.stdout.isatty() and not isinstance(sys.stdout, LiveConsole):
+    elif lane is None and sys.stdout is not None and sys.stdout.isatty() and not isinstance(sys.stdout, LiveConsole):
         sys.stdout = LiveConsole(sys.stdout)  # a console window: the ready line updates in place
+    was_lane, LANE = LANE, lane
     started = time.time()  # restart requests from before this don't count
-    caught = record_crashes()
-    status = Status(lib, interval, on_status)
-    lib.index_note = lambda why: status.noting(f"updating library.json: {why}")
-    note = last_run_note(status.previous)
+    caught = record_crashes(f"watch-crash.{lane}.log" if lane else CRASH_FILE)
+    status = Status(lib, interval, on_status, lane=lane)
+
+    def index_note(why: str):
+        if lane == "edit":  # what the other lanes asked for until now is in this rebuild
+            lanes.take_index()
+        return status.noting(f"updating library.json: {why}")
+
+    lib.index_note = index_note
+    if lane and lane != "edit":
+        lib.index_to = lambda why: lanes.ask_index(lane, why)
+    note = last_run_note(status.previous) if lane is None else None  # in lanes the launcher says it
     if note:
         print(note, flush=True)
     if caught:
@@ -1188,15 +1264,34 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     ready = Ready(status)
     indexer = Indexer(lib)
     intake = Intake(lib, indexer)
-    restarter = Restarter(lib, started)
+    restarter = Restarter(lib, started, restart.is_set if restart is not None else None)
+
+    def lane_index() -> bool:
+        """The edit lane rebuilds library.json for the other lanes' notes, at most every LANE_INDEX_GAP seconds."""
+        if lane != "edit" or not lanes.index_waiting() or time.monotonic() - indexer.last < LANE_INDEX_GAP:
+            return False
+        whys = list(dict.fromkeys(lanes.take_index()))
+        if not whys:
+            return False
+        indexer.write("; ".join(whys[:3]) + (f" and {len(whys) - 3} more" if len(whys) > 3 else ""))
+        return True
 
     def every_tick() -> None:
         restarter.check()
-        indexer.asked()
+        if mine("edit"):
+            indexer.asked()
+            lane_index()
 
     ready.extra = every_tick
-    if not once:
+    if not once and mine("convert"):
         report_engines(status, cmd, lib)
+    beating = threading.Event()
+    if lane:  # a lane's heartbeat says the process is alive, whatever it is busy with (the launcher reads it)
+        def beat_always() -> None:
+            while not beating.wait(READY_EVERY):
+                status.beat()
+
+        threading.Thread(target=beat_always, name="lane-heartbeat", daemon=True).start()
     next_update = time.monotonic() + min(UPDATE_EVERY, 60)
     tried: dict[Path, float] = {}  # MuseScore file -> its modified time when last exported or tried
     built: tuple | None = None  # the library's fingerprint when library.json was last written
@@ -1213,134 +1308,188 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     next_headers = 0.0  # when to set scores' titles and composers from the catalog again (headers.py)
     next_learn = 0.0  # when to compare corrected scores with homr's readings again (corrections.py)
     was_paused = False  # conversions were paused from the app at the last look (queue_control.py)
+    told_waiting: list[str] = []  # edit lane: the lanes it last said it waits on for a whole-library job
     turn = 0  # which background job's turn it is, when several are due
     index_owed = False  # a background job changed what library.json shows, and it hasn't been written since
     last_index = time.monotonic() - INDEX_EVERY  # so the first change is written at once
+
+    def locked(why: str):
+        """In lanes, changes to pieces/ and catalog.csv are made one lane at a time (lanes.library_lock)."""
+        return lanes.library_lock(lane, why) if lane else contextlib.nullcontext()
+
     def asks(busy: str | None = None) -> bool:
         """Does what was asked from the app that is quick: filing new downloads (To file), Library > Details,
         Find PDFs to split and Batch import data start/stop, Start fresh, Try Flat again, Readable names, moves and
         deletes of pieces, stray pieces. Called in each look and, every ASK_EVERY seconds, in the middle of a
         conversion batch (`busy` = the piece folder converting now), so a batch of hours doesn't hold them up.
         Mid-batch, anything that would move the piece converting now waits for the batch: its deletes, a move of
-        split originals, Readable names rename/undo and Start fresh. True when library.json was written."""
+        split originals, Readable names rename/undo and Start fresh. True when library.json was written.
+        In lanes each does its own share: import the filing and stray pieces, housekeeping the scan and batch
+        lookup start/stop, edit the rest (`busy` then comes from the convert lane)."""
         nonlocal next_lookup
         mid = busy is not None
         wrote = False
-        org_waiting = organize.organize_requests(lib)
-        if org_waiting:
-            with status.working("organizing", "filing new downloads", mid):
-                org_done = organize.handle_requests(lib)
-        else:
-            org_done = []
-        for res in org_done:  # filing new downloads, asked for in the app's Library
-            print(f"organize {res.get('step')} {res.get('batch') or ''}: {res.get('message')}"
-                  + (f" ({len(res.get('problems') or [])} problem(s))" if res.get("problems") else ""), flush=True)
-            if res.get("moved"):
-                wrote = True  # apply and undo rebuild library.json
-            if res.get("step") == "plan":
-                next_lookup = 0.0  # new files to look up
-        if details_requests(lib):  # Library > Details in the app: lock, unlock, check again
-            wrote = True
-        try:
-            from lento_library import split_scan
-
-            for step in split_scan.handle_requests(lib):  # Find PDFs to split: start, stop (the scan waits for the batch)
-                print(f"split scan: {step}", flush=True)
-        except Exception as e:  # e.g. numpy not installed yet: never let it stop the watcher
-            print(f"split scan: {e}", flush=True)
-        try:
-            from lento_library import batch_details
-
-            for step in batch_details.handle_requests(lib):  # Settings > Batch import data: start, stop, clear
-                print(f"batch details: {step}", flush=True)
-        except Exception as e:  # never let it stop the watcher
-            print(f"batch details: {e}", flush=True)
-        if not mid:
-            try:
-                from lento_library import reset
-
-                for res in reset.handle_requests(lib):  # Settings > Start fresh: back up, then clear approvals and locks
-                    print(f"start fresh: {res.get('message')}", flush=True)
-                    wrote = wrote or bool(res.get("rebuilt"))
-            except Exception as e:  # never let it stop the watcher
-                print(f"start fresh: {e}", flush=True)
-        try:
-            from lento_library import flat_state
-
-            flat_state.handle_retries(lib)  # Settings > Try Flat again
-        except Exception as e:  # never let it stop the watcher
-            print(f"flat: {e}", flush=True)
-        try:
-            from lento_library import rename
-
-            if not mid:  # renaming piece folders under a running conversion would pull its folder away
-                for res in rename.handle_requests(lib):  # Settings > Readable names: plan, rename, undo
-                    print(f"rename {res.get('step')}: {res.get('message')}", flush=True)
-                    wrote = wrote or res.get("step") in ("apply", "undo")
-            # a device's saved copy of setlists, works or the split list can bring old ids back: rename them again
-            for name in rename.heal(lib):
-                print(f"rename: put the new names back into {name}", flush=True)
-        except Exception as e:  # never let it stop the watcher
-            print(f"rename: {e}", flush=True)
-        try:
-            wrote = handle_originals(lib, status, busy) or wrote
-        except Exception as e:  # never let it stop the watcher
-            print(f"originals: {e}", flush=True)
-        try:
-            from lento_library import strays
-
-            if strays.ensure_plan(lib):  # the first run with this code: the list to look at, nothing moved
-                print("strays: wrote requests/stray-pieces-plan.csv (nothing moved)", flush=True)
-            for res in strays.handle_requests(lib):  # stray pieces filed from corrections/: plan, apply, undo
-                print(f"strays {res.get('step')}: {res.get('message')}", flush=True)
+        if mine("import"):
+            org_waiting = organize.organize_requests(lib)
+            if org_waiting:
+                with locked("filing new downloads"), status.working("organizing", "filing new downloads", mid):
+                    org_done = organize.handle_requests(lib)
+            else:
+                org_done = []
+            for res in org_done:  # filing new downloads, asked for in the app's Library
+                print(f"organize {res.get('step')} {res.get('batch') or ''}: {res.get('message')}"
+                      + (f" ({len(res.get('problems') or [])} problem(s))" if res.get("problems") else ""), flush=True)
                 if res.get("moved"):
-                    lib.write_index("stray pieces were filed")
-                    wrote = True
-        except Exception as e:  # never let it stop the watcher
-            print(f"strays: {e}", flush=True)
+                    wrote = True  # apply and undo rebuild library.json
+                if res.get("step") == "plan":
+                    next_lookup = 0.0  # new files to look up
+        if mine("edit") and details_requests(lib):  # Library > Details in the app: lock, unlock, check again
+            wrote = True
+        if mine("housekeeping"):
+            try:
+                from lento_library import split_scan
+
+                for step in split_scan.handle_requests(lib):  # Find PDFs to split: start, stop (the scan waits for the batch)
+                    print(f"split scan: {step}", flush=True)
+            except Exception as e:  # e.g. numpy not installed yet: never let it stop the watcher
+                print(f"split scan: {e}", flush=True)
+            try:
+                from lento_library import batch_details
+
+                for step in batch_details.handle_requests(lib):  # Settings > Batch import data: start, stop, clear
+                    print(f"batch details: {step}", flush=True)
+            except Exception as e:  # never let it stop the watcher
+                print(f"batch details: {e}", flush=True)
+        if mine("edit"):
+            if not mid:
+                try:
+                    from lento_library import reset
+
+                    for res in reset.handle_requests(lib):  # Settings > Start fresh: back up, then clear approvals and locks
+                        print(f"start fresh: {res.get('message')}", flush=True)
+                        wrote = wrote or bool(res.get("rebuilt"))
+                except Exception as e:  # never let it stop the watcher
+                    print(f"start fresh: {e}", flush=True)
+            try:
+                from lento_library import flat_state
+
+                flat_state.handle_retries(lib)  # Settings > Try Flat again
+            except Exception as e:  # never let it stop the watcher
+                print(f"flat: {e}", flush=True)
+            try:
+                from lento_library import rename
+
+                if not mid:  # renaming piece folders under a running conversion would pull its folder away
+                    for res in rename.handle_requests(lib):  # Settings > Readable names: plan, rename, undo
+                        print(f"rename {res.get('step')}: {res.get('message')}", flush=True)
+                        wrote = wrote or res.get("step") in ("apply", "undo")
+                # a device's saved copy of setlists, works or the split list can bring old ids back: rename them again
+                for name in rename.heal(lib):
+                    print(f"rename: put the new names back into {name}", flush=True)
+            except Exception as e:  # never let it stop the watcher
+                print(f"rename: {e}", flush=True)
+            try:
+                wrote = handle_originals(lib, status, busy) or wrote
+            except Exception as e:  # never let it stop the watcher
+                print(f"originals: {e}", flush=True)
+        if mine("import"):
+            try:
+                from lento_library import strays
+
+                if strays.ensure_plan(lib):  # the first run with this code: the list to look at, nothing moved
+                    print("strays: wrote requests/stray-pieces-plan.csv (nothing moved)", flush=True)
+                with locked("filing stray pieces"):
+                    for res in strays.handle_requests(lib):  # stray pieces filed from corrections/: plan, apply, undo
+                        print(f"strays {res.get('step')}: {res.get('message')}", flush=True)
+                        if res.get("moved"):
+                            lib.write_index("stray pieces were filed")
+                            wrote = True
+            except Exception as e:  # never let it stop the watcher
+                print(f"strays: {e}", flush=True)
         return wrote
+
+    def edit_asks() -> bool:
+        """The edit lane's asks(): the piece converting now waits, the rest goes ahead. A whole-library job
+        (Readable names, Start fresh) puts up a hold, and runs once every other lane has stopped for it."""
+        piece = lanes.converting_piece()
+        whole = bool(rename_requests(lib) or reset_requests(lib))
+        waiting: list[str] = []
+        if whole:
+            lanes.set_hold("edit", "Readable names or Start fresh")
+            waiting = lanes.others_held("edit")
+            if waiting and waiting != told_waiting:
+                print(f"Readable names or Start fresh waits for {', '.join(lanes.LABELS[w] for w in waiting)} to stop "
+                      "after what they're doing now", flush=True)
+            told_waiting[:] = waiting
+            if not waiting:
+                piece = None  # every other lane has stopped: nothing is converting
+        else:
+            h = lanes.hold()
+            if h and h.get("by") == "edit":
+                lanes.clear_hold()
+        with locked("changes asked from the app"):
+            done = asks(piece if piece is not None else ("" if whole and waiting else None))
+        if whole and not waiting:
+            lanes.clear_hold()
+            told_waiting.clear()
+            print("the other lanes carry on", flush=True)
+        return done
 
     from lento_library import filelog
 
     filelog.start(lib.root)
-    print(f"watching {lib.root / REQUESTS} every {interval:g} s (Ctrl+C to stop), process {os.getpid()}", flush=True)
+    print(f"watching {lib.root / REQUESTS} every {interval:g} s (Ctrl+C to stop), process {os.getpid()}"
+          + (f": the {lanes.LABELS[lane]} lane" if lane else ""), flush=True)
     try:
         while True:
             if not lib.root.is_dir():  # Google Drive quit: wait for it to come back
                 if not wait_for_library(lib, stop, on_status):
                     break
             if not once and restarter.check():
-                print("restarting now, as asked from the app", flush=True)
+                print("restarting now, as asked" + (" by the launcher" if lane else " from the app"), flush=True)
                 if on_status:
                     on_status({"state": "restarting", "update": "asked from the app"})
                 status.write("restarting", [], "asked from the app")
                 return RESTART
             wrote = False  # library.json written during this look
-            if not once:
+            if not once and mine("edit"):
                 try:
                     indexer.asked()
+                    lane_index()
                 except Exception as e:  # noqa: BLE001 - never let it stop the watcher
                     print(f"couldn't rebuild library.json: {e}", flush=True)
+            if lane in ("convert", "import", "housekeeping"):  # a whole-library job in the edit lane: wait for it
+                hold = lanes.held_for(lane)
+                status.held(hold)
+                if hold:
+                    if once:
+                        status.write("stopped", [])
+                        return 0
+                    if idle_wait(2.0, stop, None):
+                        break
+                    continue
             bg_left = False  # the background job run this look (grading, cleaning, headers, PDFs) has more to do
-            for name in queue_control.take_cancels(lib):
-                print(f"cancelled from the app: {name}", flush=True)
-            stems = lib.requests()
-            pdfs = [p for p in (lib.pdf_for(s) for s in stems) if p]
-            hold = queue_control.paused(lib)
-            status.set_paused(hold, len(pdfs))
-            if bool(hold) != was_paused:
-                was_paused = bool(hold)
-                print(f"conversions paused from the app: {len(pdfs)} PDF(s) wait until you press Resume" if hold
-                      else "conversions resumed from the app", flush=True)
-            if hold:
-                pdfs = []  # they stay queued; background jobs carry on
-            for stem in stems:  # a request for a PDF that isn't there can never succeed
-                if not lib.pdf_for(stem):
-                    lib.fail_request(stem)
-                    status.result(f"{stem}.pdf", False)
+            pdfs: list[Path] = []
+            if mine("convert"):
+                for name in queue_control.take_cancels(lib):
+                    print(f"cancelled from the app: {name}", flush=True)
+                stems = lib.requests()
+                pdfs = [p for p in (lib.pdf_for(s) for s in stems) if p]
+                paused = queue_control.paused(lib)
+                status.set_paused(paused, len(pdfs))
+                if bool(paused) != was_paused:
+                    was_paused = bool(paused)
+                    print(f"conversions paused from the app: {len(pdfs)} PDF(s) wait until you press Resume" if paused
+                          else "conversions resumed from the app", flush=True)
+                if paused:
+                    pdfs = []  # they stay queued; background jobs carry on
+                for stem in stems:  # a request for a PDF that isn't there can never succeed
+                    if not lib.pdf_for(stem):
+                        lib.fail_request(stem)
+                        status.result(f"{stem}.pdf", False)
             # MuseScore files are exported as soon as they appear (or change); a failed one is tried again only
             # after it changes, so a broken file doesn't run MuseScore every few seconds
-            pending = [p for p in lib.musescore_files() if tried.get(p) != p.stat().st_mtime]
+            pending = [p for p in lib.musescore_files() if tried.get(p) != p.stat().st_mtime] if mine("import") else []
             exported_now = False
             if pending:
                 status.write("exporting", [p.name for p in pending], ", ".join(p.name for p in pending))
@@ -1374,8 +1523,15 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         halt.restart = True
                         print(f"{name} is done: stopping the batch here to restart (the rest stay queued)", flush=True)
 
-                def on_folder(i: int, n: int, folder: Path, here: list[Path], batch: Batch = batch, busy: list[str] = busy) -> None:
+                def on_folder(i: int, n: int, folder: Path, here: list[Path], batch: Batch = batch, busy: list[str] = busy,
+                              halt: Halt = halt) -> None:
                     indexer.dirty = indexer.dirty or i > 1  # the folder before is done and its requests cleared
+                    if lane and i > 1 and busy:
+                        lib.write_index(f"{busy[0]} finished converting")  # to the edit lane: shown before the batch is done
+                    held = lanes.held_for(lane) if lane else None
+                    if held and not halt.hold:
+                        halt.hold = True
+                        print(f"stopping before {folder.name} while {held.get('why')} runs alone (the rest stay queued)", flush=True)
                     busy[:] = [folder.name]
                     batch.folder(i, n, folder, here)
                     mid_batch()
@@ -1404,6 +1560,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         print(f"couldn't check for pause or cancel: {e}", flush=True)
 
                 def mid_batch(busy: list[str] = busy, next_ask: list[float] = next_ask) -> None:
+                    if lane:  # the other lanes do the rest beside the conversion, in their own processes
+                        return
                     if time.monotonic() >= next_ask[0]:
                         next_ask[0] = time.monotonic() + ASK_EVERY
                         try:
@@ -1424,7 +1582,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                                          on_page=batch.page, on_order=batch.reorder, on_engine=batch.engine))
                 if stop and stop.is_set():
                     break
-                if (halt.pause or halt.cancel) and not halt.restart:
+                if (halt.pause or halt.cancel or halt.hold) and not halt.restart:
                     finished = {n for n in batch.order if n in batch.done}
                     batch.order = [n for n in batch.order if n in finished]  # the rest wait in the queue, not failed
                     batch.finish(failed & finished)
@@ -1434,10 +1592,10 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     from lento_library import live
 
                     live.clear(lib)
-                    lib.write_index("the batch was stopped from the app: showing what finished")
+                    lib.write_index("the batch was stopped" + (" from the app" if not halt.hold else "") + ": showing what finished")
                     wrote = True
-                    why = "paused" if halt.pause else "cancelled"
-                    print(f"batch stopped ({why} from the app): {len(finished)} finished, the rest stay queued", flush=True)
+                    why = "paused from the app" if halt.pause else "cancelled from the app" if halt.cancel else "held for a whole-library job"
+                    print(f"batch stopped ({why}): {len(finished)} finished, the rest stay queued", flush=True)
                     status.write("idle", [])
                     continue
                 if halt.restart:
@@ -1448,7 +1606,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
 
                     live.clear(lib)
                     lib.write_index("the batch stopped early for a restart: showing what finished")
-                    print("restarting now, as asked from the app", flush=True)
+                    print("restarting now, as asked" + (" by the launcher" if lane else " from the app"), flush=True)
                     if on_status:
                         on_status({"state": "restarting", "update": "asked from the app"})
                     status.write("restarting", [], "asked from the app")
@@ -1460,56 +1618,66 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 lib.write_index("the conversion batch is done: showing the new MusicXML")
                 wrote = True
                 print(f"done: {len(pdfs) - len(failed)} converted, {len(failed)} failed", flush=True)
-            if not pdfs and not rechecked:
+            if mine("housekeeping") and not pdfs and not rechecked:
                 rechecked = True  # looked at once per run; requests/_checks.json keeps it to once per version
                 if recheck(lib, status, stop):
                     lib.write_index("earlier scores were rechecked")
                     wrote = True
-            wrote = asks() or wrote  # what was asked from the app: also checked in the middle of a conversion batch
-            if time.monotonic() >= next_inbox:  # also right after a conversion batch
+            if lane == "edit":
+                wrote = edit_asks() or wrote
+            elif lane != "convert":
+                wrote = asks() or wrote  # what was asked from the app: also checked in the middle of a conversion batch
+            if mine("import") and time.monotonic() >= next_inbox:  # also right after a conversion batch
                 next_inbox = time.monotonic() + INBOX_CHECK
-                if intake.file(status, keep=True):
-                    wrote = True
+                with locked("filing new PDFs from inbox"):
+                    if intake.file(status, keep=True):
+                        wrote = True
             if intake.moved:  # filed here or in the middle of a conversion batch: check the new PDFs soon
                 intake.moved = False
                 next_scan_check = next_split_auto = next_clean = 0.0
-            if not told_organize:
+            if mine("import") and not told_organize:
                 told_organize = True  # the app's Undo list, before any request has been made
                 try:
                     if (lib.root / organize.PLAN).is_file() or (lib.root / organize.LOG).is_file():
                         organize.write_result(lib, None)
                 except OSError as e:
                     print(f"couldn't write {organize.ORG_RESULT}: {e}", flush=True)
+            if lane == "import" and time.monotonic() >= next_lookup and (lib.root / organize.PLAN).is_file():
+                with status.doing("lookup"):  # new downloads looked up online: a short budget, then the rest
+                    next_lookup = lookup_newfiles(lib)
             scan_left = False
-            try:
-                from lento_library import split_scan
+            scanning = batching = False
+            if mine("housekeeping"):
+                try:
+                    from lento_library import split_scan
 
-                scanning = not pdfs and split_scan.wanted(lib)
-            except Exception as e:  # e.g. numpy not installed yet: never let it stop the watcher
-                print(f"split scan: {e}", flush=True)
-                scanning = False
-            batching = False
-            try:
-                from lento_library import batch_details
+                    scanning = not pdfs and split_scan.wanted(lib)
+                except Exception as e:  # e.g. numpy not installed yet: never let it stop the watcher
+                    print(f"split scan: {e}", flush=True)
+                    scanning = False
+                try:
+                    from lento_library import batch_details
 
-                batching = not pdfs and batch_details.wanted(lib)
-            except Exception as e:  # never let it stop the watcher
-                print(f"batch details: {e}", flush=True)
-            try:
-                from lento_library import flat_state
+                    batching = not pdfs and batch_details.wanted(lib)
+                except Exception as e:  # never let it stop the watcher
+                    print(f"batch details: {e}", flush=True)
+            if mine("convert"):
+                try:
+                    from lento_library import flat_state
 
-                # while Flat is flagged out of credits, a free look every 10 minutes at whether credits were bought
-                # (or the token changed), so the flag clears by itself
-                if not pdfs:
-                    flat_state.active(lib)
-            except Exception as e:  # never let it stop the watcher
-                print(f"flat: {e}", flush=True)
-            if time.monotonic() >= next_rejected:
+                    # while Flat is flagged out of credits, a free look every 10 minutes at whether credits were bought
+                    # (or the token changed), so the flag clears by itself
+                    if not pdfs:
+                        flat_state.active(lib)
+                except Exception as e:  # never let it stop the watcher
+                    print(f"flat: {e}", flush=True)
+            if mine("edit") and time.monotonic() >= next_rejected:
                 next_rejected = time.monotonic() + rejected_every()
                 try:
                     from lento_library import rejected
 
-                    res = rejected.apply(lib)  # MusicXML rejected in Review: to Deleted (recoverable), the PDF stays
+                    with locked("moving rejected MusicXML to Deleted"):
+                        res = rejected.apply(lib)  # MusicXML rejected in Review: to Deleted (recoverable), the PDF stays
                     if res["moved"] or res["problems"]:
                         print(f"rejected: {res['message']}", flush=True)
                     if res["moved"]:
@@ -1517,7 +1685,9 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                         wrote = True
                 except Exception as e:  # never let it stop the watcher
                     print(f"rejected: {e}", flush=True)
-            if scanning:  # asked for in the app, so before the background jobs
+            if not mine("housekeeping"):
+                pass
+            elif scanning:  # asked for in the app, so before the background jobs
                 with status.doing("split_scan"):
                     scan_left = scan_for_splits(lib, stop)
             elif batching:  # asked for in the app too
@@ -1528,7 +1698,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 # hours) never holds up the others
                 t = time.monotonic()
                 due = [name for name, when, ok in (
-                    ("lookup", next_lookup, (lib.root / organize.PLAN).is_file()),  # new downloads first
+                    # new downloads first (in lanes the import lane looks them up)
+                    ("lookup", next_lookup, lane is None and (lib.root / organize.PLAN).is_file()),
                     ("details", next_details, True),
                     ("scan_check", next_scan_check, True),
                     ("split_auto", next_split_auto, True),
@@ -1585,37 +1756,49 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                             status.left(job, n["left"])
                             scan_left = scan_left or n["left"] > 0
                             next_learn = time.monotonic() + (0 if n["left"] else BACKGROUND_RELOOK)
-            fixes = lib.apply_fixes()  # scores corrected in the app's Review window
-            if fixes:
-                print(f"applied fixes from the app: {', '.join(fixes)}", flush=True)
-            outside = lib.apply_outside_readings()  # MusicXML exported from Soundslice and saved beside its PDF
-            if outside:
-                print(f"put outside readings in place: {', '.join(outside)}", flush=True)
+            fixes = outside = []
+            if mine("edit"):
+                with locked("applying fixes from the app"):
+                    fixes = lib.apply_fixes()  # scores corrected in the app's Review window
+                if fixes:
+                    print(f"applied fixes from the app: {', '.join(fixes)}", flush=True)
+            if mine("import"):
+                with locked("putting outside readings in place"):
+                    outside = lib.apply_outside_readings()  # MusicXML exported from Soundslice and saved beside its PDF
+                if outside:
+                    print(f"put outside readings in place: {', '.join(outside)}", flush=True)
+                    if lane:  # in one process the fingerprint check below notices them
+                        lib.write_index("outside readings were put in place")
             if fixes or outside or exported_now:
                 next_learn = 0.0  # a new correction to learn from
-            # rebuilt above after a conversion or export, so this only fires for changes made by hand
-            fp = lib.fingerprint()
-            if fp != built and built is not None:  # files added, moved or renamed: grade and read the new ones soon
-                next_scan_check = next_split_auto = next_clean = next_pdfs = next_headers = 0.0
-            wrote = indexer.take() or wrote  # asked from the app, or during the batch
-            if wrote:
-                index_owed, last_index = False, time.monotonic()
-                indexer.last = time.monotonic()
-            elif fp != built or index_owed:
-                if not index_now(bg_left, time.monotonic() - last_index):
-                    index_owed = True
-                else:
-                    _, n = lib.write_index("files in the library changed" if not index_owed else "a background job changed what the app shows")
-                    print(f"library changed: library.json rebuilt ({n} pieces)", flush=True)
+            if mine("edit", "housekeeping"):
+                # rebuilt above after a conversion or export, so this only fires for changes made by hand
+                fp = lib.fingerprint()
+                if fp != built and built is not None:  # files added, moved or renamed: grade and read the new ones soon
+                    next_scan_check = next_split_auto = next_clean = next_pdfs = next_headers = 0.0
+                    if lane:
+                        next_learn = 0.0  # a correction made in another lane, maybe
+                wrote = indexer.take() or wrote  # asked from the app, or during the batch
+                changed = fp != built and lane != "housekeeping"  # the edit lane notices changes made by hand
+                if wrote:
                     index_owed, last_index = False, time.monotonic()
-            built = fp
+                    indexer.last = time.monotonic()
+                elif changed or index_owed:
+                    if not index_now(bg_left, time.monotonic() - last_index):
+                        index_owed = True
+                    else:
+                        _, n = lib.write_index("files in the library changed" if not index_owed else "a background job changed what the app shows")
+                        if lane != "housekeeping":
+                            print(f"library changed: library.json rebuilt ({n} pieces)", flush=True)
+                        index_owed, last_index = False, time.monotonic()
+                built = fp
             status.write("idle", [])
             if once:
                 status.write("stopped", [])  # a one-off look ends on purpose: not an unexpected stop next time
                 return 0
-            if not scan_left:
+            if not scan_left and lane is None:  # in lanes the launcher says "Ready" for all four
                 ready.idle()
-            if auto_update and time.monotonic() >= next_update:
+            if auto_update and lane is None and time.monotonic() >= next_update:
                 from lento_library import update
 
                 next_update = time.monotonic() + UPDATE_EVERY
@@ -1630,6 +1813,10 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 break
     except KeyboardInterrupt:
         pass
+    finally:
+        beating.set()
+        LANE = was_lane
+        lib.index_to = None
     status.write("stopped", [])
     print("stopped", flush=True)
     if isinstance(sys.stdout, LiveConsole):
