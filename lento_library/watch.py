@@ -493,10 +493,10 @@ def apply_app_fixes(lib: Library, when: str) -> list[str]:
     try:
         fixes = lib.apply_fixes()
     except Exception as e:  # noqa: BLE001 - never let it stop a conversion
-        print(f"couldn't apply fixes from the app {when}: {e}", flush=True)
+        print(f"couldn't apply fixes from the app{' ' + when if when else ''}: {e}", flush=True)
         return []
     if fixes:
-        print(f"applied fixes from the app {when}: {', '.join(fixes)}", flush=True)
+        print(f"applied fixes from the app{' ' + when if when else ''}: {', '.join(fixes)}", flush=True)
     return fixes
 
 
@@ -1774,9 +1774,8 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             fixes = outside = []
             if mine("edit"):
                 with locked("applying fixes from the app"):
-                    fixes = lib.apply_fixes()  # scores corrected in the app's Review window
-                if fixes:
-                    print(f"applied fixes from the app: {', '.join(fixes)}", flush=True)
+                    # Review fixes and Save as default tempo: in lanes, never held up by a conversion
+                    fixes = apply_app_fixes(lib, "while converting" if lane and lanes.converting_piece() is not None else "")
             if mine("import"):
                 with locked("putting outside readings in place"):
                     outside = lib.apply_outside_readings()  # MusicXML exported from Soundslice and saved beside its PDF
