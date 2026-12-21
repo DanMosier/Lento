@@ -23,7 +23,7 @@
         <button type="button" class="home-card" data-go="practice"><strong>Practice</strong><span>Play along slowly, loop passages, record and get note-by-note feedback</span><small class="where where-device">This device</small></button>
         <button type="button" class="home-card" data-go="library"><strong>Library</strong><span>Your scores in Google Drive, ready to practise on any device</span><small class="where where-drive">Google Drive</small></button>
         <button type="button" class="home-card" data-go="convert"><strong>Convert</strong><span>Turn PDFs into MusicXML on your PC. New PDFs in your inbox are filed and checked by themselves</span><small class="where where-pc">Needs your PC</small></button>
-        <button type="button" class="home-card" data-go="exercises"><strong>Exercises</strong><span>Make scales, arpeggios and Galamian practice days in any key</span><small class="where where-device">This device</small></button>
+        <button type="button" class="home-card" data-go="exercises"><strong>Exercises</strong><span>Make long tone warmups, scales, arpeggios and Galamian practice days in any key</span><small class="where where-device">This device</small></button>
         <button type="button" class="home-card" data-go="tuner"><strong>Tuner</strong><span>Tune your strings and play reference notes</span><small class="where where-device">This device</small></button>
         <button type="button" class="home-card" data-go="settings"><strong>Settings</strong><span>Library connection, your PC, tuning, headphone delay and instrument sounds</span></button>
       </nav>
@@ -330,10 +330,14 @@
         <label>Key
           <select id="ex-key"></select>
         </label>
+        <label id="ex-pattern-row" hidden>Pattern
+          <select id="ex-pattern"></select>
+        </label>
         <p id="ex-about" class="hint"></p>
         <div class="tools">
           <button id="ex-open" type="button" class="primary">Open in Practice</button>
           <button id="ex-save" type="button">Save MusicXML</button>
+          <button id="ex-shuffle" type="button" hidden>New random pattern</button>
         </div>
         <p id="ex-status" class="status" role="status" aria-live="polite"></p>
         <p class="hint">Practice plays it, slows it down and listens to you play it like any score. To keep one in your library, save the MusicXML and put it in your Drive library folder, or run <code>lento-library exercise</code> on your PC for Galamian days.</p>

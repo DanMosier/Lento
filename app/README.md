@@ -54,12 +54,18 @@ to its part (the page's visible area is made smaller; the music isn't redrawn). 
 and copies the pages in the browser, loaded only when the splitter opens, and the page reading for suggestions runs in
 a worker. A PDF from the device can be split and downloaded the same way.
 
-**Exercises:** makes practice material in any key, right on the device. Pick an exercise (two- or three-octave scale,
-two- or three-octave arpeggio, or a Galamian day: about 100 bars of one-string scales, bowings, rhythms, accelerations,
-arpeggios, the other mode, chromatic and double stops, with Feuillard scale fingering) and a key (major, natural minor,
-harmonic minor or melodic minor; scales and arpeggios also come as all twelve keys round the circle of fifths). **Open in
-Practice** plays it, slows it down and checks your playing like any score; **Save MusicXML** downloads it, to keep in
-the Drive library. Nothing is downloaded to make it: `src/exercises/` writes the MusicXML in a few milliseconds.
+**Exercises:** makes practice material in any key, right on the device. Pick an exercise and a key (major, natural minor,
+harmonic minor or melodic minor):
+
+- **Long tones:** a slow bow warmup at 60 beats a minute, with a bank of planned patterns (open strings, swells, growing
+  bows, slow slurs and more) and a **Random** one; **New random pattern** puts another together.
+- **Two- and three-octave scales and arpeggios,** separately or as the scale followed by its arpeggio. These also come as
+  all twelve keys round the circle of fifths.
+- **Galamian day:** about 100 bars of one-string scales, bowings, rhythms, accelerations, arpeggios, the other mode,
+  chromatic and double stops, with Feuillard scale fingering.
+
+**Open in Practice** plays it, slows it down and checks your playing like any score; **Save MusicXML** downloads it, to
+keep in the Drive library. Nothing is downloaded to make it: `src/exercises/` writes the MusicXML in a few milliseconds.
 
 **Tuner:** live note and cents from the microphone, with reference tones for the open strings.
 
@@ -120,7 +126,8 @@ screen. Features never import each other.
   (finding lines of music and where pieces start, run in `detect.worker.ts`), `scan.ts` (reads the pages for it),
   `ui.ts` (the window and its page view).
 - `src/exercises/` Exercises: `music.ts` (spelling notes in a key, clefs, MusicXML pieces), `circle.ts` (scales and
-  arpeggios, one key or the circle of fifths), `galamian.ts` (the Galamian day), `catalog.ts` (the menu of types and
+  arpeggios, one key or the circle of fifths), `galamian.ts` (the Galamian day), `longtones.ts` (the slow bow
+  patterns; add one to `PATTERNS` and `planned()`), `catalog.ts` (the menu of types and
   keys), `ui.ts`. Ported from the Python generators (`lento_library/exercises.py` writes the same Galamian days on the PC);
   unit tests in `test/exercises.test.ts` make every exercise in every key and check every bar adds up.
 - `src/tuner/` Tuner. `src/settings/` Settings (library connection, tuning, headphone delay, judging windows, sounds).

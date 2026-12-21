@@ -62,11 +62,14 @@ export function label(kind: Kind, mode: Mode, k: Key): string {
   return `${k.name} ${mode === "melodic" ? "melodic" : mode} minor`;
 }
 
-/** The MusicXML for the given keys (one, or all twelve in circle-of-fifths order). */
-export function circle(kind: Kind, octs: 2 | 3, mode: Mode, keys: Key[], title: string): string {
+/**
+ * The MusicXML for the given keys (one, or all twelve in circle-of-fifths order). With both kinds, each key has its scale
+ * and then its arpeggio.
+ */
+export function circle(kinds: Kind[], octs: 2 | 3, mode: Mode, keys: Key[], title: string): string {
   type Ev = [Pitch, number];
   const pieces: { label: string; fifths: number; bars: Ev[][] }[] = [];
-  for (const k of keys) {
+  for (const k of keys) for (const kind of kinds) {
     const o = octaveAtLeast(k.step, k.alter, 36);
     const seq = sequence(kind, octs, mode, k, o);
     const n = seq.length - 1;
@@ -85,7 +88,7 @@ export function circle(kind: Kind, octs: 2 | 3, mode: Mode, keys: Key[], title: 
         t = 0;
       }
     }
-    pieces.push({ label: label(kind, mode, k), fifths: k.fifths, bars });
+    pieces.push({ label: label(kind, mode, k) + (kinds.length > 1 ? ` ${kind}` : ""), fifths: k.fifths, bars });
   }
   const clefs: Clef[] = [];
   for (const p of pieces) // each key starts afresh in bass clef
@@ -121,7 +124,7 @@ export function circle(kind: Kind, octs: 2 | 3, mode: Mode, keys: Key[], title: 
         curClef = "bass";
       }
       if (mno === 1) attr += "<divisions>2</divisions>";
-      if (bi === 0) attr += `<key><fifths>${p.fifths}</fifths><mode>${xmlMode}</mode></key>`;
+      if (bi === 0 && ki % kinds.length === 0) attr += `<key><fifths>${p.fifths}</fifths><mode>${xmlMode}</mode></key>`;
       if (mno === 1) attr += "<time><beats>4</beats><beat-type>4</beat-type></time>";
       if (attr) x += `<attributes>${attr}</attributes>`;
       if (bi === 0) {
