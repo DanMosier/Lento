@@ -128,3 +128,24 @@ def test_not_carried_far_past_the_last_marked_triplet(tmp_path):
     assert carry_tuplets(near) == 1
     far = score(tmp_path, triplet_quarters, *[fits] * 40, quarters, time="2/4")
     assert carry_tuplets(far) == 0
+
+
+def test_deduce_triplets_with_none_printed(tmp_path):
+    fits = note("C", 6, "quarter") * 3  # good 3/4 bars, so the meter is trusted
+    path = score(tmp_path, fits, fits, fits, group("CDE", 3) * 3)  # 9 eighths, no 3 anywhere
+    assert carry_tuplets(path, deduce=False) == 0
+    assert carry_tuplets(path, deduce=True) == 1
+    assert durations(path, 4) == [2] * 9
+
+
+def test_no_deducing_when_the_meter_is_suspect(tmp_path):
+    # every bar is too long (the meter was misread): deducing would squeeze good bars
+    path = score(tmp_path, *[group("CDE", 3) * 3] * 4)
+    assert carry_tuplets(path, deduce=True) == 0
+
+
+def test_deduce_needs_beamed_groups(tmp_path):
+    fits = note("C", 6, "quarter") * 3
+    flagged = "".join(note(s, 3) for s in "CDEFGABCD")  # unbeamed eighths: could be anything
+    path = score(tmp_path, fits, fits, fits, flagged)
+    assert carry_tuplets(path, deduce=True) == 0

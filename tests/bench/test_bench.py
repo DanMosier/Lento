@@ -336,3 +336,17 @@ def test_lento_engine_env_is_set_only_while_it_runs(monkeypatch, tmp_path):
     engine = eng.load_engines()["homr-lento-no-tuplets"]
     eng.run(engine, WALTZ.with_suffix(".pdf"), tmp_path / "out.musicxml")
     assert seen["carry"] == "0" and "LENTO_TUPLET_CARRY" not in os.environ
+
+
+def test_replay_scores_a_fix_on_saved_readings(tmp_path):
+    from lento_bench.replay import replay
+
+    bench = tmp_path / "bench"
+    sets.build(["fixtures"], bench, log=lambda _: None)
+    folder = bench / "runs" / "r" / "eng" / "fixtures"
+    folder.mkdir(parents=True)
+    for it in sets.load_manifest(bench):
+        (folder / f"{it.name}.musicxml").write_bytes((bench / it.reference).read_bytes())
+    text = replay("r", "eng", ["none", "carry", "carry+deduce"], bench, log=lambda _: None)
+    assert "| none | 2 | 1.000" in text and "| carry | 2 | 1.000 | +0.000" in text
+    assert (bench / "runs" / "r" / "replay-eng.md").is_file()

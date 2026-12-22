@@ -7,6 +7,7 @@
     lento-bench run [--engines ...] [--sets ...]
     lento-bench pause / resume           hold the running benchmark after the page it is on, and let it go on
     lento-bench report [run folder]      rebuild summary.md / summary.csv
+    lento-bench replay --run R --engine E --fixes none carry carry+deduce   try a fix on saved readings
     lento-bench difficulty [--sets ...]  the test pages from easiest to hardest to read
     lento-bench engines-json             print the engine list (paths, commits) for install-engines.ps1
 """
@@ -50,6 +51,10 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--no-wait-gpu", action="store_true", help="don't wait while something else uses the graphics card")
     sub.add_parser("pause", help="hold the benchmark after the page it is reading")
     sub.add_parser("resume", help="let a paused benchmark go on")
+    rp = sub.add_parser("replay", help="try a post-processing fix on readings a run saved")
+    rp.add_argument("--run", required=True)
+    rp.add_argument("--engine", required=True)
+    rp.add_argument("--fixes", nargs="+", default=["none", "carry", "carry+deduce"])
     dif = sub.add_parser("difficulty", help="the test pages from easiest to hardest to read")
     dif.add_argument("--sets", nargs="+", choices=sets.ALL_SETS)
     rep = sub.add_parser("report", help="rebuild the report of a run")
@@ -78,6 +83,16 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         for s, n in Counter(i.set for i in items).items():
             print(f"{s:22} {n:4} pages")
+        return 0
+    if a.cmd == "replay":
+        from .replay import FIXES, replay
+
+        fixes = ["none"] + [f for f in a.fixes if f != "none"]
+        bad = [f for f in fixes if f not in FIXES]
+        if bad:
+            print(f"Unknown fix(es): {', '.join(bad)}. Known: {', '.join(FIXES)}")
+            return 2
+        replay(a.run, a.engine, fixes, root)
         return 0
     if a.cmd == "difficulty":
         items = sets.load_manifest(root)
