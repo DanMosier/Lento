@@ -228,6 +228,34 @@ def _real_browser() -> str | None:
     return str(pw[-1]) if pw else None
 
 
+def test_waits_for_a_browser_that_returns_before_the_pdf_is_written(tmp_path, monkeypatch):
+    """Edge on Windows: the command returns at once and the PDF comes a moment later, in pieces."""
+    import subprocess
+    import threading
+    import time
+
+    out = tmp_path / "late.pdf"
+
+    def later() -> None:
+        time.sleep(0.2)
+        out.write_bytes(b"%PDF-1.4 half")
+        time.sleep(0.3)
+        out.write_bytes(b"%PDF-1.4 whole\n%%EOF\n")
+
+    def run(cmd, **kw):
+        threading.Thread(target=later, daemon=True).start()
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(make_pdfs.subprocess, "run", run)
+    make_pdfs.browser_print("edge", tmp_path / "page.html", out)
+    assert out.read_bytes().endswith(b"%%EOF\n")
+
+    monkeypatch.setattr(make_pdfs, "PDF_WAIT", 0.2)
+    monkeypatch.setattr(make_pdfs.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0))
+    with pytest.raises(RuntimeError, match="made no PDF"):
+        make_pdfs.browser_print("edge", tmp_path / "page.html", tmp_path / "never.pdf")
+
+
 @pytest.mark.skipif(not make_pdfs.verovio_ok() or not _real_browser(), reason="needs Verovio and Edge/Chrome/Chromium")
 def test_real_verovio_and_browser_make_a_readable_pdf(tmp_path):
     import pypdfium2

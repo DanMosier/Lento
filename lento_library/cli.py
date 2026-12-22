@@ -642,7 +642,13 @@ def organize(lib: Library, step: str, batch: str | None, fresh: bool = False, gu
 
 
 def converter_cmd(args: argparse.Namespace) -> list[str]:
-    return shlex.split(args.converter, posix=sys.platform != "win32") if args.converter else [sys.executable, "-m", "lento_convertpdf"]
+    if not args.converter:
+        return [sys.executable, "-m", "lento_convertpdf"]
+    if sys.platform != "win32":
+        return shlex.split(args.converter)
+    # posix=False keeps a Windows path's backslashes, but also the quotes around one with spaces: take those off
+    words = shlex.split(args.converter, posix=False)
+    return [w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w for w in words]
 
 
 _LINE = re.compile(r"^\[\d+/\d+\] (\w+): (.+?\.pdf) -> (.*) \(([\d.]+)s\)\s*$", re.IGNORECASE)
