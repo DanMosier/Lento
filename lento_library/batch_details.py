@@ -185,7 +185,7 @@ def run(lib: Library, sites: cd.Sites | None = None, budget_s: float | None = BU
     total = int(data.get("total", 0)) or len(data["todo"])
     todo: list[str] = data["todo"]
     while todo:
-        if (stop and stop()) or (out["looked"] and budget_s is not None and time.monotonic() - started > budget_s):
+        if (stop and stop()) or (out["looked"] and budget_s is not None and time.monotonic() - started >= budget_s):
             break
         pid = todo[0]
         if not (lib.pieces / pid).is_dir():  # deleted or renamed since the batch started

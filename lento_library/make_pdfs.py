@@ -261,18 +261,45 @@ def pages_html(pages: list[str], title: str) -> str:
     return f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>{html.escape(title)}</title><style>{style}</style></head><body>{body}</body></html>"
 
 
+PDF_WAIT = 30.0  # seconds to wait for a PDF the browser is still writing after its command has returned
+
+
+def _pdf_complete(path: Path) -> bool:
+    """The PDF is there with its end marker, not half written."""
+    try:
+        return _pdf_ok(path) and b"%%EOF" in path.read_bytes()[-1024:]
+    except OSError:
+        return False
+
+
+def _remove_profile(profile: str) -> None:
+    """Deletes the browser's own profile, trying for a few seconds while the browser is still closing."""
+    for _ in range(20):
+        shutil.rmtree(profile, ignore_errors=True)
+        if not os.path.exists(profile):
+            return
+        time.sleep(0.25)
+
+
 def browser_print(browser: str, page: Path, out: Path, timeout: float = 90) -> None:
     """Prints an HTML file to PDF with a Chromium-based browser run hidden, in a profile of its own (so an open
-    Edge or Chrome window isn't disturbed)."""
-    with tempfile.TemporaryDirectory(prefix="lento_pdf_browser_") as profile:
+    Edge or Chrome window isn't disturbed). On Windows, Edge's command can return at once while another of its
+    processes still makes the PDF, so this waits for the whole file."""
+    profile = tempfile.mkdtemp(prefix="lento_pdf_browser_")
+    try:
         cmd = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
                "--disable-extensions", "--disable-background-networking", "--disable-component-update",
                "--disable-sync", f"--user-data-dir={profile}", "--no-pdf-header-footer",
                "--print-to-pdf-no-header", f"--print-to-pdf={out}", page.resolve().as_uri()]
         if sys.platform.startswith("linux") and hasattr(os, "geteuid") and os.geteuid() == 0:
             cmd.insert(1, "--no-sandbox")  # Chromium refuses to run as root otherwise (test machines)
-        subprocess.run(cmd, check=False, timeout=timeout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+        done = subprocess.run(cmd, check=False, timeout=timeout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+        end = time.monotonic() + (PDF_WAIT if done.returncode == 0 else 0)
+        while not _pdf_complete(out) and time.monotonic() < end:
+            time.sleep(0.1)
+    finally:
+        _remove_profile(profile)
     if not _pdf_ok(out):
         raise RuntimeError("the browser made no PDF")
 

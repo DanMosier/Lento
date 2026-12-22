@@ -86,7 +86,8 @@ try {
 if ($wantUnit) { Step "Unit tests (app logic)" $app { npm test } }
 if ($wantPython) {
   $marker = if ($Gpu) { "" } else { "not homr_gpu" }
-  Step "Python tests (converter, library, analyzer)" $root { if ($marker) { & $python -m pytest -m $marker } else { & $python -m pytest } }
+  # -X utf8: the tests write text files without naming an encoding, which Windows would otherwise not read back as UTF-8
+  Step "Python tests (converter, library, analyzer)" $root { if ($marker) { & $python -X utf8 -m pytest -m $marker } else { & $python -X utf8 -m pytest } }
 }
 if ($What -in @("engines", "engines-full")) {
   Ensure-Python

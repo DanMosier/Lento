@@ -240,6 +240,10 @@ def fake_musescore(tmp_path: Path, broken: str = "") -> str:
     import stat
     import sys as _sys
 
+    if _sys.platform == "win32":
+        cmd = tmp_path / "mscore.cmd"
+        cmd.write_text(f'@"{_sys.executable}" "{script}" %*\n')
+        return str(cmd)
     exe = tmp_path / "mscore"
     exe.write_text(f"#!/bin/sh\nexec {_sys.executable} {script} \"$@\"\n")
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
@@ -527,13 +531,18 @@ def _found(lib: Library) -> dict[str, str]:
 
 def test_discovered_backfills_from_file_time_and_then_stays(tmp_path: Path) -> None:
     import os
+    import sys
+
+    from lento_library.library import _stamp
 
     make_library(tmp_path)
     swan = tmp_path / "pieces" / "saint-saens_the-swan" / "saint-saens_the-swan__imslp.mxl"
-    os.utime(swan, (1_600_000_000, 1_600_000_000))  # Linux has no creation time, so the modified time stands in
+    os.utime(swan, (1_600_000_000, 1_600_000_000))
+    # Linux has no creation time, so the modified time stands in; Windows and macOS give the real one
+    found = "2020-09-13T12:26:40Z" if sys.platform.startswith("linux") else _stamp(swan.stat().st_birthtime)
     lib = Library(tmp_path)
     first = _found(lib)
-    assert first["saint-saens_the-swan__imslp.mxl"] == "2020-09-13T12:26:40Z"
+    assert first["saint-saens_the-swan__imslp.mxl"] == found
     assert (tmp_path / "requests" / "_discovered.json").exists()
     swan.write_bytes(b"PK changed")  # edited later: still discovered when first found
     assert _found(lib) == first
