@@ -96,8 +96,32 @@ class Comparison:
         return PRF(sum(v[kind].matched for v in self.instruments.values()), self.candidate.notes, self.reference.notes)
 
 
+def _parse(path: Path):
+    """music21's reading of the file. MuseScore 4.7 sometimes exports a tempo mark with an empty <beat-unit/>, and
+    music21 then gives up on the whole file; such marks say nothing about the notes, so they are left out and the
+    file is read again."""
+    try:
+        return converter.parse(str(path), forceSource=True)
+    except Exception:
+        import re
+        import tempfile
+
+        try:
+            text = Path(path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            raise
+        cleaned = re.sub(r"<metronome\b[^>]*>(?:(?!</metronome>).)*<beat-unit\s*(?:/>|>\s*</beat-unit>)"
+                         r"(?:(?!</metronome>).)*</metronome>", "", text, flags=re.S)
+        if cleaned == text:
+            raise
+        with tempfile.TemporaryDirectory(prefix="compare_") as tmp:
+            fixed = Path(tmp) / Path(path).name
+            fixed.write_text(cleaned, encoding="utf-8")
+            return converter.parse(str(fixed), forceSource=True)
+
+
 def load(path: Path) -> Score:
-    parsed = converter.parse(str(path), forceSource=True)
+    parsed = _parse(path)
     parts = list(parsed.parts) if isinstance(parsed, stream.Score) else [parsed]
     measures: list[Counter] = []
     by_part: dict[str, list[Counter]] = {}

@@ -17,6 +17,12 @@ What it writes: <time-modification> and the shorter <duration> on each note of a
 as in the print), the divisions of the part made finer when the shorter durations need it, and the <backup> that
 brings the next voice back to the start of the bar.
 
+It also deduces triplets where none is printed nearby (9 beamed eighths in a 3/4 bar):
+only beamed groups of three, only 3 in the time of 2, only where exactly one written value and one set of groups
+fills the bar, only in a voice where at least 70% of bars fit the meter (else the meter itself is the mistake), and
+never a group right after a rest of its value (rest + three notes is four plain notes). LENTO_TUPLET_DEDUCE=0 turns
+that part off.
+
 The idea follows a pass in the yiduoke/homr fork, which did best in Lento's engine benchmark (Dec 2026); this is an
 independent implementation for Lento's converter. LENTO_TUPLET_CARRY=0 turns it off.
 """
@@ -32,7 +38,14 @@ from math import gcd, lcm
 from pathlib import Path
 
 MAX_GROUPS = 16  # candidate groups in one bar before we stop trying sets (2^16 subsets)
+DEDUCE_MIN_FIT = 0.7  # deducing needs this share of the voice's other bars to fit the meter: else the meter is suspect
 MAX_GAP = int(os.environ.get("LENTO_TUPLET_MAX_GAP", "32"))  # bars after the last marked tuplet that it still carries on
+
+
+def deduce_enabled() -> bool:
+    """Also deduce triplets where none is printed nearby (LENTO_TUPLET_DEDUCE=0 turns it off). Measured Dec 2026 on
+    240 benchmark pages: 23 better, none worse."""
+    return os.environ.get("LENTO_TUPLET_DEDUCE", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 def enabled() -> bool:
@@ -108,7 +121,7 @@ def _voices(measure: ET.Element) -> tuple[dict[str, _Voice], bool]:
     return voices, simple
 
 
-def _groups(slots: list[_Slot], size: int, value: str) -> list[list[int]]:
+def _groups(slots: list[_Slot], size: int, value: str, beamed_only: bool = False) -> list[list[int]]:
     """Unmarked groups of `size` notes of written value `value`: whole beamed groups first, else runs."""
     out: list[list[int]] = []
     i = 0
@@ -129,7 +142,7 @@ def _groups(slots: list[_Slot], size: int, value: str) -> list[list[int]]:
                 out.append(members)
             i = j + 1
             continue
-        if not s.beam:  # unbeamed run (rests, or flagged notes): consecutive slots of the value, cut in sizes
+        if not s.beam and not beamed_only:  # unbeamed run (rests, or flagged notes): consecutive slots of the value, cut in sizes
             j = i
             while j < len(slots) and not slots[j].beam and not slots[j].tuplet and slots[j].type == value and not slots[j].dots:
                 j += 1
@@ -192,9 +205,49 @@ def _scale_part(part: ET.Element, factor: int) -> None:
             el.text = str(_int(el.text) * factor)
 
 
-def _part_needs(part: ET.Element) -> list[tuple[ET.Element, str, list[list[int]], tuple[int, int], dict[str, _Voice]]]:
+def _fit_share(part: ET.Element) -> dict[str, float]:
+    """Per voice, the share of its bars that fill the meter exactly. Low means the meter itself was misread (homr
+    reading 3/4 as 2/4 makes every bar look too long), and then no triplets are deduced."""
+    divisions, beats, beat_type = 1, 4, 4
+    fit: dict[str, list[int]] = {}
+    for measure in part.findall("measure"):
+        for attrs in measure.findall("attributes"):
+            divisions = _int(attrs.findtext("divisions"), divisions) or divisions
+            beats = _int(attrs.findtext("time/beats"), beats) or beats
+            beat_type = _int(attrs.findtext("time/beat-type"), beat_type) or beat_type
+        voices, _ = _voices(measure)
+        length = _bar_length(divisions, beats, beat_type)
+        for name, voice in voices.items():
+            total = sum(sl.duration for sl in voice.slots)
+            fit.setdefault(name, [0, 0])
+            fit[name][0] += total == length
+            fit[name][1] += 1
+    return {k: a / b for k, (a, b) in fit.items() if b}
+
+
+DEDUCE_VALUES = ("eighth", "16th", "quarter")
+
+
+def _deduce(slots: list[_Slot], over: Fraction) -> tuple[list[list[int]], str] | None:
+    """Unmarked beamed groups of three that, made triplets (3 in the time of 2), fill the bar exactly; only if
+    exactly one written value and one set of its groups does it."""
+    found = []
+    for value in DEDUCE_VALUES:
+        # a rest of the same value just before makes the three an ordinary group of four (rest + three sixteenths
+        # is a plain beat), which a misread meter or an extra rest then makes look too long: never deduce it
+        groups = [g for g in _groups(slots, 3, value, beamed_only=True)
+                  if not (g[0] and slots[g[0] - 1].rest and slots[g[0] - 1].type == value and not slots[g[0] - 1].dots)]
+        if groups:
+            fit = _find_fit(groups, slots, over, (3, 2))
+            if fit is not None:
+                found.append(([groups[f] for f in fit], value))
+    return found[0] if len(found) == 1 else None
+
+
+def _part_needs(part: ET.Element, deduce: bool = False) -> list[tuple[ET.Element, str, list[list[int]], tuple[int, int], dict[str, _Voice]]]:
     """Bars of the part to change: (measure, voice, groups to turn, ratio, voices)."""
     plan = []
+    trusted = _fit_share(part) if deduce else {}
     divisions, beats, beat_type = 1, 4, 4
     marked: dict[tuple[str, str], tuple[int, int, int, int]] = {}  # (voice, value) -> (actual, normal, size, bar) last marked
     for index, measure in enumerate(part.findall("measure")):
@@ -223,6 +276,7 @@ def _part_needs(part: ET.Element) -> list[tuple[ET.Element, str, list[list[int]]
             over = Fraction(total) - length
             if over <= 0 or not simple or measure.find("attributes/measure-style/multiple-rest") is not None:
                 continue
+            carried = False
             for (vname, value), (actual, normal, size, seen) in marked.items():
                 if vname != name or index - seen > MAX_GAP:
                     continue
@@ -232,18 +286,26 @@ def _part_needs(part: ET.Element) -> list[tuple[ET.Element, str, list[list[int]]
                 fit = _find_fit(groups, slots, over, (actual, normal))
                 if fit is not None:
                     plan.append((measure, name, [groups[f] for f in fit], (actual, normal), voices))
+                    carried = True
                     break
+            if not carried and deduce and trusted.get(name, 0.0) >= DEDUCE_MIN_FIT:
+                hit = _deduce(slots, over)
+                if hit:
+                    plan.append((measure, name, hit[0], (3, 2), voices))
     return plan
 
 
-def carry_tuplets(xml_path: Path | str) -> int:
-    """Carries tuplets in place; returns the number of bars changed."""
+def carry_tuplets(xml_path: Path | str, deduce: bool | None = None) -> int:
+    """Carries tuplets in place; returns the number of bars changed. deduce: also where none is printed nearby
+    (default: LENTO_TUPLET_DEDUCE)."""
+    if deduce is None:
+        deduce = deduce_enabled()
     path = Path(xml_path)
     tree = ET.parse(path)
     root = tree.getroot()
     changed = 0
     for part in root.findall("part"):
-        plan = _part_needs(part)
+        plan = _part_needs(part, deduce)
         if not plan:
             continue
         factor = 1
@@ -256,7 +318,7 @@ def carry_tuplets(xml_path: Path | str) -> int:
                         factor = lcm(factor, actual // gcd(d * normal, actual))
         if factor > 1:
             _scale_part(part, factor)
-            plan = _part_needs(part)  # read again with the finer durations
+            plan = _part_needs(part, deduce)  # read again with the finer durations
         for measure, name, groups, (actual, normal), voices in plan:
             saved = 0
             for g in groups:

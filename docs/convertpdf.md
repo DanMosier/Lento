@@ -32,7 +32,10 @@ flowchart LR
   rest as plain eighths, so those bars come out too long. `tuplets.py` turns such groups into triplets, but only in a
   bar that is too long, only after a marked triplet of the same shape earlier in that voice, and only where exactly
   one choice of groups makes the bar exactly full. It notes how many bars it changed in the quality report. The
-  engine benchmark (Dec 2026) found this was the main rhythm mistake left. `LENTO_TUPLET_CARRY=0` turns it off.
+  engine benchmark (Dec 2026) found this was the main rhythm mistake left. It also deduces triplets with no "3"
+  printed nearby (9 beamed eighths in a 3/4 bar), but only in beamed groups of three, only where the part's other
+  bars mostly fit the time signature, and never right after a rest of the same value. `LENTO_TUPLET_CARRY=0` turns
+  it all off; `LENTO_TUPLET_DEDUCE=0` only the deducing.
 - Before the quality check, `repair.py` fixes marks that start and never end (or end and never start): slurs,
   ties, octave lines (8va), hairpins, tuplet and volta brackets. homr never says when it misses half of one, and a
   single such slur could leave the score blank in the app. Broken ones are left out (a volta bracket is closed),
