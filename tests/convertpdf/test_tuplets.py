@@ -149,3 +149,13 @@ def test_deduce_needs_beamed_groups(tmp_path):
     flagged = "".join(note(s, 3) for s in "CDEFGABCD")  # unbeamed eighths: could be anything
     path = score(tmp_path, fits, fits, fits, flagged)
     assert carry_tuplets(path, deduce=True) == 0
+
+
+def test_no_deducing_three_after_a_rest_of_their_value(tmp_path):
+    # rest + three beamed sixteenths is a plain beat of four; Hensel's cello part read in 3/4 for 4/4 made those
+    # bars look too long, and deducing squeezed them into triplets (benchmark, Dec 2026)
+    fits = note("C", 12, "quarter") * 3
+    rest16 = note("C", 3, "16th", rest=True)
+    three = "".join(note(s, 3, "16th", beam=b) for s, b in zip("CDE", ("begin", "continue", "end")))
+    path = score(tmp_path, fits, fits, fits, (rest16 + three) * 4, divisions=12)
+    assert carry_tuplets(path, deduce=True) == 0

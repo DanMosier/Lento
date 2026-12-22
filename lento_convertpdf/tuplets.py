@@ -230,7 +230,10 @@ def _deduce(slots: list[_Slot], over: Fraction) -> tuple[list[list[int]], str] |
     exactly one written value and one set of its groups does it."""
     found = []
     for value in DEDUCE_VALUES:
-        groups = _groups(slots, 3, value, beamed_only=True)
+        # a rest of the same value just before makes the three an ordinary group of four (rest + three sixteenths
+        # is a plain beat), which a misread meter or an extra rest then makes look too long: never deduce it
+        groups = [g for g in _groups(slots, 3, value, beamed_only=True)
+                  if not (g[0] and slots[g[0] - 1].rest and slots[g[0] - 1].type == value and not slots[g[0] - 1].dots)]
         if groups:
             fit = _find_fit(groups, slots, over, (3, 2))
             if fit is not None:
