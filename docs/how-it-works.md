@@ -91,6 +91,7 @@ Who writes each file, and who reads it:
 | `requests/convert__<pdf name>.json` | App: Import and Library | PC: the watcher | "Please convert this PDF" |
 | `requests/failed__<pdf name>.json` | PC: the watcher | App: Import | A conversion that failed, with homr's reason |
 | `requests/_status.json` | PC: the watcher | App: Import | What the PC is doing now, its queue, a heartbeat and recent results |
+| `requests/_live_status.json` | PC: the watcher | App | Which Drive file has the same status sent straight to Drive (`drive_status.py`), without Drive for Desktop; the app shows the newer one |
 | `inbox/` | You, and the app's PDF splitter | The watcher (files each one in `pieces/` by itself), `lento-library add` | New downloads and split pieces waiting to be filed |
 
 The naming rule matters: **a MusicXML file sits beside its PDF with the same name.** That pairing is how Lento knows

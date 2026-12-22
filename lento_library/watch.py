@@ -102,6 +102,8 @@ class Status:
             self.path = lib.root / REQUESTS / STATUS
         self.lib = lib
         self.on_save = on_save  # the tray icon, fed the same data as the file
+        self.file_every = 0.0  # the launcher: at least this long between writes of the file, for Drive for Desktop
+        self._file_at: float | None = None  # when the file was last written (monotonic)
         self.lock = threading.RLock()  # keepalive() beats from another thread
         self.data: dict = {"format": "lento-watch", "version": 2, "pc": platform.node(), "interval_s": interval,
                            "beat_s": READY_EVERY, "results": []}
@@ -282,6 +284,19 @@ class Status:
                 self.save()
 
     def save(self) -> None:
+        self._save_file()
+        if self.on_save:
+            try:
+                self.on_save(self.data)
+            except Exception as e:  # the icon must never stop a conversion
+                print(f"tray icon: {e}", flush=True)
+
+    def _save_file(self) -> None:
+        t = time.monotonic()
+        if (self.file_every and self._file_at is not None and t - self._file_at < self.file_every
+                and self.data.get("state") not in ("stopped", "restarting")):
+            return
+        self._file_at = t
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(f"{self.path.stem}.{os.getpid()}.tmp") if self.lane else self.path.with_suffix(".tmp")
         try:
@@ -289,11 +304,6 @@ class Status:
             tmp.replace(self.path)
         except OSError as e:  # Drive for Desktop can hold the file for a moment; the next write catches up
             print(f"couldn't write {self.path.name}: {e}", flush=True)
-        if self.on_save:
-            try:
-                self.on_save(self.data)
-            except Exception as e:  # the icon must never stop a conversion
-                print(f"tray icon: {e}", flush=True)
 
     def result(self, pdf: str, ok: bool, seconds: float | None = None, error: str | None = None,
                cancelled: bool = False) -> None:

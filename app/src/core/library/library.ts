@@ -1,6 +1,6 @@
 /** A library folder in Google Drive: reads library.json and fetches files, keeping offline copies. */
 import { Drive, type DriveFile, type FileCache } from "./drive";
-import { LIVE_POINTER, PC_PAUSE, PC_REBUILD, PC_RESTART, cancelFileName, parseIndex, requestName, requestNameOf, type LibraryFile, type LibraryIndex, type PcStatus, type Piece } from "./model";
+import { LIVE_POINTER, LIVE_STATUS_POINTER, PC_PAUSE, PC_REBUILD, PC_RESTART, cancelFileName, parseIndex, requestName, requestNameOf, type LibraryFile, type LibraryIndex, type PcStatus, type Piece } from "./model";
 
 export const INDEX_KEY = "library.json";
 /** The PC watcher's log, in requests/ (written by lento_library/watch.py). */
@@ -244,9 +244,49 @@ export class DriveLibrary {
     const requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
     if (!requests) return null;
     this.ids.set("requests", requests);
+    const [main, live] = await Promise.allSettled([this.syncedStatus(requests), this.liveStatus(requests)]);
+    const b = live.status === "fulfilled" ? live.value : null;
+    if (main.status === "rejected") {
+      if (b) return b;
+      throw main.reason;
+    }
+    const a = main.value;
+    if (!a || !b) return a ?? b;
+    return Date.parse(b.heartbeat) > Date.parse(a.heartbeat) ? b : a;
+  }
+
+  private async statusFile(id: string): Promise<PcStatus> {
+    return JSON.parse(new TextDecoder().decode(await this.drive.download(id, true))) as PcStatus;
+  }
+
+  /** requests/_status.json, as Google Drive for Desktop last uploaded it: it can be hours behind. */
+  private async syncedStatus(requests: string): Promise<PcStatus | null> {
     const f = await this.drive.child(requests, "_status.json", true);
-    if (!f) return null;
-    return JSON.parse(new TextDecoder().decode(await this.drive.download(f.id, true))) as PcStatus;
+    return f ? this.statusFile(f.id) : null;
+  }
+
+  private liveStatusId = ""; // the status the PC uploads itself, once found (it keeps the same id)
+
+  /** The status the PC uploads itself once signed in, named in requests/_live_status.json; null without one. */
+  private async liveStatus(requests: string): Promise<PcStatus | null> {
+    if (this.liveStatusId) {
+      try {
+        return await this.statusFile(this.liveStatusId);
+      } catch {
+        this.liveStatusId = ""; // gone (made again under a new id): read the pointer again
+      }
+    }
+    try {
+      const pointer = await this.drive.child(requests, LIVE_STATUS_POINTER, true);
+      if (!pointer) return null;
+      const id = (JSON.parse(new TextDecoder().decode(await this.drive.download(pointer.id, true))) as { file_id?: unknown }).file_id;
+      if (typeof id !== "string" || !id) return null;
+      const s = await this.statusFile(id);
+      this.liveStatusId = id;
+      return s;
+    } catch {
+      return null; // no pointer, or it can't be read: requests/_status.json still works
+    }
   }
 
   /**

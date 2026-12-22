@@ -237,12 +237,15 @@ def _multipart(meta: dict, data: bytes) -> tuple[bytes, str]:
     return body, f"multipart/related; boundary={boundary}"
 
 
-def upload(data: bytes) -> dict:
-    """Puts `data` in the live index file on Drive (making its folder and file the first time) and checks Drive's
-    checksum against it, trying once more on a mismatch. Returns {"id", "md5", "modified", "seconds"}."""
+def upload(data: bytes, name: str = FILE_NAME, state_name: str = STATE) -> dict:
+    """Puts `data` in the live file `name` on Drive (making its folder and file the first time) and checks Drive's
+    checksum against it, trying once more on a mismatch. Returns {"id", "md5", "modified", "seconds"}. Each live file
+    keeps its Drive ids in its own `state_name`, as different processes upload them (drive_status.py)."""
     started = time.monotonic()
-    state_path = app_dir() / STATE
+    state_path = app_dir() / state_name
     state = _read(state_path)
+    if state_name != STATE and not state.get("folder_id"):  # share the folder library.json is in
+        state["folder_id"] = _read(app_dir() / STATE).get("folder_id")
     folder = state.get("folder_id")
     if not folder or not _exists(folder):
         meta = {"name": FOLDER_NAME, "mimeType": "application/vnd.google-apps.folder",
@@ -264,7 +267,7 @@ def upload(data: bytes) -> dict:
                     raise
                 file_id = None  # deleted in Drive: make it again
         if not file_id:
-            body, ctype = _multipart({"name": FILE_NAME, "parents": [folder], "mimeType": "application/json"}, data)
+            body, ctype = _multipart({"name": name, "parents": [folder], "mimeType": "application/json"}, data)
             got = _call("POST", f"{UPLOAD_URL}?uploadType=multipart&fields={fields}", body, ctype)
             state["file_id"] = got.get("id")
             _write(state_path, state)
@@ -274,14 +277,14 @@ def upload(data: bytes) -> dict:
     raise DriveError(f"Drive's copy doesn't match the PC's (checksum {got.get('md5Checksum')} instead of {want})")
 
 
-def write_pointer(requests_dir: Path, info: dict) -> None:
+def write_pointer(requests_dir: Path, info: dict, pointer: str = POINTER, name: str = FILE_NAME) -> None:
     """requests/_live_index.json: which Drive file the app should also look at. Rewritten only when the file
     changes (a new id), so Drive for Desktop has nothing to upload on ordinary rebuilds."""
-    path = requests_dir / POINTER
+    path = requests_dir / pointer
     if _read(path).get("file_id") == info["id"]:
         return
     requests_dir.mkdir(parents=True, exist_ok=True)
-    _write(path, {"format": "lento-live-index", "file_id": info["id"], "name": f"{FOLDER_NAME}/{FILE_NAME}"})
+    _write(path, {"format": "lento-live-index", "file_id": info["id"], "name": f"{FOLDER_NAME}/{name}"})
 
 
 def main_login(args) -> int:
