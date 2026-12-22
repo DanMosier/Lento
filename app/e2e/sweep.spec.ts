@@ -144,3 +144,19 @@ test("Every screen after a trip through all the others", async ({ page }) => {
     await expectNothingBlocking(page, `${screen} after visiting the others`);
   }
 });
+
+test("every box that folds open shows an arrow, down while it is open", async ({ page }) => {
+  await page.goto("/");
+  const bad = await page.evaluate(() => {
+    const arrow = (e: Element) => getComputedStyle(e, "::after").content;
+    return [...document.querySelectorAll("details")].flatMap((d) => {
+      const title = d.querySelector("summary")!;
+      d.open = false;
+      const shut = arrow(title);
+      d.open = true;
+      const open = arrow(title);
+      return /[▸▴]/.test(shut) && open.includes("▾") ? [] : [`${title.textContent}: ${shut} / ${open}`];
+    });
+  });
+  expect(bad).toEqual([]);
+});

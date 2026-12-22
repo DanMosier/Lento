@@ -329,6 +329,18 @@ main { padding-bottom: 40px; }
 .spots li { margin: 8px 0; }
 .spots button { margin-left: 10px; min-height: 36px; padding: 4px 10px; }
 details summary { cursor: pointer; margin-top: 12px; }
+/* Every box that folds open in place shows an arrow: down while it is open (tap to fold it away), sideways or up while
+   it is folded. The browser's own small triangle is lost on flex summaries, so all of them get this one instead.
+   Buttons that open a box get it from aria-expanded. The / "" keeps screen readers from reading the arrow out. */
+summary { display: flex; align-items: center; gap: 8px; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after, button[aria-expanded]:not(.rv-more-btn)::after {
+  content: "▸" / ""; flex: none; box-sizing: border-box; min-width: 28px; padding: 1px 6px; text-align: center;
+  border: 1px solid var(--line); border-radius: 999px; font-weight: 600; font-size: 0.9rem; line-height: 1.5; color: var(--accent);
+}
+details[open] > summary::after, button[aria-expanded="true"]:not(.rv-more-btn)::after { content: "▾" / ""; }
+button[aria-expanded]:not(.rv-more-btn)::after { min-width: 0; margin-left: 6px; padding: 0; border: none; line-height: 1; }
+.sp-parts-box > summary::after { content: none; } /* has its own Hide / Show */
 table { border-collapse: collapse; margin-top: 8px; width: 100%; max-width: 720px; font-size: 0.95rem; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 tr.slightly_off td:last-child { color: var(--slightly_off); }
@@ -440,7 +452,9 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .lib-empty { padding: 16px; color: var(--muted); }
 .lib-detail { border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(640px, calc(100vw - 32px)); max-height: 85dvh; background: var(--panel); color: var(--ink); }
 .lib-detail::backdrop { background: rgb(0 0 0 / 0.35); }
-.lib-detail-top { display: flex; justify-content: flex-end; position: sticky; top: 0; background: var(--panel); }
+.lib-detail-top { display: flex; justify-content: flex-end; position: sticky; top: 0; z-index: 3; background: var(--panel); }
+.lib-edit-bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 44px; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); }
+.lib-edit-hide { min-height: 40px; border: none; background: none; color: var(--accent); font-weight: 600; }
 .lib-detail-top button { min-width: 44px; min-height: 44px; border: none; background: none; font-size: 1.1rem; }
 .lib-detail #lib-detail-body { padding: 0 16px 16px; }
 .lib-detail .piece { border: none; padding: 0; list-style: none; }
@@ -587,6 +601,10 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .rv-fix { border-top: 1px solid var(--line); max-height: 40dvh; overflow: auto; padding: 0 max(10px, env(safe-area-inset-left)); }
 .rv-fix { flex: none; }
 .rv-fix summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
+/* docked at the bottom, so it opens upwards; its title bar stays in reach however far the fixes are scrolled */
+.rv-fix > summary { position: sticky; top: 0; z-index: 2; margin-top: 0; background: var(--bg); }
+.rv-fix > summary::after { content: "Show ▴" / "Show"; margin-left: auto; padding: 4px 12px; white-space: nowrap; }
+.rv-fix[open] > summary::after { content: "Hide ▾" / "Hide"; }
 .rv-fix-body { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding-bottom: 10px; }
 .rv-fix-body > label, .rv-fix-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .rv-fix-row { flex-basis: 100%; }
@@ -689,6 +707,9 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
    and the note, Edit, Drive and Flag for splitting fold away behind More. */
 @media (max-width: 760px), (max-height: 500px) {
   .rv-found { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .rv-found { position: relative; padding-right: 44px; }
+  .rv-found::after { content: "▸" / ""; position: absolute; top: 4px; right: 14px; font-weight: 600; font-size: 1rem; line-height: 1.2; color: var(--accent); }
+  .rv-found[data-open]::after { content: "▾" / ""; }
   .rv-found[data-open] { white-space: normal; max-height: 30dvh; overflow: auto; }
   .rv-play { flex-wrap: nowrap; gap: 6px; }
   .rv-play button { min-width: 0; padding-left: 10px; padding-right: 10px; white-space: nowrap; }
@@ -945,6 +966,7 @@ a.button { text-decoration: none; }
 #rv-flat, #rv-soundslice { white-space: nowrap; }
 /* Library › piece › Edit */
 .lib-edit { margin-top: 10px; padding: 12px 0 0; }
+.lib-edit[hidden] { display: none; }
 .lib-edit .org-field small { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .lib-edit .lib-use { min-height: 32px; }
 .lib-edit-note:empty { display: none; }

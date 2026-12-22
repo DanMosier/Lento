@@ -87,6 +87,29 @@ test("on a phone, More shows the note, Edit and Drive", async ({ page }, info) =
   await page.click("#rv-close");
 });
 
+test("the Fix box has a down arrow that folds it away, and keeps the fixes made", async ({ page }) => {
+  await page.click("#cv-tab-review");
+  await page.click(".cv-rv-open");
+  await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
+  const title = page.locator("#rv-fix summary");
+  const arrow = () => title.evaluate((e) => getComputedStyle(e, "::after").content);
+  expect(await arrow()).toContain("Show ▴");
+  await title.click();
+  expect(await arrow()).toContain("Hide ▾");
+  await page.click("#rv-key-go");
+  await expect(page.locator("#rv-fix-count")).toContainText("1 unsaved");
+  // the title bar stays in reach when the fixes are scrolled
+  await page.locator("#rv-undo").scrollIntoViewIfNeeded();
+  await expect(title).toBeInViewport();
+  await title.click();
+  await expect(page.locator("#rv-key-go")).toBeHidden();
+  await expect(page.locator("#rv-fix-count")).toContainText("1 unsaved");
+  await title.click();
+  await expect(page.locator("#rv-undo")).toBeEnabled();
+  await page.click("#rv-undo");
+  await page.click("#rv-close");
+});
+
 test("a fix in the Review window can be undone", async ({ page }) => {
   await page.click("#cv-tab-review");
   await page.click(".cv-rv-open");

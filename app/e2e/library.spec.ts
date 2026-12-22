@@ -214,8 +214,15 @@ test("Edit in a piece's window saves the details as a lock, so your PC's check n
   await expect(edit.locator(".lib-edit-note")).toContainText("Saved");
   const [req] = await sent(page);
   expect(req).toMatchObject({ step: "lock", pieces: { bach_suite: { year: "1720", level: "Advanced" } } });
-  await page.click("#lib-detail .lib-edit-btn"); // closes it again
-  await expect(edit).toHaveCount(0);
+  await page.click("#lib-detail .lib-edit-btn"); // folds it away
+  await expect(edit).toBeHidden();
+  await page.click("#lib-detail .lib-edit-btn");
+  await edit.locator('[data-field="year"]').fill("1721");
+  await edit.locator(".lib-edit-hide").click(); // so does the arrow on its title bar, wherever the box is scrolled
+  await expect(edit).toBeHidden();
+  await expect(page.locator("#lib-detail .lib-edit-btn")).toHaveAttribute("aria-expanded", "false");
+  await page.click("#lib-detail .lib-edit-btn");
+  await expect(edit.locator('[data-field="year"]')).toHaveValue("1721"); // folding keeps what was typed
 });
 
 test("Import data asks your PC to look the piece up, and what it found can be used", async ({ page }) => {
