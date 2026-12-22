@@ -78,6 +78,9 @@ export const PC_REBUILD = "_rebuild.json";
  */
 export const LIVE_POINTER = "_live_index.json";
 
+/** requests/_live_status.json: which Drive file holds the status the PC uploads itself (lento_library/drive_status.py). */
+export const LIVE_STATUS_POINTER = "_live_status.json";
+
 /** requests/_status.json, written by `lento-library watch` on the PC. */
 export interface PcStatus {
   /** A step that doesn't change the state, running now ("updating library.json: asked from the app"). */

@@ -113,7 +113,7 @@ describe("PC status and restart requests", () => {
     }) as typeof fetch;
     const lib = new DriveLibrary("ROOT", new Drive(async () => "token", fetcher), new MemoryCache());
     expect((await lib.pcStatus())!.pc).toBe("PC");
-    expect(caches.slice(-2)).toEqual(["no-store", "no-store"]); // the listing and the download
+    expect(caches.slice(-3)).toEqual(["no-store", "no-store", "no-store"]); // two listings and the download
     expect(urls.some((u) => u.includes("orderBy=modifiedTime+desc") && u.includes("_status.json"))).toBe(true);
 
     await lib.askPcRestart();
@@ -121,6 +121,33 @@ describe("PC status and restart requests", () => {
     const first = d.files["requests/_restart.json"].id;
     await lib.askPcRestart(); // asked again before the PC picked it up: the same file, updated
     expect(d.files["requests/_restart.json"].id).toBe(first);
+  });
+});
+
+describe("PC status the PC uploads itself", () => {
+  const status = (heartbeat: string) => JSON.stringify({ pc: "PC", state: "converting", heartbeat });
+  const at = (h: string) => `2026-12-22T${h}:00+00:00`;
+  const setup = () => {
+    const d = fakeDrive({
+      requests: { id: "R" },
+      "requests/_status.json": { id: "ST", body: status(at("00:40")) },
+      "requests/_live_status.json": { id: "PT", body: JSON.stringify({ file_id: "LIVE" }) },
+      "app/status.json": { id: "LIVE", body: status(at("03:35")) },
+    });
+    return { d, lib: new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache()) };
+  };
+
+  it("shows the newer heartbeat when Drive for Desktop is hours behind, and the synced one when that is newer", async () => {
+    const { d, lib } = setup();
+    expect((await lib.pcStatus())!.heartbeat).toBe(at("03:35"));
+    d.files["requests/_status.json"].body = status(at("04:00"));
+    expect((await lib.pcStatus())!.heartbeat).toBe(at("04:00"));
+  });
+
+  it("falls back to the synced one when the uploaded one can't be read", async () => {
+    const { d, lib } = setup();
+    d.files["requests/_live_status.json"].body = JSON.stringify({ file_id: "GONE" });
+    expect((await lib.pcStatus())!.heartbeat).toBe(at("00:40"));
   });
 });
 

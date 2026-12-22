@@ -7,7 +7,7 @@ stays small, and owns what there is one of:
 - the log: each lane's output comes to it through a pipe and goes into requests/_watch.log as one file, every line
   marked with its lane ("[Conversions] ...", "[Editing data] ..."), so nothing is written to the log twice at once;
 - requests/_status.json for the app, merged from the lanes' own status files (lanes.merge), with `lanes` giving
-  each lane's own line for Settings > Your PC;
+  each lane's own line for Settings > Your PC, and sent straight to Drive as well (drive_status.py);
 - the tray icon, fed the same merged status;
 - restarts: a lane that stops without being asked is started again (sooner the first time, then backing off if it
   keeps stopping); Restart PC watcher in the app restarts the quick lanes at once and the conversions once the PDF
@@ -28,10 +28,11 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from lento_library import lanes
+from lento_library import drive_status, lanes
 from lento_library.library import Library
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+STATUS_FILE_EVERY = 30.0  # seconds between writes of requests/_status.json: Drive for Desktop falls behind on a file that changes every few seconds
 LOOK_EVERY = 1.0  # seconds between the launcher's looks at its lanes
 QUIT_WAIT = 30.0  # seconds a lane gets to stop by itself after Quit before it is ended
 FIRST_RETRY = 5.0  # seconds before a lane that stopped unexpectedly is started again
@@ -136,7 +137,15 @@ def launch(lib: Library, child_args: list[str], interval: float = 30, stop: thre
         sys.stdout = watch.LiveConsole(sys.stdout)
     started = time.time()
     caught = watch.record_crashes()
-    status = watch.Status(lib, interval, on_status)
+    uploader = drive_status.StatusUploader(lib.root / watch.REQUESTS)
+
+    def saved(data: dict) -> None:
+        uploader.offer(data)
+        if on_status:
+            on_status(data)
+
+    status = watch.Status(lib, interval, saved)
+    status.file_every = STATUS_FILE_EVERY
     note = watch.last_run_note(status.previous)
     if note:
         print(note, flush=True)
@@ -263,6 +272,7 @@ def launch(lib: Library, child_args: list[str], interval: float = 30, stop: thre
                     print(f"restarting the launcher: {restarting}", flush=True)
                     publish(force=True)
                     status.write("restarting", [], restarting)
+                    uploader.close()
                     if on_status:
                         on_status({"state": "restarting", "update": restarting})
                     return watch.RESTART
@@ -288,6 +298,7 @@ def launch(lib: Library, child_args: list[str], interval: float = 30, stop: thre
         if p.proc is not None:
             p.finished()
     status.write("stopped", [])
+    uploader.close()
     print("stopped", flush=True)
     if isinstance(sys.stdout, watch.LiveConsole):
         sys.stdout = sys.stdout.out
