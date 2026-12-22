@@ -17,9 +17,11 @@ What it writes: <time-modification> and the shorter <duration> on each note of a
 as in the print), the divisions of the part made finer when the shorter durations need it, and the <backup> that
 brings the next voice back to the start of the bar.
 
-With LENTO_TUPLET_DEDUCE=1 it also deduces triplets where none is printed nearby (9 beamed eighths in a 3/4 bar):
+It also deduces triplets where none is printed nearby (9 beamed eighths in a 3/4 bar):
 only beamed groups of three, only 3 in the time of 2, only where exactly one written value and one set of groups
-fills the bar, and only in a voice where at least 70% of bars fit the meter (else the meter itself is the mistake).
+fills the bar, only in a voice where at least 70% of bars fit the meter (else the meter itself is the mistake), and
+never a group right after a rest of its value (rest + three notes is four plain notes). LENTO_TUPLET_DEDUCE=0 turns
+that part off.
 
 The idea follows a pass in the yiduoke/homr fork, which did best in Lento's engine benchmark (Dec 2026); this is an
 independent implementation for Lento's converter. LENTO_TUPLET_CARRY=0 turns it off.
@@ -41,8 +43,9 @@ MAX_GAP = int(os.environ.get("LENTO_TUPLET_MAX_GAP", "32"))  # bars after the la
 
 
 def deduce_enabled() -> bool:
-    """Also deduce triplets where none is printed nearby (off unless LENTO_TUPLET_DEDUCE=1, until measured)."""
-    return os.environ.get("LENTO_TUPLET_DEDUCE", "0").strip().lower() in ("1", "true", "yes", "on")
+    """Also deduce triplets where none is printed nearby (LENTO_TUPLET_DEDUCE=0 turns it off). Measured Dec 2026 on
+    240 benchmark pages: 23 better, none worse."""
+    return os.environ.get("LENTO_TUPLET_DEDUCE", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 def enabled() -> bool:

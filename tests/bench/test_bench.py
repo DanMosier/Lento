@@ -350,3 +350,15 @@ def test_replay_scores_a_fix_on_saved_readings(tmp_path):
     text = replay("r", "eng", ["none", "carry", "carry+deduce"], bench, log=lambda _: None)
     assert "| none | 2 | 1.000" in text and "| carry | 2 | 1.000 | +0.000" in text
     assert (bench / "runs" / "r" / "replay-eng.md").is_file()
+
+
+def test_empty_beat_unit_from_musescore_is_skipped(tmp_path):
+    from lento_bench.compare import load
+
+    text = WALTZ.with_suffix(".musicxml").read_text(encoding="utf-8")
+    first = text.index("<note")
+    broken = text[:first] + ('<direction><direction-type><metronome><beat-unit/><per-minute>60</per-minute>'
+                             '</metronome></direction-type></direction>') + text[first:]
+    path = tmp_path / "broken.musicxml"
+    path.write_text(broken, encoding="utf-8")
+    assert load(path).notes == load(WALTZ.with_suffix(".musicxml")).notes
