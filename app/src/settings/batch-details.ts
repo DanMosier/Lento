@@ -195,12 +195,13 @@ function row(it: ReviewItem, pieces: Piece[], asked: string | undefined, count: 
   };
   let panel: HTMLElement | null = null;
   const open = button("Open", () => void toggle(), "primary");
+  open.setAttribute("aria-expanded", "false");
   const skip = button("Skip", take);
   async function toggle(): Promise<void> {
     if (panel) {
-      panel.remove();
-      panel = null;
-      open.textContent = "Open";
+      panel.hidden = !panel.hidden; // folded, not thrown away: what was typed stays
+      open.textContent = panel.hidden ? "Open" : "Close";
+      open.setAttribute("aria-expanded", String(!panel.hidden));
       return;
     }
     open.disabled = true;
@@ -210,6 +211,7 @@ function row(it: ReviewItem, pieces: Piece[], asked: string | undefined, count: 
       panel = editPanel(it.piece, { refresh: take, pieces: () => pieces }, it.check);
       li.append(panel);
       open.textContent = "Close";
+      open.setAttribute("aria-expanded", "true");
     } catch (e) {
       say(`Couldn't open it: ${(e as Error).message}`, "error");
     } finally {

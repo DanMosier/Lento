@@ -46,13 +46,16 @@ export function workWindow(v: WorkView, host: WorksHost): HTMLElement {
   const acts = el("div", "", "lib-list-actions");
   const s = btn(fav ? "★ Favorite" : "☆ Favorite", () => host.toggleFavorite(), "lib-fav-btn", fav ? "Remove the work from favorites" : "Add the whole work to favorites");
   s.setAttribute("aria-pressed", String(fav));
+  const rename = btn("Rename", () => {
+    form.hidden = !form.hidden;
+    rename.setAttribute("aria-expanded", String(!form.hidden));
+    if (!form.hidden) title.focus();
+  });
+  rename.setAttribute("aria-expanded", "false");
   acts.append(
     s,
     btn("Edit all movements", () => host.editAll(v.movements), "", "Change composer, opus, year and more for every movement at once"),
-    btn("Rename", () => {
-      form.hidden = !form.hidden;
-      if (!form.hidden) title.focus();
-    }),
+    rename,
     btn("Ungroup", () => void (ask.hidden = false), "", "Make the movements pieces of their own again (nothing is deleted)"),
   );
 

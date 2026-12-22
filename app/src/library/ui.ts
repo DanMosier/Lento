@@ -427,9 +427,11 @@ function listActions(p: Piece): HTMLElement {
   row.append(s);
   const yt = parseYouTube(p.youtube);
   if (yt) row.append(button(hearLabel(yt), "lib-yt-btn", () => openYouTube(yt), "Open this piece's recording on YouTube (set it in Edit)"));
+  const edit = button("Edit", "lib-edit-btn", (b) => void toggleEdit(p, b), "Edit this piece's details, look it up online, or delete its files");
+  edit.setAttribute("aria-expanded", "false"); // shows the fold arrow
   row.append(
     button("Open in Drive", "lib-drive-btn", () => void openFolder(p), "Open this piece's folder in Google Drive, to change or add its files"),
-    button("Edit", "lib-edit-btn", (b) => void toggleEdit(p, b), "Edit this piece's details, look it up online, or delete its files"),
+    edit,
   );
   const sets = setlists(currentLists(), "name");
   const pick = el("select", undefined, "lib-add-set");
@@ -621,12 +623,21 @@ ui.selFind.addEventListener("click", async () => {
 
 /** Opens or closes the piece's Edit panel (its code loads the first time, so the Library itself stays as light). */
 async function toggleEdit(p: Piece, b: HTMLButtonElement): Promise<void> {
-  const shown = ui.detailBody.querySelector(".lib-edit");
-  b.setAttribute("aria-expanded", String(!shown));
-  if (shown) return shown.remove();
+  const made = ui.detailBody.querySelector<HTMLElement>(".lib-edit");
+  const show = !made || made.hidden;
+  b.setAttribute("aria-expanded", String(show));
+  if (made) {
+    made.hidden = !show; // folded, not thrown away: what was typed is still there when it opens again
+    if (show) made.scrollIntoView({ block: "nearest" });
+    return;
+  }
   const { editPanel } = await import("./edit");
   if (open?.id !== p.id) return;
   const box = editPanel(p, { refresh: () => void checkForUpdate(), pieces: () => index?.pieces ?? [] });
+  // the box is taller than the window, so it has its own title bar that stays in reach, with a down arrow to fold it
+  const bar = el("div", undefined, "lib-edit-bar");
+  bar.append(el("strong", "Edit"), button("Hide ▾", "lib-edit-hide", () => void toggleEdit(p, b).then(() => b.focus()), "Fold the Edit box away"));
+  box.prepend(bar);
   ui.detailBody.querySelector(".lib-facts")?.after(box);
   box.scrollIntoView({ block: "nearest" });
 }
