@@ -32,7 +32,7 @@ from lento_library import drive_status, lanes
 from lento_library.library import Library
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-STATUS_FILE_EVERY = 30.0  # seconds between writes of requests/_status.json: more often, Drive for Desktop never uploads it
+STATUS_FILE_EVERY = 30.0  # seconds between writes of requests/_status.json: Drive for Desktop falls behind on a file that changes every few seconds
 LOOK_EVERY = 1.0  # seconds between the launcher's looks at its lanes
 QUIT_WAIT = 30.0  # seconds a lane gets to stop by itself after Quit before it is ended
 FIRST_RETRY = 5.0  # seconds before a lane that stopped unexpectedly is started again
