@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { ALL, MODES, TYPES, makeExercise } from "../src/exercises/catalog";
+import { PATTERNS, RANDOM } from "../src/exercises/longtones";
 import { keysFor } from "../src/exercises/music";
 
 /** Bars as [measure number, sum of note durations (not chord tones), divisions]. */
@@ -63,6 +64,23 @@ describe("spelling", () => {
   });
 });
 
+describe("scale and arpeggio together", () => {
+  test("has the scale, then the arpeggio, of the one key", () => {
+    const ex = makeExercise("both2", "major", "d");
+    expect(ex.title).toBe("D Major Scale and Arpeggio, Two Octaves");
+    expect(pitches(ex.xml)).toEqual([...pitches(makeExercise("scale2", "major", "d").xml), ...pitches(makeExercise("arpeggio2", "major", "d").xml)]);
+    expect(ex.xml).toContain("D major scale</words>");
+    expect(ex.xml).toContain("D major arpeggio</words>");
+    expect(ex.xml.match(/<key>/g)).toHaveLength(1);
+  });
+  test("all twelve keys", () => {
+    const ex = makeExercise("both3", "melodic", ALL);
+    expect(ex.title).toBe("Circle of Fifths: Three-Octave Melodic Minor Scales and Arpeggios");
+    expect(ex.xml.match(/<key>/g)).toHaveLength(12);
+    expect(ex.xml.match(/<words /g)).toHaveLength(24);
+  });
+});
+
 describe("Galamian day", () => {
   test("a minor day turns to its relative major in part 3", () => {
     const xml = makeExercise("galamian", "harmonic", "e-flat").xml;
@@ -79,5 +97,63 @@ describe("Galamian day", () => {
   });
   test("can't be made for all keys at once", () => {
     expect(() => makeExercise("galamian", "major", ALL)).toThrow();
+  });
+});
+
+describe("long tones", () => {
+  const long = (pattern: string, seed = 0, mode: "major" | "melodic" = "major", key = "g") => makeExercise("longtones", mode, key, pattern, seed);
+  const check = (xml: string) => {
+    for (const bar of bars(xml)) expect(bar.total, `bar ${bar.n}`).toBe(4 * bar.div);
+    expect(new DOMParser().parseFromString(xml, "application/xml").querySelector("parsererror")).toBeNull();
+    const count = (re: RegExp) => (xml.match(re) ?? []).length;
+    expect(count(/<tied type="start"/g)).toBe(count(/<tied type="stop"/g));
+    expect(count(/<slur type="start"/g)).toBe(count(/<slur type="stop"/g));
+    expect(count(/<wedge type="(crescendo|diminuendo)"/g)).toBe(count(/<wedge type="stop"/g));
+  };
+  for (const p of PATTERNS)
+    test(`${p.id} is well formed in every key and lasts 1 to 5 minutes at 60`, () => {
+      for (const m of MODES)
+        for (const k of keysFor(m)) {
+          const { xml } = makeExercise("longtones", m, k.id, p.id, 1234);
+          check(xml);
+          const seconds = bars(xml).length * 4;
+          expect(seconds).toBeGreaterThanOrEqual(50);
+          expect(seconds).toBeLessThanOrEqual(300);
+        }
+    });
+  test("200 random patterns are well formed and differ from each other", () => {
+    const seen = new Set<string>();
+    for (let seed = 1000; seed < 1200; seed++) {
+      const ex = long(RANDOM, seed);
+      check(ex.xml);
+      expect(ex.sections).toHaveLength(4);
+      seen.add(ex.xml.replace(/<work-title>.*?<\/work-title>/, ""));
+    }
+    expect(seen.size).toBeGreaterThan(195);
+  });
+  test("a random pattern's number gives the same music again", () => {
+    expect(long(RANDOM, 4821).xml).toBe(long(RANDOM, 4821).xml);
+    expect(long(RANDOM, 4821).title).toBe("Long Tones 4821, G Major");
+  });
+  test("8-beat waves grow through a down bow and fade through an up bow, with each hairpin inside its bar", () => {
+    const xml = long("waves").xml;
+    const second = xml.slice(xml.indexOf("2. Waves"));
+    const marks = [...second.matchAll(/<dynamics><(\w+)\/>|<wedge type="(\w+)"/g)].map((m) => m[1] ?? m[2]);
+    expect(marks.slice(0, 12)).toEqual(["p", "crescendo", "stop", "mf", "crescendo", "stop", "f", "diminuendo", "stop", "mf", "diminuendo", "stop"]);
+    for (const [, , body] of xml.matchAll(/<measure number="(\d+)">([\s\S]*?)<\/measure>/g))
+      expect((body.match(/type="(crescendo|diminuendo)"/g) ?? []).length).toBe((body.match(/<wedge type="stop"/g) ?? []).length);
+  });
+  test("bows alternate, starting down", () => {
+    const bows = [...long("scale").xml.matchAll(/<(up|down)-bow\/>/g)].map((m) => m[1]);
+    expect(bows.slice(0, 4)).toEqual(["down", "up", "down", "up"]);
+    expect(bows).toHaveLength(30);
+  });
+  test("melodic minor goes up raised and comes down natural", () => {
+    const p = pitches(long("scale", 0, "melodic", "a").xml).slice(0, 15);
+    expect(p).toEqual(["A2", "B2", "C3", "D3", "E3", "F#3", "G#3", "A3", "G3", "F3", "E3", "D3", "C3", "B2", "A2"]);
+  });
+  test("titles", () => {
+    expect(long("waves").title).toBe("Long Tones in G Major: Crescendo and Diminuendo");
+    expect(long("open").title).toBe("Long Tones: Open Strings");
   });
 });
