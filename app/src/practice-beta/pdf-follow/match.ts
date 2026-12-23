@@ -33,11 +33,18 @@ export interface BarPlace {
   lead: number;
 }
 
+/** How many of a bar's note heads the page has, and how many there are. */
+export interface Seen {
+  found: number;
+  heads: number;
+}
+
 const LEAD = 6; // staff spaces a clef and key take at the start of a line
 const SKIP_LINE = 5; // a line of music with nothing of the score on it (another piece, an example)
 const LOST_BAR = 1.6; // a bar of the score that is nowhere on the PDF
 const JOINED = 2.6; // two bars of the score with no barline between them on the PDF
 const NOT_HINTED = 0.5; // a line starting where the file says none does
+const WRONG_NOTES = 4; // a bar whose notes the page doesn't have, where the match puts it
 const BEAM = 14; // readings this much worse than the best so far are dropped
 
 interface Seg {
@@ -54,8 +61,12 @@ interface Reading {
   segs: Seg[];
 }
 
+/** What the notes said against bars put in certain boxes of a line: by `boxKey`. */
+type Wrong = Map<string, number>;
+const boxKey = (bar: number, left: number, right: number): string => `${bar} ${left} ${right}`;
+
 /** Readings of one line that start at bar `i`, by the bar after its last one. */
-function readLine(l: Line, bars: Bar[], i: number, unit: number): Map<number, Reading> {
+function readLine(l: Line, bars: Bar[], i: number, unit: number, wrong: Wrong | undefined): Map<number, Reading> {
   const sp = l.space;
   // where a bar may begin or end: the line's two ends and every stroke
   const xs = [l.left];
@@ -102,7 +113,7 @@ function readLine(l: Line, bars: Bar[], i: number, unit: number): Map<number, Re
           if (!old || cost < old.cost) cells[m].set(to, { cost, prev: [k, bar], seg: { from: bar, count, left: xs[k], right: xs[m], joined, against } });
         };
         if (bar < bars.length) {
-          put(1, base + fit(px, bars[bar].weight, first));
+          put(1, base + fit(px, bars[bar].weight, first) + (wrong?.get(boxKey(bar, xs[k], xs[m])) ?? 0));
           if (bars[bar].rest) {
             for (let c = 2; bar + c <= bars.length && bars[bar + c - 1].rest; c++) {
               // stopping short of the run's end is possible (a rehearsal letter splits it) but less likely
@@ -142,8 +153,11 @@ function readLine(l: Line, bars: Bar[], i: number, unit: number): Map<number, Re
 /**
  * Where each bar is, or null for one that isn't on the PDF. Empty when the PDF and the score don't seem to be the same music
  * (or the PDF has no staves that can be seen).
+ *
+ * `check` says how many of a bar's notes the page has in a box. Bars of even length can fit the barlines just as well one
+ * bar on, and only the notes tell: where they are wrong, the match is made again with that held against it.
  */
-export function matchBars(bars: Bar[], lines: Line[]): (BarPlace | null)[] {
+export function matchBars(bars: Bar[], lines: Line[], check?: (bar: number, place: BarPlace) => Seen): (BarPlace | null)[] {
   if (!bars.length || !lines.length) return [];
   // a lone staff among fuller ones (the piano resting) still counts; tiny lines of a preface don't
   const width = (l: Line) => l.right - l.left - LEAD * l.space;
@@ -154,6 +168,15 @@ export function matchBars(bars: Bar[], lines: Line[]): (BarPlace | null)[] {
 
   type State = { cost: number; from: number; reading: Reading | null };
   let table: Map<number, State>[] = [];
+  const wrong: Wrong[] = [];
+  const kept = new Map<string, Map<number, Reading>>(); // a line's readings stay good until something new is known of it
+  const readings = (line: number, bar: number): Map<number, Reading> => {
+    const key = `${line} ${bar} ${unit} ${wrong[line]?.size ?? 0}`;
+    let r = kept.get(key);
+    if (!r) kept.set(key, (r = readLine(lines[line], bars, bar, unit, wrong[line])));
+    return r;
+  };
+  let least = Infinity; // what the last run's best match costs
   const run = (): number => {
     table = [new Map([[0, { cost: 0, from: -1, reading: null }]])];
     lines.forEach((l, s) => {
@@ -169,12 +192,12 @@ export function matchBars(bars: Bar[], lines: Line[]): (BarPlace | null)[] {
         put(bar, { cost: st.cost + SKIP_LINE, from: bar, reading: null });
         if (bar >= bars.length) continue;
         const hint = hinted && bar > 0 && !bars[bar].newLine ? NOT_HINTED : 0;
-        for (const [to, r] of readLine(l, bars, bar, unit)) put(to, { cost: st.cost + hint + r.cost, from: bar, reading: r });
+        for (const [to, r] of readings(s, bar)) put(to, { cost: st.cost + hint + r.cost, from: bar, reading: r });
       }
       table.push(next);
     });
     let end = 0;
-    let least = Infinity;
+    least = Infinity;
     for (const [bar, st] of table[lines.length]) {
       const cost = st.cost + (bars.length - bar) * LOST_BAR;
       if (cost < least) [least, end] = [cost, bar];
@@ -202,18 +225,60 @@ export function matchBars(bars: Bar[], lines: Line[]): (BarPlace | null)[] {
     found = trace(run());
   }
 
+  const placeOf = (line: number, g: Seg, k: number, one: boolean): BarPlace => {
+    const l = lines[line];
+    return { page: l.page, top: l.top, bottom: l.bottom, left: one ? g.left : l.left, right: one ? g.right : l.right, sure: one, line, first: one ? g.from : k, count: one ? g.count : 1, lead: one && g.left === l.left ? Math.min(LEAD * l.space, (g.right - g.left) * 0.4) : 0 };
+  };
+
+  const looked = new Map<string, Seen>();
+  if (check) {
+    const look = (line: number, g: Seg, bar: number): { seen: Seen; cost: number; isNew: boolean } => {
+      const box = boxKey(bar, g.left, g.right);
+      let seen = looked.get(`${line} ${box}`);
+      const isNew = !seen;
+      if (!seen) looked.set(`${line} ${box}`, (seen = check(bar, placeOf(line, { ...g, from: bar, count: 1 }, bar, true))));
+      const cost = seen.heads ? WRONG_NOTES * Math.min(1, seen.heads / 4) * Math.max(0, 0.75 - seen.found / seen.heads) : 0;
+      if (isNew && cost > 0) (wrong[line] ??= new Map()).set(box, cost);
+      return { seen, cost: isNew ? cost : 0, isNew };
+    };
+    let best = { cost: Infinity, found };
+    for (let turn = 0; turn < 10; turn++) {
+      if (turn) found = trace(run());
+      let cost = least;
+      let news = false;
+      for (const { line, reading } of found)
+        for (const g of reading.segs) {
+          if (g.count > 1) continue;
+          const got = look(line, g, g.from);
+          cost += got.cost;
+          news ||= got.isNew;
+          // not this bar: see at once whether one next to it fits better
+          if (got.cost > 0.5) for (const d of [-2, -1, 1, 2]) if (bars[g.from + d]) look(line, g, g.from + d);
+        }
+      if (cost < best.cost) best = { cost, found };
+      if (!news) break;
+    }
+    found = best.found;
+  }
+  /** The share of a line's notes that are on the page, or null when there are too few to say. */
+  const share = (f: { line: number; reading: Reading }): number | null => {
+    const s = f.reading.segs.flatMap((g) => looked.get(`${f.line} ${boxKey(g.from, g.left, g.right)}`) ?? []);
+    const heads = s.reduce((n, x) => n + x.heads, 0);
+    return heads < 6 ? null : s.reduce((n, x) => n + x.found, 0) / heads;
+  };
+  const shares = found.flatMap((f) => share(f) ?? []).sort((a, b) => a - b);
+  const usual = shares[shares.length >> 1] ?? 0;
+
   const out: (BarPlace | null)[] = bars.map(() => null);
   let good = 0;
   for (const { line, reading } of found) {
-    const l = lines[line];
     const against = reading.segs.reduce((m, g) => m + g.against + (g.joined ? 1 : 0), 0);
-    const sure = against <= 0.5 + 0.35 * reading.segs.length && reading.cost <= 3 + reading.segs.length;
+    const notes = share({ line, reading });
+    // the notes settle it either way; in a file whose notes are wrong all through, they say nothing
+    const sure = notes !== null && notes >= 0.85 ? true : notes !== null && usual >= 0.7 && notes < 0.6 ? false : against <= 0.5 + 0.35 * reading.segs.length && reading.cost <= 3 + reading.segs.length;
     if (sure) good++;
     for (const g of reading.segs)
-      for (let k = g.from; k < g.from + g.count; k++) {
-        const one = sure && !g.joined;
-        out[k] = { page: l.page, top: l.top, bottom: l.bottom, left: one ? g.left : l.left, right: one ? g.right : l.right, sure: one, line, first: one ? g.from : k, count: one ? g.count : 1, lead: one && g.left === l.left ? Math.min(LEAD * l.space, (g.right - g.left) * 0.4) : 0 };
-      }
+      for (let k = g.from; k < g.from + g.count; k++) out[k] = placeOf(line, g, k, sure && !g.joined);
   }
   return good * 4 < found.length || !found.length ? [] : out;
 }

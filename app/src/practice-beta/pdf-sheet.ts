@@ -7,8 +7,11 @@ import { measureAt } from "../core/tap";
 import { openDoc, type PdfDoc } from "../core/pdf";
 import { PdfPages } from "../core/pdf-pages";
 import type { BarPlace } from "./pdf-follow/match";
-import { readBars } from "./pdf-follow/read-bars";
+import type { Spot } from "./pdf-follow/place-notes";
+import { readPdf } from "./pdf-follow/read-bars";
 import { scoreBars } from "./pdf-follow/score-bars";
+import { scoreNotes } from "./pdf-follow/score-notes";
+import { noteDrawing } from "./note-overlay";
 
 /** Where a beat is: the bar (or multi-bar rest, or line) to highlight, and how far across the page the music is. */
 export function spotAt(places: (BarPlace | null)[], starts: number[], end: number, beat: number): { place: BarPlace; x: number | null } | null {
@@ -47,6 +50,7 @@ export interface PdfSource {
   load: () => Promise<ArrayBuffer>;
   data?: ArrayBuffer;
   places?: (BarPlace | null)[];
+  notes?: Spot[][]; // by page
 }
 
 export interface PdfScore {
@@ -61,6 +65,8 @@ export class PdfSheet {
   private closed = false;
   private bar: BarPlace | null = null;
   private beat: number | null = null;
+  private notes: Spot[][] | null = null;
+  private withNotes = false;
 
   /** `say` tells the player how it's going; `covered` is how much of the top of the screen the controls take. */
   constructor(private box: HTMLElement, private score: PdfScore, private say: (text: string) => void, private covered: () => number) {}
@@ -76,19 +82,35 @@ export class PdfSheet {
   }
 
   private async find(doc: PdfDoc, from: PdfSource): Promise<void> {
-    if (!from.places) this.say("Finding the bars on the PDF…");
-    try {
-      const places = from.places ?? (await readBars(doc, scoreBars(this.score.doc), () => this.closed));
-      if (!places || this.closed) return;
+    const onBars = (places: (BarPlace | null)[]) => {
       this.places = from.places = places;
       this.box.dataset.bars = String(places.filter(Boolean).length);
-      if (!places.length) this.say("Couldn't match this PDF to the score, so it can't follow along. You can still play and read.");
-      else if (places.some((p) => p && !p.sure)) this.say("Ready. Where a bar is hard to make out on the PDF, the whole line is highlighted.");
-      else this.say("Ready. Press Play, or tap a bar to play from it.");
+      this.report();
       if (this.beat !== null) this.show(this.beat);
+    };
+    try {
+      if (from.places && from.notes) onBars(from.places);
+      else {
+        this.say("Finding the bars on the PDF…");
+        from.notes = (await readPdf(doc, scoreBars(this.score.doc), await scoreNotes(this.score.doc), () => this.closed, onBars)) ?? undefined;
+      }
+      if (this.closed || !from.notes) return;
+      this.notes = from.notes;
+      if (this.withNotes) this.drawNotes();
     } catch (e) {
       if (!this.closed) this.say(`Couldn't find the bars on the PDF: ${(e as Error).message}`);
     }
+  }
+
+  private report(): void {
+    const { places, notes } = this;
+    if (!places.length) return this.say("Couldn't match this PDF to the score, so it can't follow along. You can still play and read.");
+    const unsure = places.some((p) => !p?.sure);
+    if (this.withNotes && notes) {
+      const all = notes.flat();
+      const missing = all.filter((s) => !s.onPage).length;
+      this.say((missing ? `${missing} of ${all.length} notes are circled: the PDF seems to have something else there.` : `All ${all.length} notes are on the PDF.`) + (unsure ? " Bars that are hard to make out have no notes drawn." : ""));
+    } else this.say(unsure ? "Ready. Where a bar is hard to make out on the PDF, the whole line is highlighted." : "Ready. Press Play, or tap a bar to play from it.");
   }
 
   /** Shows where `beat` is. Called on every frame while playing. */
@@ -106,7 +128,32 @@ export class PdfSheet {
     this.pages?.moveTo(at.x);
   }
 
+  /** Shows the MusicXML's notes over the pages, or takes them away. */
+  showNotes(on: boolean): void {
+    this.withNotes = on;
+    this.box.classList.toggle("with-notes", on);
+    if (on && this.notes) this.drawNotes();
+    else if (this.places.length) this.report();
+  }
+
+  private drawNotes(): void {
+    if (!this.box.querySelector(".pdf-notes"))
+      this.notes?.forEach((spots, i) => {
+        const page = this.box.children[i];
+        const r = page.getBoundingClientRect();
+        if (spots.length) page.append(noteDrawing(spots, r.width / Math.max(1, r.height)));
+      });
+    this.report();
+  }
+
+  /** Writes how far it is through a rest above the highlight ("" for nothing). */
+  count(text: string): void {
+    const bar = this.box.querySelector<HTMLElement>(".pdf-bar");
+    if (bar && (bar.dataset.count ?? "") !== text) bar.dataset.count = text;
+  }
+
   hide(): void {
+    this.count("");
     this.beat = null;
     this.bar = null;
     this.pages?.unmark();
@@ -132,6 +179,7 @@ export class PdfSheet {
   close(): void {
     this.closed = true;
     this.pages?.close();
+    this.box.classList.remove("with-notes");
     delete this.box.dataset.bars;
   }
 }

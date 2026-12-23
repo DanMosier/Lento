@@ -132,9 +132,8 @@ test("tap along once, and the score follows the video, jumps it and loops it", a
 
   // a tap on the first note jumps the video to it
   await page.uncheck("#live-loop");
-  await page.locator("#live-sheet svg").first().scrollIntoViewIfNeeded();
-  const sheet = (await page.locator("#live-sheet").boundingBox())!;
-  await page.mouse.click(sheet.x + m1!.x + 6, sheet.y + m1!.y + 20);
+  // clicked through the sheet, which waits until the page has stopped scrolling after the cursor
+  await page.locator("#live-sheet").click({ position: { x: m1!.x + 6, y: m1!.y + 20 } });
   await expect(page.locator("#live-play")).toHaveText("Pause");
   expect(await videoTime(page)).toBeLessThan(13.9);
 });
