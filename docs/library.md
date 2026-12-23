@@ -495,7 +495,7 @@ the app finds the folder holding `library.json` and `pieces/` by itself and reme
 type; to use a different folder, paste its link in Settings first. Or open `https://danmosier.github.io/Lento/?library=<folder link>` once on each device, which saves the
 folder, and press Connect in Settings. After that, **Refresh** in the Library or Import screen picks up a new `library.json`.
 
-- The **Library** is a table: title, composer, genre / era, year, instrumentation, level, key, technique, number of
+- The **Library** is a table: title, opus, composer, genre / era, year, instrumentation, level, key, number of
   PDFs and whether there is MusicXML. Tap a column heading to sort by it (again to reverse); the menus above filter
   by genre, instrumentation, level, technique and MusicXML, and the search box looks in every column. On a phone,
   swipe the table sideways; the title stays put. Tap a piece to open its details and editions.

@@ -182,6 +182,7 @@ ui.table.style.setProperty("--cols", COLUMNS.map((c, i) => (i ? `${c.width}px` :
 // a fixed row size lets the browser lay out each row on its own (see contain in style.css)
 ui.table.style.setProperty("--roww", `calc(min(${COLUMNS[0].width}px, 44vw) + ${COLUMNS.slice(1).reduce((s, c) => s + c.width, 0)}px)`);
 let sort: Sort = store.get<Sort>("library.sort") ?? { by: "composer", desc: false };
+if (!COLUMNS.some((c) => c.id === sort.by)) sort = { by: "composer", desc: false }; // saved before that column was hidden
 let shown: Row[] = [];
 let views = new Map<string, WorkView>(); // live works with movements in the library, by work id
 let opened = new Map<string, boolean>(); // works opened or closed by hand
@@ -407,9 +408,9 @@ function showDetail(p: Piece, from: string | null = null): void {
     const v = cell(p, c.id);
     if (v) facts.append(el("dt", c.label), el("dd", v));
   }
+  if (p.tags?.length) facts.append(el("dt", "Technique"), el("dd", cell(p, "tags")));
   const size = sizeOf(p);
   if (size.bars || size.instruments) facts.append(el("dt", "Size"), el("dd", scoreSize(size.instruments, size.bars)));
-  if (p.catalog_no) facts.append(el("dt", "Catalogue"), el("dd", p.catalog_no));
   if (p.notes) facts.append(el("dt", "Notes"), el("dd", p.notes));
   if (p.discovered) facts.append(el("dt", "Found"), el("dd", longDate(p.discovered) + (pieceImporting(p) ? " · importing" : "")));
   const it = item(p);
