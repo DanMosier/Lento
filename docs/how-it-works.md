@@ -217,8 +217,9 @@ flowchart LR
 4. **Results**: green in tune, amber slightly off, red out of tune or wrong note, purple missed, blue "score may be
    wrong". Code: `practice/report.ts`.
 
-The **speed trainer** repeats this for every pass of a looped passage: a clean pass raises the tempo a step, two
-passes with mistakes in a row lower it (`practice/trainer.ts`).
+The **speed trainer** repeats this for every pass of a looped passage: enough clean passes raise the tempo a step,
+two passes with mistakes in a row lower it (`practice/trainer.ts`). With listening off nothing is recorded and every
+pass counts as clean.
 
 **While you play**, a quicker live pitch reading (`core/live-pitch.ts`) drives:
 

@@ -1,0 +1,89 @@
+/**
+ * The speed trainer's results card: how the last pass went, over the bottom of the score, with a countdown to the next
+ * pass. "Next pass now" skips the wait and "Keep open" stops the countdown.
+ */
+import { $ } from "./dom";
+import type { PassDetails, PassSummary } from "./trainer";
+
+export interface CardResult {
+  pass: PassSummary;
+  details: PassDetails;
+  need: number;
+  /** What the pass means for the tempo, e.g. "Clean: 2 of 3 at 60%." */
+  verdict: string;
+  /** The pass before this one, to compare with. */
+  before: PassSummary | null;
+}
+
+const line = (tag: string, text: string, cls = ""): HTMLElement => {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  e.className = cls;
+  return e;
+};
+
+function changeFrom(before: PassSummary | null, now: PassSummary): string {
+  if (!before) return "";
+  const d = now.percent - before.percent;
+  return d === 0 ? " Same as the pass before." : ` ${Math.abs(d)} points ${d > 0 ? "better" : "lower"} than the pass before.`;
+}
+
+export function setUpTrainerCard(next: () => void) {
+  const card = $("tr-card");
+  const body = $("tr-card-body");
+  const go = $<HTMLButtonElement>("tr-next");
+  const keep = $<HTMLButtonElement>("tr-keep");
+  let timer = 0;
+
+  const hide = (): void => {
+    clearTimeout(timer);
+    card.hidden = true;
+  };
+  const start = (): void => {
+    hide();
+    next();
+  };
+  const count = (left: number): void => {
+    if (left <= 0) return start();
+    go.textContent = `Next pass now (${left})`;
+    timer = window.setTimeout(() => count(left - 1), 1000);
+  };
+  const hold = (): void => {
+    clearTimeout(timer);
+    go.textContent = "Next pass";
+    keep.hidden = true;
+  };
+  go.addEventListener("click", start);
+  keep.addEventListener("click", hold);
+
+  return {
+    hide,
+    /** Shows a pass's results for `seconds`, or until "Next pass" when that is 0. */
+    show(r: CardResult, seconds: number): void {
+      const p = r.pass;
+      const top = line("div", "", "tr-card-top");
+      const words = line("div", "");
+      words.append(
+        line("strong", r.verdict),
+        line("span", `${p.good} of ${p.graded} notes right; clean means ${r.need}%.${changeFrom(r.before, p)}`),
+      );
+      top.append(line("span", `${p.percent}%`, `tr-card-percent ${p.clean ? "clean" : "miss"}`), words);
+      body.replaceChildren(top, line("p", r.details.mistakes.length ? `Mistakes: ${r.details.mistakes.join(", ")}.` : "No mistakes."));
+      if (r.details.spots.length) {
+        const list = line("ul", "");
+        for (const s of r.details.spots) {
+          const li = line("li", "");
+          li.append(line("strong", `${s.where}: `), s.what);
+          list.append(li);
+        }
+        body.append(list);
+      }
+      card.hidden = false;
+      card.scrollTop = 0;
+      clearTimeout(timer);
+      keep.hidden = false;
+      if (seconds > 0) count(seconds);
+      else hold();
+    },
+  };
+}

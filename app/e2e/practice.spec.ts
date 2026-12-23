@@ -1,5 +1,5 @@
 /** Practice: open a score, choose parts, play, change tempo, transpose, marks, hide controls, Wait mode. */
-import { DUET_XML, SOLO_XML, openScoreFile, openScreen, scoreReady, test, expect } from "./fixtures";
+import { DUET_XML, SOLO_XML, expectNothingBlocking, openScoreFile, openScreen, scoreReady, test, expect } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await openScreen(page, "practice");
@@ -161,6 +161,52 @@ test("the speed trainer starts and stops", async ({ page }) => {
   await expect(page.locator("#trainer")).toHaveAttribute("open", "");
   await expect(page.locator("#tr-go")).toHaveText("Start trainer");
   await expect(page.locator("#mini-bar")).toBeHidden();
+});
+
+test("the speed trainer shows each pass's results until the next pass", async ({ page }) => {
+  await openScoreFile(page, SOLO_XML);
+  await scoreReady(page);
+  await page.uncheck("#count-in");
+  await page.locator("#trainer summary").click();
+  await page.selectOption("#tr-start", "200");
+  await page.selectOption("#tr-target", "200");
+  await page.selectOption("#tr-times", "3");
+  await page.click("#tr-go");
+  await expect(page.locator("#mini-info")).toContainText("clean 0 of 3");
+  const card = page.locator("#tr-card");
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await expect(card).toContainText(/\d+%/);
+  await expect(card).toContainText("notes right");
+  await expect(page.locator("#tr-next")).toContainText(/Next pass now \(\d+\)/);
+  await page.click("#tr-keep"); // stops the countdown
+  await expect(page.locator("#tr-next")).toHaveText("Next pass");
+  await expectNothingBlocking(page, "Practice: speed trainer results");
+  await page.click("#tr-next");
+  await expect(card).toBeHidden();
+  await expect(page.locator("#mini-info")).toContainText("Pass 2");
+  await page.click("#mini-trainer");
+  await expect(page.locator("#tr-log li")).toHaveCount(1);
+});
+
+test("the speed trainer goes up every time without listening, and never opens the microphone", async ({ page }) => {
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error("the microphone was opened"));
+  });
+  await openScoreFile(page, SOLO_XML);
+  await scoreReady(page);
+  await page.uncheck("#count-in");
+  await page.check("#loop");
+  await page.locator("#trainer summary").click();
+  await page.uncheck("#tr-listen");
+  await expect(page.locator("#tr-need")).toBeHidden();
+  await expect(page.locator("#tr-pause")).toBeHidden();
+  await page.selectOption("#tr-start", "190");
+  await page.selectOption("#tr-target", "200");
+  await page.selectOption("#tr-step", "10");
+  await page.click("#tr-go");
+  await expect(page.locator("#mini-info")).toContainText("Pass 2 at 200%", { timeout: 15_000 });
+  await expect(page.locator("#status")).toContainText("you reached 200%", { timeout: 15_000 });
+  await expect(page.locator("#tr-log li")).toHaveCount(2);
 });
 
 test("controls can be shown again while the speed trainer runs", async ({ page }) => {

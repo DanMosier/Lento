@@ -243,6 +243,24 @@ input[type="number"] { width: 5.5em; padding: 6px 8px; min-height: 36px; }
 .tr-log li { margin: 2px 0; }
 .tr-log .clean { color: var(--in_tune); }
 .tr-log .miss { color: var(--muted); }
+.trainer label[hidden] { display: none; }
+/* How the last pass went, over the bottom of the score until the next pass starts. */
+.tr-card {
+  position: fixed; z-index: 8; left: 50%; transform: translateX(-50%); bottom: max(10px, env(safe-area-inset-bottom));
+  width: min(560px, calc(100vw - 20px)); max-height: 60vh; overflow-y: auto; padding: 12px 14px 0;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+}
+.tr-card[hidden] { display: none; }
+.tr-card-top { display: flex; align-items: center; gap: 14px; }
+.tr-card-top div > * { display: block; }
+.tr-card-top div span { color: var(--muted); }
+.tr-card-percent { font-size: 2.4rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.tr-card-percent.clean { color: var(--in_tune); }
+.tr-card-percent.miss { color: var(--out_of_tune); }
+.tr-card p { margin: 8px 0 4px; }
+.tr-card ul { margin: 4px 0; padding-left: 1.3em; }
+.tr-card-actions { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 8px 0 12px; background: var(--panel); }
+.tr-card-actions button { min-height: 44px; font-variant-numeric: tabular-nums; }
 .delay { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 16px 6px 0; }
 .delay > label { font-weight: 600; }
 #av-delay { width: 180px; accent-color: var(--accent); }

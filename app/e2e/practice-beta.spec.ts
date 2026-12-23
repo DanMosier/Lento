@@ -86,3 +86,20 @@ test("records and checks a take, and offers a PDF for a score that has none", as
   await expect(page.locator("#beta-record")).toHaveText(/Stop/);
   await expect(page.locator("#beta-feedback")).toBeVisible({ timeout: 20_000 });
 });
+
+test("the beta's speed trainer has the results card and the no-listening mode", async ({ page }) => {
+  await page.click("#beta-btn");
+  await expect(page.locator("#beta-pdf-pages .pdf-page")).toHaveCount(1, { timeout: 15_000 });
+  await page.selectOption("#beta-to", "0");
+  await page.uncheck("#beta-count-in");
+  await page.locator("#beta-trainer summary").click();
+  await page.selectOption("#beta-tr-start", "200");
+  await page.selectOption("#beta-tr-target", "200");
+  await page.click("#beta-tr-go");
+  await expect(page.locator("#beta-tr-card")).toContainText("notes right", { timeout: 15_000 });
+  await page.click("#beta-mini-trainer");
+  await expect(page.locator("#beta-tr-card")).toBeHidden();
+  await page.uncheck("#beta-tr-listen");
+  await page.click("#beta-tr-go");
+  await expect(page.locator("#beta-status")).toContainText("you reached 200%", { timeout: 15_000 });
+});

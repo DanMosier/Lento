@@ -27,6 +27,14 @@
       <button id="beta-mini-show" type="button">Show controls</button>
     </div>
 
+    <section id="beta-tr-card" class="tr-card" aria-label="Speed trainer results" hidden>
+      <div id="beta-tr-card-body" aria-live="polite"></div>
+      <div class="tr-card-actions">
+        <button id="beta-tr-next" type="button" class="primary">Next pass now</button>
+        <button id="beta-tr-keep" type="button">Keep open</button>
+      </div>
+    </section>
+
     <section id="beta-controls" class="controls" hidden>
       <div class="group">
         <label for="beta-tempo">Tempo</label>
@@ -91,11 +99,14 @@
       </div>
       <details id="beta-trainer" class="group more trainer">
         <summary>Speed trainer</summary>
-        <p class="hint">Loops the chosen measures and listens to each pass. A clean pass raises the tempo a step; two passes with mistakes in a row step it back.</p>
+        <p class="hint">Loops the chosen measures and raises the tempo a step at a time. While it listens, only clean passes count, and two passes with mistakes in a row step the tempo back. Turn listening off to just play along: every pass counts, and the microphone stays off.</p>
+        <label><input id="beta-tr-listen" type="checkbox" checked /> Listen and score each pass</label>
         <label>Start at <select id="beta-tr-start" aria-label="Starting tempo"></select></label>
         <label>Target <select id="beta-tr-target" aria-label="Target tempo"></select></label>
         <label>Step <select id="beta-tr-step" aria-label="Tempo step"><option value="2">2%</option><option value="5" selected>5%</option><option value="10">10%</option></select></label>
         <label>Clean means <select id="beta-tr-need" aria-label="Notes that must be right"><option value="80">80% right</option><option value="90" selected>90% right</option><option value="100">every note right</option></select></label>
+        <label>Times at each speed <select id="beta-tr-times" aria-label="Passes needed at each speed"><option value="1" selected>once</option><option value="2">2 times</option><option value="3">3 times</option><option value="4">4 times</option><option value="5">5 times</option><option value="10">10 times</option></select></label>
+        <label>Show results for <select id="beta-tr-pause" aria-label="How long results stay up"><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="10" selected>10 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option><option value="0">until I tap Next pass</option></select></label>
         <button id="beta-tr-go" type="button">Start trainer</button>
         <p id="beta-tr-best" class="hint"></p>
         <ol id="beta-tr-log" class="tr-log"></ol>
