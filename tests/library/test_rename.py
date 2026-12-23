@@ -51,7 +51,7 @@ def make(tmp_path: Path) -> Library:
         row(POPPER, "piano", composer="David Popper", title="Hungarian Rhapsody"),
         row("anonymous_la-pavane", composer="Anonymous"),
     ])
-    touch(lib.root / "lento-lists.json", json.dumps({"format": "lento-lists", "favorites": {BACH: {"on": True}},
+    touch(lib.root / "lento-lists.json", json.dumps({"format": "lento-lists", "favorites": {BACH: {"on": True}}, "played": {BACH: 5},
                                                      "setlists": {"s1": {"id": "s1", "name": "Recital", "pieces": [POPPER, BACH], "created": 1, "updated": 1}}}, indent=1))
     touch(lib.root / "lento-works.json", json.dumps({"works": {"w1": {"title": "Suites", "movements": [BACH]}}}))
     touch(lib.root / REQUESTS / "_scan_check.json", json.dumps({"files": {f"{BACH}/{BACH}__score.pdf": {"grade": "good"}}}))
@@ -163,6 +163,7 @@ def test_apply_renames_and_carries_every_record_over(tmp_path: Path):
     assert (POPPER_NEW, f"{POPPER_NEW} [piano].pdf", "piano", "") in cat
     lists = json.loads((tmp_path / "lento-lists.json").read_text(encoding="utf-8"))
     assert list(lists["favorites"]) == [BACH_NEW] and lists["setlists"]["s1"]["pieces"] == [POPPER_NEW, BACH_NEW]
+    assert lists["played"] == {BACH_NEW: 5}
     assert json.loads((tmp_path / "lento-works.json").read_text(encoding="utf-8"))["works"]["w1"]["movements"] == [BACH_NEW]
     assert list(json.loads((tmp_path / REQUESTS / "_scan_check.json").read_text(encoding="utf-8"))["files"]) == [f"{BACH_NEW}/{BACH_NEW}.pdf"]
     req = tmp_path / REQUESTS / f"convert__{POPPER_NEW} [piano].json"

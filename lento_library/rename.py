@@ -622,6 +622,13 @@ def heal_data(name: str, data: dict, batches: list[dict]) -> dict:
         out["favorites"] = favs
         out["setlists"] = {k: ({**v, "pieces": _ids(batches, v.get("pieces") or [])} if isinstance(v, dict) else v)
                            for k, v in _dict(data.get("setlists")).items()}
+        if "played" in data:  # when each piece was last played: the later time wins
+            played: dict = {}
+            for k, at in _dict(data["played"]).items():
+                k = _follow(batches, "pieces", k)
+                if isinstance(at, (int, float)):
+                    played[k] = max(at, played.get(k, 0))
+            out["played"] = played
     elif name == "lento-works.json":
         out["works"] = {k: ({**v, "movements": _ids(batches, v.get("movements") or [])} if isinstance(v, dict) else v)
                         for k, v in _dict(data.get("works")).items()}
