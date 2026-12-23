@@ -14,10 +14,10 @@ export interface Reading {
 const FMIN = 55;
 const FMAX = 1400;
 
-/** YIN on one buffer. Returns the frequency, or null when there is no clear pitch. */
-export function detectPitch(x: Float32Array, rate: number): number | null {
-  const tauMin = Math.floor(rate / FMAX);
-  const tauMax = Math.min(Math.ceil(rate / FMIN), Math.floor(x.length / 2) - 2);
+/** YIN on one buffer, between two frequencies. Returns the frequency, or null when there is no clear pitch. */
+export function detectPitch(x: Float32Array, rate: number, fmin = FMIN, fmax = FMAX): number | null {
+  const tauMin = Math.floor(rate / fmax);
+  const tauMax = Math.min(Math.ceil(rate / fmin), Math.floor(x.length / 2) - 2);
   const w = x.length - tauMax - 2;
   let energy = 0;
   for (let i = 0; i < w; i++) energy += x[i] * x[i];

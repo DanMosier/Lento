@@ -417,10 +417,21 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .tuner[data-state="close"] .tuner-needle { background: var(--slightly_off); }
 .tuner[data-state="off"] .tuner-needle { background: var(--out_of_tune); }
 .tuner-readout { color: var(--muted); font-variant-numeric: tabular-nums; }
-.tuner-refs { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin: 10px 0; }
-.tuner-refs button { min-width: 48px; }
-.tuner-settings { color: var(--muted); margin: 12px 0 0; }
-.tuner-refs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.tuning { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; text-align: left; }
+.tuning label { font-weight: 700; }
+.tuning input { width: 5.5em; }
+.drone { text-align: left; }
+.drone h2 { margin: 0 0 10px; font-size: 1.1rem; }
+.drone-row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.drone-row label { display: grid; gap: 4px; color: var(--muted); font-size: 0.9rem; }
+.drone-row label:first-child { flex: 1 1 150px; }
+.drone-row button::before { content: "▶"; margin-right: 0.5em; font-size: 0.8em; }
+.drone-row button[aria-pressed="true"]::before { content: "■"; }
+.drone-status { min-height: 1.45em; margin: 4px 0 0; color: var(--muted); }
+@media (max-width: 480px) {
+  .drone-row label:first-child { flex-basis: 100%; } /* so the button stays beside the note and octave */
+}
+.drone .hint { margin: 4px 0 0; }
 
 .lib-setup-hint { margin: 8px max(16px, env(safe-area-inset-left)); }
 .lib-setup-hint #lib-connect { display: block; margin-bottom: 8px; }

@@ -18,6 +18,7 @@ export abstract class MidiVoice {
   private channels = new Map<string, number>();
   private volumes = new Map<number, number>(); // channel volume (controller 7) last sent, by channel
   private pending: Pending[] = [];
+  private borrowed = new Set<number>(); // channels a held note has given its own instrument and tuning
 
   constructor(protected readonly ctx: BaseAudioContext) {}
 
@@ -51,6 +52,7 @@ export abstract class MidiVoice {
   note(key: string, program: number, midi: number, when: number, dur: number, level: number, gain = 1): void {
     const ch = this.channel(key, program);
     const now = this.ctx.currentTime;
+    if (this.borrowed.delete(ch)) this.setUp(ch, program, 0);
     const vol = Math.max(0, Math.min(127, Math.round(100 * gain)));
     if (this.volumes.get(ch) !== vol) {
       this.volumes.set(ch, vol);
@@ -62,6 +64,31 @@ export abstract class MidiVoice {
     this.send([0x90 | ch, midi, vel], when);
     this.send([0x80 | ch, midi, 0], off);
     this.pending.push({ ch, midi, on: when, off });
+  }
+
+  /**
+   * Holds one note until `stop()`, `cents` away from the usual tuning. Holding it again strikes it again. With more
+   * than 15 parts channels are shared, so the instrument and tuning are set each time, and put back by `note`.
+   */
+  hold(key: string, program: number, midi: number, level: number, cents = 0): void {
+    const ch = this.channel(key, program);
+    const now = this.ctx.currentTime;
+    if (this.pending.some((p) => p.ch === ch && p.off === Infinity)) {
+      for (const p of this.pending) if (p.ch === ch && p.off === Infinity) this.send([0x80 | ch, p.midi, 0], now);
+      this.pending = this.pending.filter((p) => p.ch !== ch || p.off !== Infinity);
+    }
+    this.setUp(ch, program, cents);
+    this.borrowed.add(ch);
+    this.send([0x90 | ch, midi, Math.max(1, Math.min(127, Math.round(30 + 90 * level)))], now);
+    this.pending.push({ ch, midi, on: now, off: Infinity });
+  }
+
+  /** Sets a channel's instrument and its pitch bend (which reaches 2 semitones either way in General MIDI). */
+  private setUp(ch: number, program: number, cents: number): void {
+    const now = this.ctx.currentTime;
+    const bend = Math.max(0, Math.min(16383, Math.round(8192 + (cents / 200) * 8192)));
+    this.send([0xc0 | ch, Math.max(0, Math.min(127, program - 1))], now);
+    this.send([0xe0 | ch, bend & 127, bend >> 7], now);
   }
 
   /**

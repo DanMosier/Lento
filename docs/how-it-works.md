@@ -225,7 +225,8 @@ passes with mistakes in a row lower it (`practice/trainer.ts`).
 
 - **Wait mode**: the cursor stops on each note and only moves on when it hears that note held in tune
   (`practice/wait.ts`).
-- **The Tuner**: the note name and how many cents sharp or flat (`tuner/`).
+- **The Tuner**: the note name and how many cents sharp or flat (`tuner/`). Under it, a drone (`tuner/drone.ts`) holds
+  one note of any symphonic instrument to play against. Held recordings are nudged onto the exact pitch first.
 
 The browser version mirrors the Python analyzer in `lento_practice/`, which stays the reference: when the two
 disagree, the Python version is treated as correct. Details: [practice.md](practice.md).

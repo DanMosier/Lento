@@ -24,7 +24,7 @@
         <button type="button" class="home-card" data-go="library"><strong>Library</strong><span>Your scores in Google Drive, ready to practise on any device</span><small class="where where-drive">Google Drive</small></button>
         <button type="button" class="home-card" data-go="convert"><strong>Convert</strong><span>Turn PDFs into MusicXML on your PC. New PDFs in your inbox are filed and checked by themselves</span><small class="where where-pc">Needs your PC</small></button>
         <button type="button" class="home-card" data-go="exercises"><strong>Exercises</strong><span>Make long tone warmups, scales, arpeggios and Galamian practice days in any key</span><small class="where where-device">This device</small></button>
-        <button type="button" class="home-card" data-go="tuner"><strong>Tuner</strong><span>Tune your strings and play reference notes</span><small class="where where-device">This device</small></button>
+        <button type="button" class="home-card" data-go="tuner"><strong>Tuner</strong><span>Tune any instrument and play along with a drone</span><small class="where where-device">This device</small></button>
         <button type="button" class="home-card" data-go="settings"><strong>Settings</strong><span>Library connection, your PC, tuning, headphone delay and instrument sounds</span></button>
       </nav>
       <p class="home-where hint">“This device” works in the browser on its own. “Needs your PC” waits for Lento's desktop part on a Windows PC: <button type="button" class="link" data-go="settings">see Settings → Your PC</button>.</p>
@@ -352,6 +352,11 @@
       </section>
     </div>
     <div id="view-tuner" class="view" aria-label="Tuner" hidden>
+    <section class="tuner tuning" aria-label="Standard tuning">
+      <label for="tuner-a4">Standard tuning</label>
+      <span class="tuning-value">A4 = <input id="tuner-a4" type="number" inputmode="decimal" min="400" max="480" step="0.5" value="440" /> Hz</span>
+      <button id="tuner-a4-reset" type="button" hidden>Back to 440</button>
+    </section>
     <section id="tuner" class="tuner" aria-label="Tuner">
       <div class="tuner-note"><span id="tuner-name">–</span><small id="tuner-octave"></small></div>
       <div class="tuner-meter" aria-hidden="true">
@@ -359,15 +364,19 @@
         <div class="tuner-track"><div class="tuner-zone"></div><div id="tuner-needle" class="tuner-needle"></div></div>
       </div>
       <p id="tuner-readout" class="tuner-readout">Not listening</p>
-      <div class="tuner-refs">
-        <span>Reference tone:</span>
-        <button type="button" data-midi="36">C</button>
-        <button type="button" data-midi="43">G</button>
-        <button type="button" data-midi="50">D</button>
-        <button type="button" data-midi="57">A</button>
-      </div>
       <button id="tuner-toggle" type="button" class="primary" aria-pressed="false">Start listening</button>
-      <p class="tuner-settings"><label>Tuning A = <input id="tuner-a4" type="number" min="400" max="480" step="0.5" value="440" /> Hz</label></p>
+    </section>
+    <section id="drone" class="tuner drone" aria-labelledby="drone-title">
+      <h2 id="drone-title">Drone</h2>
+      <div class="drone-row">
+        <label>Instrument <select id="drone-instrument"></select></label>
+        <label>Note <select id="drone-note"></select></label>
+        <label title="As on a piano: middle C is C4">Octave <select id="drone-octave"></select></label>
+        <button id="drone-toggle" type="button" class="primary" aria-pressed="false">Drone</button>
+      </div>
+      <p id="drone-status" class="drone-status" role="status" aria-live="polite"></p>
+      <p class="hint">Octaves count as on a piano: middle C is C4, and the A above it is A4. The drone follows the standard tuning above.</p>
+      <p id="drone-more" class="hint">Piccolo, English horn, celesta and other instruments appear here when Settings uses your own SoundFont.</p>
     </section>
     </div>
     <div id="view-convert" class="view" aria-label="Convert" hidden>

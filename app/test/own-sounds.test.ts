@@ -55,6 +55,21 @@ describe("MIDI voice (your own SoundFont, MIDI out)", () => {
     v.sent = [];
     expect(v.stop()).toBe(1); // nothing left to stop
   });
+
+  it("holds a note off the usual tuning until stopped, then gives the channel back to its part", () => {
+    const v = new Recorder({ currentTime: 1 });
+    v.hold("drone", 43, 57, 1, -100);
+    expect(v.sent.slice(-3).map((m) => m.bytes)).toEqual([[0xc0, 42], [0xe0, 0, 32], [0x90, 57, 120]]); // bent down a semitone
+    v.sent = [];
+    v.hold("drone", 43, 60, 1);
+    expect(v.sent[0].bytes).toEqual([0x80, 57, 0]); // the last one ends
+    v.sent = [];
+    v.stop();
+    expect(v.sent[0]).toEqual({ bytes: [0x80, 60, 0], when: 1 });
+    v.sent = [];
+    v.note("drone", 1, 60, 2, 0.5, 1);
+    expect(v.sent.slice(0, 2).map((m) => m.bytes)).toEqual([[0xc0, 0], [0xe0, 0, 64]]);
+  });
 });
 
 describe("gmProgram", () => {
