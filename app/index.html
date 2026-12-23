@@ -40,6 +40,7 @@
       <button id="fit-btn" type="button" class="button" hidden title="Lay the score out again for this screen width">Fit to screen</button>
       <button id="drive-btn" type="button" class="button" hidden title="Open this piece's folder in Google Drive, to change or add its files" aria-label="Open in Drive"><span class="narrow-hide">Open in</span> Drive</button>
       <button id="yt-btn" type="button" class="button" hidden title="Hear this piece played: opens its YouTube recording (set in Library › piece › Edit)" aria-label="Hear it live">▶ Hear it live</button>
+      <button id="beta-btn" type="button" class="button" hidden title="Opens this piece in the new practice screen, which can play along on its original PDF. This screen stays as it is.">Open in new practice screen (beta)</button>
       <button id="focus-btn" type="button" class="button" hidden aria-pressed="false" title="Hide the controls so the score gets the whole screen">Hide controls</button>
       <span id="title" class="title"></span>
     </div>
@@ -263,6 +264,8 @@
       </dialog>
     </main>
     </div>
+
+    <div id="view-practice-beta" class="view" aria-label="Practice (beta)" hidden></div>
 
     <div id="view-library" class="view" aria-label="Library" hidden>
       <div class="bar">
@@ -799,6 +802,19 @@
         <div class="tools"><button id="set-clear-problems" type="button">Clear the list</button></div>
       </section>
     </div>
+
+    <dialog id="pdf-window" class="pdf-window" aria-labelledby="pdf-window-title">
+      <div class="pdf-window-top">
+        <strong id="pdf-window-title"></strong>
+        <span class="spacer"></span>
+        <button id="pdf-window-out" type="button" class="button" aria-label="Smaller">−</button>
+        <button id="pdf-window-in" type="button" class="button" aria-label="Larger">+</button>
+        <a id="pdf-window-drive" class="button" target="_blank" rel="noopener" hidden aria-label="Open in Drive">Drive</a>
+        <a id="pdf-window-save" class="button" download hidden aria-label="Download"><span class="narrow-hide">Download</span><span class="narrow-show" aria-hidden="true">↓</span></a>
+        <form method="dialog"><button class="button" aria-label="Close the PDF">Close</button></form>
+      </div>
+      <div id="pdf-window-pages" class="pdf-window-pages pdf-pages"></div>
+    </dialog>
 
     <dialog id="leave-dialog" class="parts-dialog" aria-labelledby="leave-heading">
       <form method="dialog">
