@@ -1,5 +1,5 @@
 /** Finds the lines and barlines on page pictures, and matches them to the score's bars, off the page. */
-import { toGray } from "../staves";
+import { toGray } from "./staves";
 import { pageLines, type Line } from "./barlines";
 import { matchBars, type Bar } from "./match";
 

@@ -2,7 +2,7 @@
  * Where each bar of a score is on its PDF. Every page is drawn off screen, one at a time with a breath in between so
  * taps and scrolling stay smooth, and a worker does the measuring and matching. Nothing leaves the device.
  */
-import type { PdfDoc } from "../pdf";
+import type { PdfDoc } from "../../core/pdf";
 import type { Line } from "./barlines";
 import type { Bar, BarPlace } from "./match";
 

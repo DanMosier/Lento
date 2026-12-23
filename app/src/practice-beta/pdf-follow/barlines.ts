@@ -4,7 +4,7 @@
  * barline) and match.ts settles it with what the MusicXML says should be there. Pure functions, run in a worker
  * (follow.worker.ts) and tested in Node.
  */
-import { findStaves, inkMask, joined, type Staff } from "../staves";
+import { findStaves, inkMask, joined, type Staff } from "./staves";
 
 export interface Stroke {
   x: number; // fraction of the page's width

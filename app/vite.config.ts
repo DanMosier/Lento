@@ -56,7 +56,15 @@ const pdfjsFiles = (): Plugin => ({
 // base "./" so the build works from any folder, including GitHub Pages (/Lento/)
 export default defineConfig({
   base: "./",
-  build: { chunkSizeWarningLimit: 2000 },
+  build: {
+    chunkSizeWarningLimit: 2000,
+    rollupOptions: {
+      output: {
+        // The beta practice screen's code is named as such, so its size can be watched apart from the app's (perf/run.mjs).
+        chunkFileNames: (c) => (c.moduleIds.some((id) => id.includes("/practice-beta/")) ? "assets/practice-beta-[name]-[hash].js" : "assets/[name]-[hash].js"),
+      },
+    },
+  },
   define: { __LENTO_COMMIT__: JSON.stringify(commit), __LENTO_BUILT__: JSON.stringify(built) },
   plugins: [
     versionFile(),

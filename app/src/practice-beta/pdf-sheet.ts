@@ -6,9 +6,9 @@
 import { measureAt } from "../core/tap";
 import { openDoc, type PdfDoc } from "../core/pdf";
 import { PdfPages } from "../core/pdf-pages";
-import type { BarPlace } from "../core/pdf-follow/match";
-import { readBars } from "../core/pdf-follow/read-bars";
-import { scoreBars } from "../core/pdf-follow/score-bars";
+import type { BarPlace } from "./pdf-follow/match";
+import { readBars } from "./pdf-follow/read-bars";
+import { scoreBars } from "./pdf-follow/score-bars";
 
 /** Where a beat is: the bar (or multi-bar rest, or line) to highlight, and how far across the page the music is. */
 export function spotAt(places: (BarPlace | null)[], starts: number[], end: number, beat: number): { place: BarPlace; x: number | null } | null {

@@ -950,7 +950,7 @@ a.button { text-decoration: none; }
 .ex-about { font-size: 0.85rem; color: var(--muted); }
 .ex-about summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
 .ex-about p { margin: 2px 0; }
-/* A PDF read inside Lento: its own window (library, examples), and in place of the notes in Practice */
+/* A PDF read inside Lento: its own window (library, examples), and in place of the notes in the beta practice screen */
 .pdf-window { border: none; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--bg); color: var(--ink); display: none; flex-direction: column; }
 .pdf-window[open] { display: flex; }
 .pdf-window::backdrop { background: rgb(0 0 0 / 0.5); }
@@ -962,21 +962,19 @@ a.button { text-decoration: none; }
 .pdf-pages { --pdf-zoom: 1; }
 .pdf-page { position: relative; overflow: hidden; width: calc(min(1100px, 100%) * var(--pdf-zoom)); margin: 0 auto 12px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
 .pdf-page canvas { display: block; width: 100%; height: 100%; }
-.pdf-bar { position: absolute; background: rgb(255 196 0 / 0.28); border-radius: 4px; mix-blend-mode: multiply; pointer-events: none; }
-.pdf-now { position: absolute; left: 0; width: 100%; border-left: 3px solid var(--accent); pointer-events: none; will-change: transform; }
-.pdf-bar[hidden], .pdf-now[hidden], .pdf-sheet[hidden] { display: none; }
-.pdf-mode .sheet { display: none; }
-.pdf-sheet { margin-top: 12px; }
-.pdf-sheet-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.pdf-sheet-top .hint { flex: 1; margin: 0; }
-.pdf-sheet .pdf-pages { overflow-x: auto; -webkit-touch-callout: none; user-select: none; }
-.view.focus .pdf-sheet { margin-top: 0; }
-.view.focus .pdf-sheet-top { display: none; }
 @media (max-width: 700px) {
   .pdf-window-top { padding: 8px; }
   .pdf-window-pages { padding: 0; }
-  .pdf-sheet .pdf-pages { margin-inline: calc(-1 * max(16px, env(safe-area-inset-left))); }
 }
+.ex-pdf { border: none; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--bg); color: var(--ink); display: none; flex-direction: column; }
+.ex-pdf[open] { display: flex; }
+.ex-pdf::backdrop { background: rgb(0 0 0 / 0.5); }
+.ex-pdf-top { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.ex-pdf-top strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ex-pdf-top .spacer { flex: 1; }
+.ex-pdf-top form { margin: 0; }
+.ex-pdf-pages { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.ex-pdf-page { width: min(900px, 100%); background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
 .sp-collect { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 10px; background: var(--panel); }
 .sp-collect[hidden] { display: none; }
 .sp-collect label { font-weight: 600; }

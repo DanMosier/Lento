@@ -5,7 +5,7 @@
  * the service worker keeps what was opened (and everything, after "Keep all offline") for use without a connection.
  */
 import { $ } from "../core/app";
-import { showPdf } from "../core/pdf-window";
+import { drawPage, openDoc, pdfjs, type PdfDoc } from "../core/pdf";
 import { scoreSize } from "../core/score-size";
 import { openPublicInFlat } from "../core/flat";
 
@@ -135,7 +135,7 @@ function pieceCard(p: ExamplePiece, open: OpenExample, d: HTMLDialogElement): HT
   flat.addEventListener("click", () => openPublicInFlat(BASE + p.musicxml, p.title));
   const pdf = el("button", "PDF", "button");
   pdf.type = "button";
-  pdf.addEventListener("click", () => void showPdf({ title: p.title, name: p.pdf, load: async () => ({ data: await fetchFile(p.pdf) }) }));
+  pdf.addEventListener("click", () => void showPdf(p));
   const about = el("details", "", "ex-about");
   about.append(el("summary", "Source and license"), el("p", p.source), el("p", p.license));
   actions.append(practise, flat, pdf, el("span", sizeLabel(p.bytes), "ex-size"));
@@ -159,4 +159,66 @@ async function keepAll(pieces: ExamplePiece[], btn: HTMLButtonElement): Promise<
     btn.textContent = "Keep all offline";
     $("examples-note").textContent = `Stopped after ${done} of ${files.length} files: ${(e as Error).message}.`;
   }
+}
+
+// ------------------------------------------------------------------ the PDF window
+
+let shownPdf = 0;
+let pdfDoc: PdfDoc | null = null;
+let pageWatch: IntersectionObserver | null = null;
+
+/** Shows a piece's PDF in the app (pdf.js), drawing each page as it scrolls into view. */
+async function showPdf(p: ExamplePiece): Promise<void> {
+  const d = $<HTMLDialogElement>("ex-pdf");
+  const pages = $("ex-pdf-pages");
+  $("ex-pdf-title").textContent = p.title;
+  $<HTMLAnchorElement>("ex-pdf-save").href = BASE + p.pdf;
+  $<HTMLAnchorElement>("ex-pdf-save").download = p.pdf;
+  pages.replaceChildren(el("p", "Loading the PDF…", "hint"));
+  if (!d.open) d.showModal();
+  d.addEventListener("close", closePdf, { once: true });
+  const mine = ++shownPdf;
+  try {
+    const [, data] = await Promise.all([pdfjs(), fetchFile(p.pdf)]); // load pdf.js while the file downloads
+    const doc = await openDoc(new Uint8Array(data));
+    if (mine !== shownPdf || !d.open) {
+      void doc.loadingTask.destroy();
+      return;
+    }
+    pdfDoc = doc;
+    const width = Math.min(900, pages.clientWidth || window.innerWidth - 32);
+    const first = await doc.getPage(1);
+    const vp = first.getViewport({ scale: 1 });
+    const ratio = vp.height / vp.width;
+    const canvases = Array.from({ length: doc.numPages }, (_, i) => {
+      const c = el("canvas", "", "ex-pdf-page");
+      c.dataset.page = String(i + 1);
+      c.style.aspectRatio = `1 / ${ratio}`;
+      c.setAttribute("aria-label", `Page ${i + 1} of ${doc.numPages}`);
+      return c;
+    });
+    pages.replaceChildren(...canvases);
+    pageWatch?.disconnect();
+    pageWatch = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const c = e.target as HTMLCanvasElement;
+        pageWatch?.unobserve(c);
+        if (pdfDoc === doc) void drawPage(doc, +c.dataset.page!, c, width).catch(() => undefined);
+      }
+    }, { root: pages, rootMargin: "400px 0px" });
+    for (const c of canvases) pageWatch.observe(c);
+  } catch (e) {
+    if (mine === shownPdf) pages.replaceChildren(el("p", `Couldn't show the PDF: ${(e as Error).message}.`, "hint"));
+  }
+}
+
+/** Frees the PDF's memory when its window closes. */
+function closePdf(): void {
+  shownPdf++;
+  pageWatch?.disconnect();
+  pageWatch = null;
+  void pdfDoc?.loadingTask.destroy();
+  pdfDoc = null;
+  $("ex-pdf-pages").replaceChildren();
 }

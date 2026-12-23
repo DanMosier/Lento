@@ -1,9 +1,9 @@
 /** Finding bars on a page of music and matching them to the score, on drawn pages with known answers. */
 import { describe, expect, it } from "vitest";
-import { pageLines } from "../src/core/pdf-follow/barlines";
-import { matchBars, type Bar } from "../src/core/pdf-follow/match";
-import { scoreBars } from "../src/core/pdf-follow/score-bars";
-import { barAt, spotAt } from "../src/practice/pdf-sheet";
+import { pageLines } from "../src/practice-beta/pdf-follow/barlines";
+import { matchBars, type Bar } from "../src/practice-beta/pdf-follow/match";
+import { scoreBars } from "../src/practice-beta/pdf-follow/score-bars";
+import { barAt, spotAt } from "../src/practice-beta/pdf-sheet";
 
 const W = 1400;
 const H = 1800;

@@ -295,11 +295,11 @@ test("a piece's PDF opens inside Lento, with or without MusicXML", async ({ page
   await expect(page.locator("#lib-detail")).toBeVisible(); // back where it was opened
 });
 
-test("a PDF that doesn't fit the score still shows in Practice, and says it can't follow", async ({ page }) => {
+test("a PDF that doesn't fit the score still shows in the beta practice screen, and says it can't follow", async ({ page }) => {
   await page.locator(".lib-body .lib-row", { hasText: "Bach Suite" }).click();
   await page.locator("#lib-detail").getByRole("button", { name: "Practice", exact: true }).click();
   await scoreReady(page);
-  await page.click("#pdf-btn");
-  await expect(page.locator("#pdf-note")).toContainText("Couldn't match this PDF", { timeout: 20_000 });
-  await expect(page.locator("#pdf-pages .pdf-page")).toHaveCount(3);
+  await page.click("#beta-btn");
+  await expect(page.locator("#beta-pdf-note")).toContainText("Couldn't match this PDF", { timeout: 20_000 });
+  await expect(page.locator("#beta-pdf-pages .pdf-page")).toHaveCount(3);
 });

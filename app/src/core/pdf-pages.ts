@@ -74,7 +74,7 @@ export class PdfPages {
 
   private redrawSoon(): void {
     clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.sheets.forEach((s, i) => s.near && void this.draw(i)), 200);
+    this.timer = window.setTimeout(() => this.sheets.forEach((s, i) => !this.closed && s.near && void this.draw(i)), 200);
   }
 
   /** Draws onto a new canvas and then swaps it in, so a page never goes white while it is drawn sharper. */
@@ -96,7 +96,7 @@ export class PdfPages {
     } finally {
       s.drawing = false;
     }
-    if (s.near && Math.abs(s.drawn - s.el.clientWidth) >= 2) void this.draw(i); // resized meanwhile
+    if (!this.closed && s.near && Math.abs(s.drawn - s.el.clientWidth) >= 2) void this.draw(i); // resized meanwhile
   }
 
   /** One step larger or smaller, keeping the place on the page. Returns the zoom, 1 being the full width. */

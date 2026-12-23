@@ -115,10 +115,13 @@ screen. Features never import each other.
   `library/` (the Google Drive library: `model.ts`, `drive.ts`, `library.ts`, `auth.ts`, and `connection.ts`, the one
   connection Library, Convert and Settings share).
 - `src/core/pdf-pages.ts` and `pdf-window.ts` show a PDF inside Lento (each page drawn as it comes near the screen).
-  `src/core/pdf-follow/` finds each bar of a score on its PDF, for Practice's **Original PDF** view
-  (`practice/pdf-sheet.ts`): `barlines.ts` finds the lines of music and their barlines in a page's picture, and
-  `match.ts` fits the MusicXML's bars to them. It runs on the device, in a worker, when the PDF is shown. Where a line
-  can't be read surely, the whole line is highlighted instead of a bar.
+- `src/practice-beta/` the beta practice screen, opened by **Open in new practice screen (beta)** on a score open in
+  Practice. It is a copy of `src/practice/`, on purpose: the two share nothing but `core/`, so work on one can't break
+  the other. Its markup is `view.html` and its settings are kept apart (`dom.ts`); it never writes to the library. It
+  can play along on the piece's original PDF (`pdf-sheet.ts`): `pdf-follow/barlines.ts` finds the lines of music and
+  their barlines in a page's picture, and `match.ts` fits the MusicXML's bars to them, on the device, in a worker.
+  Where a line can't be read surely, the whole line is highlighted. Once it has proved itself, it replaces
+  `src/practice/` and the copy goes.
 - `src/practice/` Practice: `pitch.ts` (YIN pitch tracking, in a worker), `align.ts` and `analyze.ts` (ports of
   `lento_practice` in Python, which stays the reference), `report.ts`, `ai-prompt.ts` (the take report and
   instructions an AI model reads) and `ai-panel.ts` (the Ask Claude box),
