@@ -31,6 +31,7 @@ import { setUpFocus } from "./focus";
 import { setUpFloatPlay } from "./float-play";
 import { guardRenderer, skippedNote } from "../core/osmd-safety";
 import { beatAt, beatPlaces, measureAt, tapPlay, type BeatPlace, type TapPlay } from "../core/tap";
+import type { PdfSheet, PdfSource } from "./pdf-sheet";
 import { applyView, CLEF_LABELS, cleanView, isPlain, MAX_TRANSPOSE, PLAIN_VIEW, transposeLabel, type ClefChoice, type ScoreView } from "./view";
 
 const ui = {
@@ -69,6 +70,8 @@ const ui = {
   sheet: $("sheet"),
   view: $("view-practice"),
   focusBtn: $<HTMLButtonElement>("focus-btn"),
+  pdfBtn: $<HTMLButtonElement>("pdf-btn"),
+  pdfBox: $("pdf-sheet"),
   driveBtn: $<HTMLButtonElement>("drive-btn"),
   ytBtn: $<HTMLButtonElement>("yt-btn"),
   scoreSize: $<HTMLSelectElement>("score-size"),
@@ -95,6 +98,8 @@ const prefName = (name: string, example = fromExample): string => (example ? `ex
 let liveVideo: YouTubeLink | null = null; // that piece's YouTube recording, for "Hear it live"
 let view: ScoreView = PLAIN_VIEW; // transposition and clef, saved per score
 let score: Score | null = null;
+let pdfFrom: PdfSource | null = null; // the open score's PDF, when it has one
+let pdfSheet: PdfSheet | null = null; // set while the PDF is shown in place of the drawn notes
 let ctx: AudioContext | null = null;
 let player: Player | null = null;
 let sounds: SoundBank | null = null;
@@ -212,6 +217,7 @@ async function render(text: string, label = "Loading score…"): Promise<void> {
 }
 
 async function renderNow(text: string): Promise<void> {
+  closePdfView(); // the notes are measured as they are drawn, so they have to be on show
   ui.sheet.hidden = false; // OSMD measures the container, so it must be visible first
   rendering = true;
   try {
@@ -325,7 +331,7 @@ function loadSounds(): void {
 }
 
 /** Opens a file the user just picked: for a score with several parts, asks which parts first. */
-async function openFile(name: string, text: string, from: string | null = null, youtube?: string, example = false): Promise<void> {
+async function openFile(name: string, text: string, from: string | null = null, youtube?: string, example = false, pdf?: () => Promise<ArrayBuffer>): Promise<void> {
   text = withoutCheckMarks(text); // the converter's notes for the Review window
   const parts = quickPartList(text);
   let picked: PartChoice | undefined;
@@ -342,6 +348,7 @@ async function openFile(name: string, text: string, from: string | null = null, 
   pieceId = from;
   fromExample = example;
   liveVideo = parseYouTube(youtube);
+  pdfFrom = pdf ? { load: pdf } : null;
   await openScore(name, text, picked);
   ui.accomp.checked = !!score && !!choice && heardOthers(score.parts, choice).length > 0; // as set in the picker
 }
@@ -401,6 +408,8 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   updateTempoLabel();
   plainXml = partXml(s.doc, choice.shown); // only the chosen parts are drawn
   await render(plainXml, `Loading ${s.title}…`);
+  ui.pdfBtn.hidden = !pdfFrom;
+  if (pdfFrom && store.get<boolean>("pdfView")) void openPdfView();
   loadSounds();
   showBest();
   void loadMarks();
@@ -424,13 +433,13 @@ ui.scoreFile.addEventListener("change", async () => {
   ui.scoreFile.value = "";
 });
 
-takeOpenScore(async ({ name, data, pieceId: from, youtube }) => {
+takeOpenScore(async ({ name, data, pieceId: from, youtube, pdf }) => {
   if (training()) stopTrainer();
   if (player?.playing) stopPlayback();
   if (waiting()) stopWait();
   try {
     status(`Opening ${name}…`);
-    await openFile(name, scoreText(name, data), from ?? null, youtube);
+    await openFile(name, scoreText(name, data), from ?? null, youtube, false, pdf);
   } catch (e) {
     status(`Could not open ${name}: ${(e as Error).message}`, "error");
   }
@@ -439,13 +448,13 @@ takeOpenScore(async ({ name, data, pieceId: from, youtube }) => {
 /** Example pieces: the free scores that come with the app. Their code loads the first time the window opens. */
 $("examples-btn").addEventListener("click", () => {
   void import("./examples")
-    .then((m) => m.showExamples(async (name, data) => {
+    .then((m) => m.showExamples(async (name, data, pdf) => {
       if (training()) stopTrainer();
       if (player?.playing) stopPlayback();
       if (waiting()) stopWait();
       try {
         status(`Opening ${name}…`);
-        await openFile(name, scoreText(name, data), null, undefined, true);
+        await openFile(name, scoreText(name, data), null, undefined, true, pdf);
       } catch (e) {
         status(`Could not open ${name}: ${(e as Error).message}`, "error");
       }
@@ -568,6 +577,7 @@ let pausedAt: number | null = null;
 function moveCursorTo(beat: number): void {
   if (!osmd) return;
   const c = osmd.cursor;
+  pdfSheet?.show(beat);
   if (beat < lastBeat - 0.01) c.reset();
   lastBeat = beat;
   for (let guard = 0; guard < 10000; guard++) {
@@ -576,6 +586,11 @@ function moveCursorTo(beat: number): void {
     if (it.EndReached || it.currentTimeStamp.RealValue * 4 > beat + 1e-3) break;
     c.next();
   }
+}
+
+function hideCursor(): void {
+  osmd?.cursor.hide();
+  pdfSheet?.hide();
 }
 
 function follow(): void {
@@ -650,7 +665,7 @@ async function startPlaybackNow(mute = false, tap?: TapPlay): Promise<void> {
 function stopPlayback(): void {
   player?.stop();
   cancelAnimationFrame(frame);
-  osmd?.cursor.hide();
+  hideCursor();
   pausedAt = null;
   ui.play.textContent = "Play";
   floatPlay.refresh();
@@ -688,7 +703,7 @@ function pausePlayback(beat?: number): void {
 function clearPause(): void {
   if (pausedAt === null) return;
   pausedAt = null;
-  if (!player?.playing) osmd?.cursor.hide();
+  if (!player?.playing) hideCursor();
   floatPlay.refresh();
 }
 
@@ -712,6 +727,68 @@ const floatPlay = setUpFloatPlay({
   resume: playOrResume,
 });
 
+// ---- the piece's own PDF in place of the drawn notes, with the bar that is playing highlighted on it ----
+
+const pdfNote = $("pdf-note");
+const pdfZoom = { in: $<HTMLButtonElement>("pdf-in"), out: $<HTMLButtonElement>("pdf-out") };
+
+function pdfButtons(): void {
+  ui.pdfBtn.setAttribute("aria-pressed", String(!!pdfSheet));
+  ui.pdfBtn.textContent = pdfSheet ? "Show notes" : "Original PDF";
+  pdfZoom.in.disabled = !pdfSheet?.canZoomIn;
+  pdfZoom.out.disabled = !pdfSheet?.canZoomOut;
+}
+
+/** How far down the screen the controls reach, where they stay put while the page scrolls (larger screens). */
+const controlsCover = (): number => (getComputedStyle(ui.controls).position === "sticky" ? Math.max(0, ui.controls.getBoundingClientRect().bottom) : 0);
+
+async function openPdfView(): Promise<void> {
+  if (!pdfFrom || !score || !fullDoc || pdfSheet) return;
+  if (marking) setMarking(false); // marks go on the drawn notes
+  const from = pdfFrom;
+  const s = score;
+  const doc = fullDoc;
+  let mine: PdfSheet | null = null;
+  pdfNote.textContent = "Loading the PDF…";
+  try {
+    const { PdfSheet } = await import("./pdf-sheet");
+    if (from !== pdfFrom || s !== score || pdfSheet) return;
+    mine = pdfSheet = new PdfSheet($("pdf-pages"), { doc, starts: s.measureStarts, end: s.totalBeats }, (text) => (pdfNote.textContent = text), controlsCover);
+    ui.view.classList.add("pdf-mode");
+    ui.pdfBox.hidden = false;
+    pdfButtons();
+    await mine.open(from);
+    if (mine !== pdfSheet) return;
+    pdfButtons();
+    if (player?.playing || pausedAt !== null || waiting()) mine.show(pausedAt ?? lastBeat);
+  } catch (e) {
+    if (mine !== pdfSheet) return;
+    closePdfView();
+    status(`Couldn't show the PDF: ${(e as Error).message}`, "error");
+  }
+}
+
+function closePdfView(): void {
+  if (!pdfSheet) return;
+  pdfSheet.close();
+  pdfSheet = null;
+  ui.pdfBox.hidden = true;
+  ui.view.classList.remove("pdf-mode");
+  pdfButtons();
+}
+
+ui.pdfBtn.addEventListener("click", () => {
+  const show = !pdfSheet;
+  store.set("pdfView", show); // the next piece opens the same way
+  if (show) void openPdfView();
+  else closePdfView();
+});
+for (const [b, step] of [[pdfZoom.in, 1], [pdfZoom.out, -1]] as const)
+  b.addEventListener("click", () => {
+    pdfSheet?.zoom(step);
+    pdfButtons();
+  });
+
 // ---- tap a note to play from it; hold a note to set where a loop starts, and another where it ends ----
 
 let tapPlaces: BeatPlace[] | null = null; // found on the first tap after a render, cleared by the next render
@@ -722,6 +799,7 @@ const HOLD_MS = 550;
 /** The beat under a tap on the score, or null (no score, or not near a staff). */
 function beatUnder(clientX: number, clientY: number): number | null {
   if (!osmd || !score || ui.sheet.hidden) return null;
+  if (pdfSheet) return pdfSheet.beatUnder(clientX, clientY); // the bar's first beat
   if (!tapPlaces) {
     const t0 = performance.now();
     tapPlaces = beatPlaces(osmd, ui.sheet);
@@ -758,42 +836,44 @@ function holdNote(x: number, y: number): void {
   status(`Looping measures ${score.measures[from]} to ${score.measures[to]}. Tap a note in it, or press Play.`);
 }
 
-ui.sheet.addEventListener("pointerdown", (e) => {
-  if (!tapsAllowed() || e.button > 0 || (e.target as Element).closest?.("button, a, input, select, label")) return;
-  clearTimeout(hold?.timer);
-  const h = { x: e.clientX, y: e.clientY, fired: false, timer: 0 };
-  h.timer = window.setTimeout(() => {
-    h.fired = true;
-    holdNote(h.x, h.y);
-  }, HOLD_MS);
-  hold = h;
-});
-ui.sheet.addEventListener("pointermove", (e) => {
-  if (hold && !hold.fired && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) {
-    clearTimeout(hold.timer); // scrolling, not holding
-    hold = null;
-  }
-});
-for (const ev of ["pointerup", "pointercancel", "pointerleave"])
-  ui.sheet.addEventListener(ev, () => {
-    if (hold && !hold.fired) clearTimeout(hold.timer);
+for (const el of [ui.sheet, $("pdf-pages")]) {
+  el.addEventListener("pointerdown", (e) => {
+    if (!tapsAllowed() || e.button > 0 || (e.target as Element).closest?.("button, a, input, select, label")) return;
+    clearTimeout(hold?.timer);
+    const h = { x: e.clientX, y: e.clientY, fired: false, timer: 0 };
+    h.timer = window.setTimeout(() => {
+      h.fired = true;
+      holdNote(h.x, h.y);
+    }, HOLD_MS);
+    hold = h;
   });
-ui.sheet.addEventListener("contextmenu", (e) => {
-  if (hold?.fired || tapsAllowed()) e.preventDefault(); // a hold sets the loop; no menu over the score
-});
-ui.sheet.addEventListener("click", (e) => {
-  if (hold?.fired) {
-    hold = null; // the end of a hold, not a tap
-    return;
-  }
-  hold = null;
-  if (!tapsAllowed() || !score || (e.target as Element).closest?.("button, a, input, select, label")) return;
-  const beat = beatUnder(e.clientX, e.clientY);
-  if (beat === null) return;
-  if (player?.playing) return pausePlayback(beat); // so you can scroll back up without the score running away
-  const tap = tapPlay(score.measureStarts, +ui.from.value, +ui.to.value, beat, ui.loop.checked);
-  startPlayback(false, tap).catch((err) => status((err as Error).message, "error"));
-});
+  el.addEventListener("pointermove", (e) => {
+    if (hold && !hold.fired && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) {
+      clearTimeout(hold.timer); // scrolling, not holding
+      hold = null;
+    }
+  });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"])
+    el.addEventListener(ev, () => {
+      if (hold && !hold.fired) clearTimeout(hold.timer);
+    });
+  el.addEventListener("contextmenu", (e) => {
+    if (hold?.fired || tapsAllowed()) e.preventDefault(); // a hold sets the loop; no menu over the score
+  });
+  el.addEventListener("click", (e) => {
+    if (hold?.fired) {
+      hold = null; // the end of a hold, not a tap
+      return;
+    }
+    hold = null;
+    if (!tapsAllowed() || !score || (e.target as Element).closest?.("button, a, input, select, label")) return;
+    const beat = beatUnder(e.clientX, e.clientY);
+    if (beat === null) return;
+    if (player?.playing) return pausePlayback(beat); // so you can scroll back up without the score running away
+    const tap = tapPlay(score.measureStarts, +ui.from.value, +ui.to.value, beat, ui.loop.checked);
+    startPlayback(false, tap).catch((err) => status((err as Error).message, "error"));
+  });
+}
 ui.tapPlay.addEventListener("change", () => store.set("tapPlay", ui.tapPlay.checked));
 ui.tapPlay.checked = store.get<boolean>("tapPlay") ?? true;
 
@@ -1184,7 +1264,7 @@ function stopWait(): void {
   ui.wait.classList.remove("on");
   ui.play.disabled = ui.record.disabled = false;
   wp.panel.hidden = true;
-  osmd?.cursor.hide();
+  hideCursor();
 }
 
 function finishWait(completed: boolean): void {
@@ -1369,7 +1449,7 @@ function stopTrainer(): void {
   if (recorder?.recording) recorder.stop(); // discard the unfinished pass
   player?.stop();
   cancelAnimationFrame(frame);
-  osmd?.cursor.hide();
+  hideCursor();
   ui.play.textContent = "Play";
   tr.go.textContent = "Start trainer";
   tr.go.classList.remove("on");
@@ -1479,6 +1559,7 @@ function drawScoreMarks(): void {
 }
 
 function setMarking(on: boolean): void {
+  if (on) closePdfView(); // marks go on the drawn notes
   marking = on && !!score;
   mk.bar.hidden = !marking;
   ui.controls.hidden = marking || !score; // more room for the score while marking
@@ -1602,6 +1683,9 @@ export function closeScore(): void {
   track = null;
   showingColors = false;
   osmd?.clear();
+  closePdfView();
+  pdfFrom = null;
+  ui.pdfBtn.hidden = true;
   ui.sheet.hidden = true;
   ui.feedback.hidden = true;
   ui.feedback.replaceChildren();

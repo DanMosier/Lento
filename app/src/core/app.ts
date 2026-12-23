@@ -39,6 +39,7 @@ export interface OpenScoreRequest {
   data: ArrayBuffer;
   pieceId?: string; // set when the score comes from the Drive library, so things saved about it can go beside it
   youtube?: string; // the piece's recording, for Practice's "Hear it live"
+  pdf?: () => Promise<ArrayBuffer>; // gets the PDF the score was made from, for Practice's PDF view
 }
 const OPEN_SCORE = "lento:open-score";
 

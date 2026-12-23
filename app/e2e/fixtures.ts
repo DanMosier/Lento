@@ -132,7 +132,7 @@ export async function useFakeLibrary(page: Page, library: object = LIBRARY): Pro
   await page.addInitScript(() => localStorage.setItem("lento.library.folder", JSON.stringify("https://drive.google.com/drive/folders/e2etestfolder")));
   await page.goto("/");
   await page.evaluate(
-    async ([index, xml]) => {
+    async ([index, xml, pdf]) => {
       const path = "/src/core/library/library.ts"; // served by the dev server
       const { DriveLibrary } = await import(/* @vite-ignore */ path);
       const saved = new Map<string, unknown>();
@@ -182,10 +182,10 @@ export async function useFakeLibrary(page: Page, library: object = LIBRARY): Pro
         (window as unknown as { __prioritized?: string[] }).__prioritized = [...((window as unknown as { __prioritized?: string[] }).__prioritized ?? []), file.name];
         return true;
       };
-      P.open = async (_piece: unknown, file: { kind: string }) =>
-        file.kind === "pdf" ? { link: "https://drive.example/file/d/1/view", offline: false } : { data: new TextEncoder().encode(xml).buffer, offline: false };
+      P.open = async (_piece: unknown, file: { kind: string }, download?: boolean) =>
+        file.kind === "pdf" ? { link: "https://drive.example/file/d/1/view", offline: false, data: download ? Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0)).buffer : undefined } : { data: new TextEncoder().encode(xml).buffer, offline: false };
     },
-    [library, SOLO_XML] as const,
+    [library, SOLO_XML, pdfBytes(3).toString("base64")] as const,
   );
 }
 

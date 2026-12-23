@@ -24,13 +24,47 @@ test("shows an example piece's PDF inside the app", async ({ page }) => {
   await page.click("#examples-btn");
   const card = page.locator("#examples-dialog .ex-card", { hasText: "Minuet in G" });
   await card.getByRole("button", { name: "PDF" }).click();
-  const pdf = page.locator("#ex-pdf");
+  const pdf = page.locator("#pdf-window");
   await expect(pdf).toBeVisible();
-  await expect(pdf.locator("canvas.ex-pdf-page")).toHaveCount(1, { timeout: 15_000 });
-  await expect.poll(() => pdf.locator("canvas.ex-pdf-page").first().evaluate((c: HTMLCanvasElement) => c.width), { timeout: 15_000 }).toBeGreaterThan(100);
+  await expect(pdf.locator(".pdf-page canvas")).toHaveCount(1, { timeout: 15_000 });
+  await expect.poll(() => pdf.locator(".pdf-page canvas").first().evaluate((c: HTMLCanvasElement) => c.width), { timeout: 15_000 }).toBeGreaterThan(100);
   await pdf.getByRole("button", { name: "Close the PDF" }).click();
   await expect(pdf).toBeHidden();
   await expect(page.locator("#examples-dialog")).toBeVisible(); // back to the list
+});
+
+test("Practice shows the original PDF and follows along on it", async ({ page }) => {
+  await page.click("#examples-btn");
+  await page.locator("#examples-dialog .ex-card", { hasText: "Minuet in G" }).getByRole("button", { name: "Practice" }).click();
+  await scoreReady(page);
+  await page.click("#pdf-btn");
+  await expect(page.locator("#sheet")).toBeHidden();
+  await expect(page.locator("#pdf-pages .pdf-page canvas")).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.locator("#pdf-pages")).toHaveAttribute("data-bars", "32", { timeout: 20_000 });
+
+  // the bar that plays is highlighted: one bar, not the whole line
+  const barAt = () => page.evaluate(() => {
+    const p = document.querySelector("#pdf-pages .pdf-page")!.getBoundingClientRect();
+    const b = document.querySelector("#pdf-pages .pdf-bar")!.getBoundingClientRect();
+    return { x: b.left - p.left, y: b.top - p.top + b.height / 2, width: b.width, page: p.width };
+  });
+  await page.click("#play");
+  await expect(page.locator("#pdf-pages .pdf-bar")).toBeVisible();
+  const first = await barAt();
+  expect(first.width).toBeLessThan(first.page / 2);
+  await page.click("#play"); // Stop
+  await expect(page.locator("#pdf-pages .pdf-bar")).toBeHidden();
+
+  // a tap on the next bar plays from there
+  await page.locator("#pdf-pages .pdf-page").click({ position: { x: first.x + first.width * 1.4, y: first.y } });
+  await expect(page.locator("#play")).toHaveText("Stop");
+  expect((await barAt()).x).toBeGreaterThan(first.x + first.width * 0.9);
+  await page.click("#play");
+
+  // back to the notes, and the next piece remembers which one was on show
+  await page.click("#pdf-btn");
+  await expect(page.locator("#sheet svg").first()).toBeVisible();
+  await expect(page.locator("#pdf-sheet")).toBeHidden();
 });
 
 test("opens a full-score example with the solo cello part chosen", async ({ page }) => {

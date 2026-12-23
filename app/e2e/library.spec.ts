@@ -277,3 +277,29 @@ test("Open in Flat sits beside Practice, saves the MusicXML and opens Flat's lib
   await expect.poll(() => opened(page)).toContain("https://flat.io/my-library");
   await expect(page.locator("#lib-status")).toContainText("Import file");
 });
+
+test("a piece's PDF opens inside Lento, with or without MusicXML", async ({ page }) => {
+  await page.locator(".lib-body .lib-row", { hasText: "Elgar Salut" }).click(); // no MusicXML
+  await page.locator("#lib-detail").getByRole("button", { name: "PDF", exact: true }).click();
+  const pdf = page.locator("#pdf-window");
+  await expect(pdf).toBeVisible();
+  await expect(pdf.locator(".pdf-page")).toHaveCount(3, { timeout: 15_000 });
+  await expect(pdf.locator(".pdf-page canvas").first()).toBeVisible({ timeout: 15_000 });
+  await expect(pdf.getByRole("link", { name: "Open in Drive" })).toHaveAttribute("href", /drive\.example/);
+  const width = () => pdf.locator(".pdf-page").first().evaluate((e) => e.clientWidth);
+  const before = await width();
+  await pdf.getByRole("button", { name: "Larger" }).click();
+  expect(await width()).toBeGreaterThan(before);
+  await pdf.getByRole("button", { name: "Close the PDF" }).click();
+  await expect(pdf).toBeHidden();
+  await expect(page.locator("#lib-detail")).toBeVisible(); // back where it was opened
+});
+
+test("a PDF that doesn't fit the score still shows in Practice, and says it can't follow", async ({ page }) => {
+  await page.locator(".lib-body .lib-row", { hasText: "Bach Suite" }).click();
+  await page.locator("#lib-detail").getByRole("button", { name: "Practice", exact: true }).click();
+  await scoreReady(page);
+  await page.click("#pdf-btn");
+  await expect(page.locator("#pdf-note")).toContainText("Couldn't match this PDF", { timeout: 20_000 });
+  await expect(page.locator("#pdf-pages .pdf-page")).toHaveCount(3);
+});
