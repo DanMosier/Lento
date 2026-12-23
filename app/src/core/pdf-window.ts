@@ -1,5 +1,6 @@
 /** The PDF window: reads a PDF inside Lento, over the whole screen (library pieces and example pieces). */
 import { $ } from "./app";
+import { awakeWhileOpen } from "./keep-awake";
 import { openDoc, pdfjs } from "./pdf";
 import { PdfPages } from "./pdf-pages";
 
@@ -31,6 +32,7 @@ export async function showPdf(p: PdfToShow): Promise<void> {
   say("Loading the PDF…");
   zoomButtons();
   if (!d.open) d.showModal();
+  awakeWhileOpen(d);
   d.onclose = close;
   try {
     const [, got] = await Promise.all([pdfjs(), p.load()]); // load pdf.js while the file downloads

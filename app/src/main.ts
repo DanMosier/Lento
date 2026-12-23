@@ -46,8 +46,8 @@ interface Feature {
   closeScore?: () => void;
 }
 const LOAD: Record<string, () => Promise<Feature>> = {
-  practice: () => import("./practice/ui").then((m) => ({ enter: m.enterPractice, hasScore: m.hasScore, closeScore: m.closeScore })),
-  "practice-beta": () => import("./practice-beta/ui").then((m) => ({ enter: m.enterPractice, hasScore: m.hasScore, closeScore: m.closeScore })),
+  practice: () => import("./practice/ui").then((m) => ({ enter: m.enterPractice, leave: m.leavePractice, hasScore: m.hasScore, closeScore: m.closeScore })),
+  "practice-beta": () => import("./practice-beta/ui").then((m) => ({ enter: m.enterPractice, leave: m.leavePractice, hasScore: m.hasScore, closeScore: m.closeScore })),
   library: () => import("./library/ui").then((m) => ({ enter: () => void m.enterLibrary() })),
   convert: () => import("./convert/ui").then((m) => ({ enter: m.enterConvert })),
   exercises: () => import("./exercises/ui").then((m) => ({ enter: m.enterExercises })),

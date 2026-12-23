@@ -13,6 +13,7 @@ import { openPieceFolder } from "../core/library/library";
 import { flatOut, type LibraryFile, type Piece } from "../core/library/model";
 import { lastPc } from "../core/pc";
 import { guardRenderer, skippedNote, takeSkipped } from "../core/osmd-safety";
+import { awakeWhileOpen } from "../core/keep-awake";
 import { timed } from "../core/perf";
 import { beatAt, beatPlaces, type BeatPlace } from "../core/tap";
 import { DEFAULT_TEMPO, scoreText } from "../core/score";
@@ -716,6 +717,7 @@ export function openReview(list: ReviewItem[], start: number, done: (name: strin
   items = list;
   onDone = done;
   ui.dialog.showModal();
+  awakeWhileOpen(ui.dialog);
   const saved = store.get<string>("reviewShow");
   show(saved === "pdf" || saved === "both" || saved === "xml" ? saved : phone() && window.innerWidth < window.innerHeight ? "xml" : "both");
   void load(start);

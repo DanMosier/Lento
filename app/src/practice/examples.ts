@@ -8,6 +8,7 @@ import { $ } from "../core/app";
 import { drawPage, openDoc, pdfjs, type PdfDoc } from "../core/pdf";
 import { scoreSize } from "../core/score-size";
 import { openPublicInFlat } from "../core/flat";
+import { awakeWhileOpen } from "../core/keep-awake";
 
 export interface ExamplePiece {
   id: string;
@@ -176,6 +177,7 @@ async function showPdf(p: ExamplePiece): Promise<void> {
   $<HTMLAnchorElement>("ex-pdf-save").download = p.pdf;
   pages.replaceChildren(el("p", "Loading the PDF…", "hint"));
   if (!d.open) d.showModal();
+  awakeWhileOpen(d);
   d.addEventListener("close", closePdf, { once: true });
   const mine = ++shownPdf;
   try {

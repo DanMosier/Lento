@@ -9,6 +9,7 @@ import { LiveMic, type MicFrame } from "../core/live-pitch";
 import { defaultPart, listParts, midiName, parseScore, partXml, type Score } from "../core/score";
 import { customPitch, customTiming } from "../core/tolerance";
 import { barsLabel, countInBars } from "../core/count-in";
+import { holdAwake, keepScreenOn, releaseAwake, setKeepScreenOn, watchAwake } from "../core/keep-awake";
 import { holdSettings } from "../core/hold-settings";
 import { choiceLabel, cleanChoice, heardOthers, partGain, pickParts, sameLayout, type PartChoice } from "./parts";
 import { analyze, DEFAULT_SETTINGS, PITCH_WINDOWS, TIMING_WINDOWS, type Analysis, type NoteResult, type Strictness } from "./analyze";
@@ -358,6 +359,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   xml = text;
   fileName = name;
   score = s;
+  syncAwake();
   analysis = null;
   take = null;
   showingColors = false;
@@ -1555,6 +1557,7 @@ export function closeScore(): void {
   ui.record.classList.remove("on");
   ui.play.disabled = false;
   score = null;
+  syncAwake();
   xml = plainXml = fileName = "";
   fullDoc = null;
   choice = null;
@@ -1591,6 +1594,32 @@ export function closeScore(): void {
   status("Open a score to start.");
 }
 
+// ---- keep the screen on while a score is open ----
+
+const keepAwake = $<HTMLInputElement>("keep-awake");
+keepAwake.addEventListener("change", () => setKeepScreenOn(keepAwake.checked));
+watchAwake((s) => {
+  const note = $("keep-awake-note");
+  keepAwake.checked = keepScreenOn(); // one switch for the device, shared with Practice
+  keepAwake.disabled = s === "unsupported";
+  note.textContent =
+    s === "unsupported" ? "This browser can't keep the screen on."
+    : s === "refused" ? "Your device isn't allowing this right now, often because battery saver is on."
+    : "";
+  note.hidden = !note.textContent;
+});
+
+/** Holds the screen on only while this screen is showing a score (one can finish opening after you've left). */
+function syncAwake(): void {
+  if (score && !ui.view.hidden) holdAwake("practice-beta");
+  else releaseAwake("practice-beta");
+}
+
+/** Called when the user goes to another screen. */
+export function leavePractice(): void {
+  releaseAwake("practice-beta");
+}
+
 /** Shows the count-in length from Settings beside the box, when it's more than one bar. */
 function showCountInBars(): void {
   const bars = countInBars();
@@ -1603,6 +1632,7 @@ showCountInBars();
  * or the Tuner.
  */
 export function enterPractice(): void {
+  syncAwake();
   showCountInBars();
   const d = store.get<number>("avDelay");
   if (d !== null && d !== +ui.delay.value) setDelay(d);
