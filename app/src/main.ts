@@ -7,9 +7,20 @@ import "./style.css";
 import { $, onOpenScore, store } from "./core/app";
 import { mark, timed } from "./core/perf";
 import { note, watchProblems } from "./core/diag";
+import { NAMESPACE, PREVIEW } from "./core/preview";
 import { newerVersion, reloadToNewest } from "./core/version";
 
 watchProblems();
+
+if (PREVIEW) {
+  // plain on every screen, so a preview is never taken for the live app
+  const tag = document.createElement("a");
+  tag.className = "preview-tag";
+  tag.href = "../";
+  tag.textContent = `Preview #${PREVIEW}`;
+  tag.title = "A version being tried out, with settings of its own. It uses your real library. Tap to go to the live app.";
+  document.querySelector("header.top")?.append(tag);
+}
 
 /** A bar offering to reload, when a newer version of the app has been published (or a piece of it failed to load). */
 function offerReload(text: string, button = true): void {
@@ -187,8 +198,8 @@ async function checkForUpdate(): Promise<void> {
   if (!commit) return;
   let tried = false;
   try {
-    tried = sessionStorage.getItem("lento.updateTried") === commit;
-    sessionStorage.setItem("lento.updateTried", commit);
+    tried = sessionStorage.getItem(`${NAMESPACE}.updateTried`) === commit;
+    sessionStorage.setItem(`${NAMESPACE}.updateTried`, commit);
   } catch {
     tried = true; // can't remember trying: never risk a loop
   }

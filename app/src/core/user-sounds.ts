@@ -4,8 +4,9 @@
  * score is played with it.
  */
 import { store } from "./app";
+import { NAMESPACE } from "./preview";
 
-const CACHE = "lento-soundfont-v1";
+const CACHE = `${NAMESPACE}-soundfont-v1`;
 const KEY = "soundfont"; // the one SoundFont kept (a new one replaces it)
 
 export interface SoundFontInfo {

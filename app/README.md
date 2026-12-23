@@ -173,3 +173,15 @@ times any real score.
 
 `.github/workflows/app.yml` tests and builds on every pull request that touches `app/`, and publishes `main` to
 https://danmosier.github.io/Lento/ (Settings > Pages > Source: GitHub Actions).
+
+### Trying a branch on your phone
+
+Put the label `preview` on a pull request and its version is published at https://danmosier.github.io/Lento/preview/,
+beside the live app, about ten minutes after its tests pass. Each push updates it; taking the label off, or closing or
+merging the pull request, removes it. With several labelled, the newest pull request wins.
+
+- The page says "Preview #123" at the top, so it can't be mistaken for the live app. Tap that to go back.
+- It keeps its settings, sign-in and saved files under names of its own (`src/core/preview.ts`), so it starts fresh and
+  changes nothing in the live app on the device. It has no offline copy and can't be installed.
+- It uses the **real** library in Drive and the real PC: a piece deleted in the preview is deleted.
+- The PC's side (`lento_library`, `lento_convertpdf`) always runs `main`, so only changes to the app can be previewed.

@@ -9,11 +9,12 @@
  */
 import { store } from "./app";
 import { note } from "./diag";
+import { NAMESPACE } from "./preview";
 import type { MidiVoice } from "./midi-voice";
 import { timed } from "./perf";
 import { loadSoundFont, midiOutName, soundFontInfo } from "./user-sounds";
 
-export const SOUND_CACHE = "lento-sounds-v1";
+export const SOUND_CACHE = `${NAMESPACE}-sounds-v1`;
 const BASE = "sounds/";
 
 interface PackNote {

@@ -1,0 +1,46 @@
+name: Preview
+
+# Keeps https://danmosier.github.io/Lento/preview/ up to date: publishes the site again (app.yml on main, which builds
+# the pull request labelled "preview" beside the app) when that pull request's tests pass, and when the label is put
+# on or taken off, or the pull request is closed. Nothing from the pull request runs here.
+on:
+  workflow_run:
+    workflows: [App]
+    types: [completed]
+  pull_request_target:
+    types: [labeled, unlabeled, closed]
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: preview
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success') ||
+      (github.event_name == 'pull_request_target' &&
+       (github.event.label.name == 'preview' ||
+        (github.event.action == 'closed' && contains(github.event.pull_request.labels.*.name, 'preview'))))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the site again if this pull request is the preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          TESTED: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ "$EVENT" = "workflow_run" ]; then
+            mine=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq \
+              "[.[] | select(.head.sha == \"$TESTED\" and any(.labels[]; .name == \"preview\"))] | length")
+            if [ "$mine" = "0" ]; then
+              echo "The tested commit isn't the preview: nothing to publish."
+              exit 0
+            fi
+          fi
+          gh workflow run app.yml --repo "$GITHUB_REPOSITORY" --ref main

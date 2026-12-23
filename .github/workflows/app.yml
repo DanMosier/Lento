@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   test:
@@ -29,6 +30,38 @@ jobs:
       - run: npm run build
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+      # A branch to try before it goes live: the newest open pull request labelled "preview" is built too and
+      # published beside the app, at /Lento/preview/. Only branches of this repository count, never a fork's.
+      # When it doesn't build, the app is published without it.
+      - id: preview
+        name: Find the pull request to preview
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&sort=created&direction=desc&per_page=100" --jq \
+            '[.[] | select(any(.labels[]; .name == "preview") and .head.repo.full_name == .base.repo.full_name)][0]
+             | select(. != null) | "number=\(.number)\nsha=\(.head.sha)"' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.preview.outputs.sha
+        continue-on-error: true
+        with:
+          ref: ${{ steps.preview.outputs.sha }}
+          path: preview-src
+          persist-credentials: false
+      - name: Build the preview
+        if: steps.preview.outputs.sha
+        continue-on-error: true
+        working-directory: preview-src/app
+        env:
+          LENTO_PREVIEW: ${{ steps.preview.outputs.number }}
+          LENTO_COMMIT: ${{ steps.preview.outputs.sha }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+        run: |
+          npm ci
+          npm run build
+          mv dist "$GITHUB_WORKSPACE/app/dist/preview"
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with:

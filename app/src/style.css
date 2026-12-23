@@ -54,6 +54,7 @@ body {
 .top h1 { margin: 0 8px 0 0; font-size: 1.3rem; letter-spacing: 0.02em; color: var(--accent); }
 .top h1 { margin-right: 0; }
 .home-btn { padding: 8px 10px; }
+.preview-tag { margin-left: auto; padding: 2px 10px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font-size: 0.85rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .screen-name { color: var(--muted); font-weight: 600; }
 .screen-name:not(:empty)::before { content: "/ "; color: var(--line); }
 .home { padding-block: 20px; }

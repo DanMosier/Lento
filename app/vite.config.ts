@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 // The version shown in Settings: the commit it was built from, and when. version.json (not cached by the app) lets
 // an open copy of the app notice that a newer one has been published.
 const commit = (() => {
+  if (process.env.LENTO_COMMIT) return process.env.LENTO_COMMIT.slice(0, 7);
   if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 7);
   try {
     return execSync("git rev-parse --short=7 HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
@@ -15,6 +16,8 @@ const commit = (() => {
     return "dev";
   }
 })();
+// A branch published at …/Lento/preview/ to try before it goes live: the number of its pull request (src/core/preview.ts).
+const preview = process.env.LENTO_PREVIEW ?? "";
 const built = new Date().toISOString();
 const versionFile = (): Plugin => ({
   name: "lento-version",
@@ -57,11 +60,12 @@ const pdfjsFiles = (): Plugin => ({
 export default defineConfig({
   base: "./",
   build: { chunkSizeWarningLimit: 2000 },
-  define: { __LENTO_COMMIT__: JSON.stringify(commit), __LENTO_BUILT__: JSON.stringify(built) },
+  define: { __LENTO_COMMIT__: JSON.stringify(commit), __LENTO_BUILT__: JSON.stringify(built), __LENTO_PREVIEW__: JSON.stringify(preview) },
   plugins: [
     versionFile(),
     pdfjsFiles(),
-    VitePWA({
+    // a preview has no offline copy and doesn't install: it always loads the newest from the site
+    !preview && VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["icon.svg"],
       manifest: {
@@ -79,6 +83,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // a preview lives under this app's address but is another app: never answer for it with this one
+        navigateFallbackDenylist: [/\/preview(\/|$)/],
         globPatterns: ["**/*.{js,css,html,svg,png}"],
         maximumFileSizeToCacheInBytes: 6_000_000,
         // The SoundFont synthesizer (~300 KB) is only for people who choose "My own SoundFont": it isn't installed

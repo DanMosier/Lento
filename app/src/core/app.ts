@@ -1,11 +1,13 @@
 /** Small helpers every feature may use: element lookup, saved settings, and one shared AudioContext. */
 
+import { NAMESPACE } from "./preview";
+
 export const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export const store = {
   get<T>(key: string): T | null {
     try {
-      const v = localStorage.getItem(`lento.${key}`);
+      const v = localStorage.getItem(`${NAMESPACE}.${key}`);
       return v ? (JSON.parse(v) as T) : null;
     } catch {
       return null;
@@ -13,7 +15,7 @@ export const store = {
   },
   set(key: string, value: unknown): void {
     try {
-      localStorage.setItem(`lento.${key}`, JSON.stringify(value));
+      localStorage.setItem(`${NAMESPACE}.${key}`, JSON.stringify(value));
     } catch {
       /* storage full or blocked: not essential */
     }

@@ -1,5 +1,7 @@
 /** The few Google Drive calls the Library needs, plus an offline copy of what was opened. */
 
+import { NAMESPACE } from "../preview";
+
 export interface DriveFile {
   id: string;
   name: string;
@@ -220,7 +222,7 @@ export class IdbCache implements FileCache {
   private db: Promise<IDBDatabase | null>;
   private fallback = new MemoryCache();
 
-  constructor(name = "lento-library") {
+  constructor(name = `${NAMESPACE}-library`) {
     this.db = new Promise((resolve) => {
       try {
         const req = indexedDB.open(name, 1);
