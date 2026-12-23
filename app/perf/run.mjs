@@ -55,21 +55,24 @@ const startupKb = [...entry, ...preloads].reduce((s, f) => s + gz(f), 0);
 const optional = (f) => /^(soundfont-|spessasynth_processor)/.test(f);
 // Likewise Ask Claude's code (the API library, the pieces it loads, and the take report), only for people who ask.
 const claudeOnly = (f) => /^(claude-|ai-ask-|node\.browser-)/.test(f);
+// Play live is another copy, with the video, likewise only for people who open it.
+const liveOnly = (f) => /^play-live-/.test(f);
 // The beta practice screen is a copy of Practice's code, only for people who open it; it goes when the beta ends.
 const betaOnly = (f) => /^(practice-beta-|follow\.worker-)/.test(f);
 const jsFiles = readdirSync(join(root, "dist", "assets")).filter((f) => f.endsWith(".js"));
-const allJsKb = jsFiles.filter((f) => !optional(f) && !claudeOnly(f) && !betaOnly(f)).reduce((s, f) => s + gz(join("assets", f)), 0);
+const allJsKb = jsFiles.filter((f) => !optional(f) && !claudeOnly(f) && !betaOnly(f) && !liveOnly(f)).reduce((s, f) => s + gz(join("assets", f)), 0);
 const soundfontJsKb = jsFiles.filter(optional).reduce((s, f) => s + gz(join("assets", f)), 0);
 const claudeJsKb = jsFiles.filter(claudeOnly).reduce((s, f) => s + gz(join("assets", f)), 0);
 
 const betaJsKb = jsFiles.filter(betaOnly).reduce((s, f) => s + gz(join("assets", f)), 0);
+const liveJsKb = jsFiles.filter(liveOnly).reduce((s, f) => s + gz(join("assets", f)), 0);
 
 const server = await preview({ root, logLevel: "error", preview: { port: 4179, strictPort: true } });
 const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
   args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${join(tmp, "mic.wav")}`],
 });
-const results = { "startup-js-kb": startupKb, "all-js-kb": allJsKb, "soundfont-js-kb": soundfontJsKb, "claude-js-kb": claudeJsKb, "practice-beta-js-kb": betaJsKb };
+const results = { "startup-js-kb": startupKb, "all-js-kb": allJsKb, "soundfont-js-kb": soundfontJsKb, "claude-js-kb": claudeJsKb, "practice-beta-js-kb": betaJsKb, "play-live-js-kb": liveJsKb };
 const errors = [];
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
