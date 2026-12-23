@@ -20,14 +20,14 @@ import { SoundBank } from "../core/sounds";
 import { partInstrument, Player } from "../core/player";
 import { reportedDelay, TapTest } from "./latency";
 import { decodeFile, encodeWav, Recorder, toAnalysisRate } from "./recorder";
-import { coloredScore, describe, LABELS, problemSpots, summarize, type Spot } from "./report";
+import { coloredScore, COLORS, describe, LABELS, problemSpots, summarize, type Spot } from "./report";
 import { aiPanel } from "./ai-panel";
 import { celloWhere, stepName, WaitJudge, waitSteps } from "./wait";
 import { clearNote, emptyMarks, marksIn, newer, parseMarks, toggleMark, type MarkKind, type MarkSet } from "./marks";
-import { drawMarks, nearestNote, notePlaces, type NotePlace } from "./marks-view";
+import { colorNotes, drawMarks, nearestNote, notePlaces, type NotePlace } from "./marks-view";
 import { library } from "../core/library/connection";
 import { openPieceFolder } from "../core/library/library";
-import { DEFAULT_TRAINER, judgePass, passDetails, SpeedTrainer, unheardPass, type TrainerConfig } from "./trainer";
+import { DEFAULT_TRAINER, judgePass, passDetails, scoreFormula, SpeedTrainer, unheardPass, type PassSummary, type TrainerConfig } from "./trainer";
 import { setUpTrainerCard } from "./trainer-card";
 import { pageLayout, parseScoreSize, phoneScreen, SCORE_SIZES } from "./layout";
 import { setUpFocus } from "./focus";
@@ -983,7 +983,8 @@ function loopMeasures(from: number, to: number): void {
   status(`Looping measures ${score!.measures[from]} to ${score!.measures[to]}. Press Play, or Wait mode.`);
 }
 
-function showFeedback(a: Analysis): void {
+/** `pass`: the speed trainer pass this take was, to explain how its score differs from the numbers here. */
+function showFeedback(a: Analysis, pass?: PassSummary): void {
   const s = summarize(a);
   const box = ui.feedback;
   box.replaceChildren();
@@ -993,13 +994,14 @@ function showFeedback(a: Analysis): void {
     c.append(el("strong", big), el("span", small));
     head.append(c);
   };
-  card(s.inTunePercent !== null ? `${s.inTunePercent}%` : "–", "notes in tune");
+  card(s.inTunePercent !== null ? `${s.inTunePercent}%` : "–", `notes in tune (±${a.settings.goodCents} cents)`);
   card(a.tempoBpm ? `${Math.round(a.tempoBpm)}` : "–", "bpm played");
   card(String(s.counts.missed + s.counts.wrong_note), "missed or wrong");
   card(String(a.results.filter((r) => r.timing).length), "early or late");
   box.append(el("h2", `Feedback · ${s.span}`), head);
   const lines = el("ul", undefined, "lines");
-  for (const t of [s.tempo, s.pitch, s.timing, s.scoreCheck, s.doubleStops, ...a.warnings]) if (t) lines.append(el("li", t));
+  const trainerLine = pass && `Speed trainer score: ${scoreFormula(pass, a)} "In tune" above is stricter on pitch (within ${a.settings.goodCents} cents) and leaves timing out.`;
+  for (const t of [trainerLine, s.tempo, s.pitch, s.timing, s.scoreCheck, s.doubleStops, ...a.warnings]) if (t) lines.append(el("li", t));
   box.append(lines);
 
   const spots = problemSpots(a);
@@ -1047,7 +1049,7 @@ function showFeedback(a: Analysis): void {
   btn(showingColors ? "Hide colors" : "Show colors", async () => {
     showingColors = !showingColors;
     await render(showingColors && analysis ? new XMLSerializer().serializeToString(analysis.score.doc) : plainXml);
-    showFeedback(a);
+    showFeedback(a, pass);
   });
   if (take) btn("Save recording", () => download(encodeWav(take!, 22050), `${a.score.title} take.wav`));
   btn("Download colored score", () =>
@@ -1408,20 +1410,23 @@ async function trainerPass(t: Float32Array): Promise<void> {
     if (trainer !== run) return; // stopped while listening
     analysis = a;
     take = t;
+    coloredScore(a);
+    showingColors = true;
+    timed("color-notes", async () => showNoteColors()).catch(() => {}); // colors are a bonus: the pass still counts
     const p = judgePass(a, tempo, (writtenTempo() * tempo) / 100, need);
     const before = run.passes.at(-1) ?? null;
     const verdict = run.next(p);
     const details = passDetails(a);
     const fellBehind = p.dragged ? ", but fell behind the tempo" : "";
-    const right = `${p.percent}% right${fellBehind}`;
+    const result = `${p.percent}% right${fellBehind}`;
     const count = `clean ${run.cleanHere} of ${times}`;
     const then = { up: `clean, up to ${run.tempo}%`, again: count, same: "again at this tempo", down: `back to ${run.tempo}%`, done: "clean at the target!" }[verdict];
-    tr.log.prepend(el("li", `${tempo}%: ${right}${details.mistakes.length ? ` (${details.mistakes.join(", ")})` : ""}, ${then}`, p.clean ? "clean" : "miss"));
+    tr.log.prepend(el("li", `${tempo}%: ${result}${details.mistakes.length ? ` (${details.mistakes.join(", ")})` : ""}, ${then}`, p.clean ? "clean" : "miss"));
     if (p.clean && tempo > (store.get<number>(bestKey()) ?? 0)) store.set(bestKey(), tempo);
     showBest();
     if (verdict === "done") return finishTrainer(`Done: ${times > 1 ? `${times} clean passes` : "a clean pass"} at ${tempo}%, the last one ${p.percent}% right.`);
-    status(`Pass ${run.passes.length}: ${right}. Next pass at ${run.tempo}%.`);
-    setTrainerInfo(`${tempo}%: ${right}. Next: ${run.tempo}%${passOf(run)}`);
+    status(`Pass ${run.passes.length}: ${result}. Next pass at ${run.tempo}%.`);
+    setTrainerInfo(`${tempo}%: ${result}. Next: ${run.tempo}%${passOf(run)}`);
     const why = p.dragged ? "Fell behind the tempo" : "Not clean yet";
     const soFar = times > 1 ? ` (${count} so far)` : "";
     const words = {
@@ -1430,7 +1435,7 @@ async function trainerPass(t: Float32Array): Promise<void> {
       same: `${why}: again at ${tempo}%${soFar}.`,
       down: `${why} twice in a row: back to ${run.tempo}%.`,
     }[verdict];
-    trainerCard.show({ pass: p, details, need, verdict: words, before }, pause);
+    trainerCard.show({ pass: p, details, need, formula: scoreFormula(p, a), verdict: words, before }, pause);
   } catch (e) {
     if (trainer === run) passUnheard((e as Error).message);
   }
@@ -1456,12 +1461,18 @@ function stopTrainer(): void {
 
 function finishTrainer(message: string): void {
   const best = trainer?.best;
+  const last = trainer?.passes.at(-1);
   const listened = trainer?.cfg.listen;
   const showResults = trainerHidControls;
   stopTrainer();
   if (showResults) tr.box.open = true; // the pass list, where the trainer was started
   status(best ? `${message} Fastest clean pass: ${best}%.` : message);
-  if (listened && analysis) showFeedback(analysis); // the last pass, in detail
+  if (!listened || !analysis) return;
+  showFeedback(analysis, last); // the last pass, in detail
+  if (showingColors) closePdfView(); // the colors are on the drawn notes
+  // Draw the score again with the cents and timing under the notes, like a check does, if that's quick. A long score
+  // keeps the colors it has; Hide colors and Show colors draws it with them.
+  if (showingColors && layoutMs <= AUTO_FIT_MS) render(new XMLSerializer().serializeToString(analysis.score.doc)).catch(() => {});
 }
 
 tr.go.addEventListener("click", () => (training() ? finishTrainer("Trainer stopped.") : startTrainer()));
@@ -1523,9 +1534,17 @@ function pushMarks(_delay: number): void {
   mk.saved.textContent = marks?.marks.length ? "Saved in the beta, on this device." : "";
 }
 
+/** Colors the drawn notes by the last check, if its colors are on show. Quick at any length: nothing is laid out again. */
+function showNoteColors(): void {
+  if (!showingColors || !analysis || !osmd || !score || !choice) return;
+  const colors = new Map(analysis.results.flatMap((r) => (COLORS[r.status] ? [[r.index, COLORS[r.status]!] as const] : [])));
+  colorNotes(osmd, score, Math.max(0, choice.shown.indexOf(choice.practise)), colors);
+}
+
 /** Redraws the marks over the score; call after every render. */
 function drawScoreMarks(): void {
   tapPlaces = null; // the score was drawn again, so notes may have moved
+  showNoteColors();
   if (!osmd || !score || !choice || ui.sheet.hidden) return;
   if (!marking && !marks?.marks.length) {
     // nothing to draw: skip finding every note on the page (it takes a moment on a big score)

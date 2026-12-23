@@ -9,6 +9,8 @@ export interface CardResult {
   pass: PassSummary;
   details: PassDetails;
   need: number;
+  /** How the percent is worked out (scoreFormula). */
+  formula: string;
   /** What the pass means for the tempo, e.g. "Clean: 2 of 3 at 60%." */
   verdict: string;
   /** The pass before this one, to compare with. */
@@ -65,10 +67,10 @@ export function setUpTrainerCard(next: () => void) {
       const words = line("div", "");
       words.append(
         line("strong", r.verdict),
-        line("span", `${p.good} of ${p.graded} notes right; clean means ${r.need}%.${changeFrom(r.before, p)}`),
+        line("span", `Clean means ${r.need}% right or more.${changeFrom(r.before, p)}`),
       );
       top.append(line("span", `${p.percent}%`, `tr-card-percent ${p.clean ? "clean" : "miss"}`), words);
-      body.replaceChildren(top, line("p", r.details.mistakes.length ? `Mistakes: ${r.details.mistakes.join(", ")}.` : "No mistakes."));
+      body.replaceChildren(top, line("p", r.formula, "hint"), line("p", r.details.mistakes.length ? `Mistakes: ${r.details.mistakes.join(", ")}.` : "No mistakes."));
       if (r.details.spots.length) {
         const list = line("ul", "");
         for (const s of r.details.spots) {

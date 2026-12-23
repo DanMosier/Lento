@@ -38,6 +38,10 @@ export function judgePass(a: Analysis, tempo: number, setBpm: number, need: numb
   return { tempo, graded: graded.length, good, percent, dragged, clean: graded.length > 0 && percent >= need && !dragged };
 }
 
+/** How a pass's percent is worked out, in words. Keep it in step with judgePass. */
+export const scoreFormula = (p: PassSummary, a: Analysis): string =>
+  `${p.percent}% = ${p.good} right ÷ ${p.graded} notes checked. Right means in tune or slightly off (within ${a.settings.okCents} cents) and also on time (within ${a.settings.timingMs} ms).`;
+
 /** What a pass counts as when nothing listens to it. */
 export const unheardPass = (tempo: number): PassSummary => ({ tempo, graded: 0, good: 0, percent: 100, dragged: false, clean: true });
 

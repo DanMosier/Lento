@@ -176,7 +176,11 @@ test("the speed trainer shows each pass's results until the next pass", async ({
   const card = page.locator("#tr-card");
   await expect(card).toBeVisible({ timeout: 15_000 });
   await expect(card).toContainText(/\d+%/);
-  await expect(card).toContainText("notes right");
+  await expect(card).toContainText(/\d+% = \d right ÷ 5 notes checked/);
+  await expect(card).toContainText("Right means in tune or slightly off");
+  // every note of the passage has the color of its result, on the score as it stands
+  const colored = page.locator('#sheet .vf-notehead[style*="fill"]');
+  await expect(colored).toHaveCount(5);
   await expect(page.locator("#tr-next")).toContainText(/Next pass now \(\d+\)/);
   await page.click("#tr-keep"); // stops the countdown
   await expect(page.locator("#tr-next")).toHaveText("Next pass");
@@ -186,6 +190,12 @@ test("the speed trainer shows each pass's results until the next pass", async ({
   await expect(page.locator("#mini-info")).toContainText("Pass 2");
   await page.click("#mini-trainer");
   await expect(page.locator("#tr-log li")).toHaveCount(1);
+  await expect(colored).toHaveCount(5);
+  await expect(page.locator("#feedback")).toContainText("Speed trainer score:");
+  await page.getByRole("button", { name: "Hide colors" }).click();
+  await expect(colored).toHaveCount(0);
+  await page.getByRole("button", { name: "Show colors" }).click();
+  await expect(colored).toHaveCount(5);
 });
 
 test("the speed trainer goes up every time without listening, and never opens the microphone", async ({ page }) => {

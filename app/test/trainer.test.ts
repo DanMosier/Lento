@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Analysis, NoteResult, Status } from "../src/practice/analyze";
-import { DEFAULT_TRAINER, judgePass, passDetails, SpeedTrainer, unheardPass, type PassSummary } from "../src/practice/trainer";
+import { DEFAULT_TRAINER, judgePass, passDetails, scoreFormula, SpeedTrainer, unheardPass, type PassSummary } from "../src/practice/trainer";
 
 const pass = (tempo: number, clean: boolean): PassSummary => ({ tempo, graded: 10, good: clean ? 10 : 5, percent: clean ? 100 : 50, dragged: false, clean });
 
@@ -57,6 +57,13 @@ describe("speed trainer", () => {
     expect(judgePass(analysis(ok, [0]), 70, 60, 90)).toMatchObject({ percent: 80, clean: false }); // one late note
     expect(judgePass(analysis(ok, [], 50), 70, 60, 90)).toMatchObject({ dragged: true, clean: false }); // fell behind
     expect(judgePass(analysis([...ok, "not_played", "double_stop"]), 70, 60, 90).graded).toBe(10);
+  });
+
+  it("explains the score with the numbers it was judged by", () => {
+    const a = { ...analysis(["in_tune", "slightly_off", "in_tune", "missed"], [0]), settings: { okCents: 25, timingMs: 100 } } as unknown as Analysis;
+    expect(scoreFormula(judgePass(a, 70, 60, 90), a)).toBe(
+      "50% = 2 right ÷ 4 notes checked. Right means in tune or slightly off (within 25 cents) and also on time (within 100 ms).",
+    );
   });
 
   it("says what went wrong in a pass, and where", () => {
