@@ -13,11 +13,15 @@ test.beforeEach(async ({ page }) => {
 
 test("follows along on the original PDF, and Practice is as it was when you come back", async ({ page }) => {
   await page.selectOption("#from", { index: 4 });
+  await expect(page.locator("#tempo")).toHaveValue("100"); // every piece opens at its own speed
+  await page.locator("#tempo").fill("80");
   const before = await settings(page);
   await page.click("#beta-btn");
   await expect(page.locator("#view-practice-beta")).toBeVisible();
   await expect(page.locator("#view-practice")).toBeHidden();
   await expect(page.locator("#beta-from")).toHaveValue("4"); // the measures chosen in Practice
+  await expect(page.locator("#beta-tempo")).toHaveValue("100"); // the tempo starts over
+  await page.locator("#beta-tempo").fill("90");
   await expect(page.locator("#beta-pdf-pages .pdf-page canvas")).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator("#beta-pdf-pages")).toHaveAttribute("data-bars", "32", { timeout: 20_000 });
 
@@ -50,6 +54,7 @@ test("follows along on the original PDF, and Practice is as it was when you come
   await expect(page.locator("#view-practice")).toBeVisible();
   await expect(page.locator("#sheet svg").first()).toBeVisible();
   await expect(page.locator("#from")).toHaveValue("4");
+  await expect(page.locator("#tempo")).toHaveValue("100"); // and again coming back
   await expect(page.locator("#transpose")).toHaveValue("0");
   expect(await settings(page)).toEqual(before); // nothing the beta did changed Practice's settings
 });
@@ -129,4 +134,23 @@ test("records and checks a take, and offers a PDF for a score that has none", as
   await page.click("#beta-record"); // stops by itself at the end of the two bars
   await expect(page.locator("#beta-record")).toHaveText(/Stop/);
   await expect(page.locator("#beta-feedback")).toBeVisible({ timeout: 20_000 });
+});
+
+test("the beta's speed trainer has the results card and the no-listening mode", async ({ page }) => {
+  await page.click("#beta-btn");
+  await expect(page.locator("#beta-pdf-pages .pdf-page")).toHaveCount(1, { timeout: 15_000 });
+  await page.selectOption("#beta-to", "0");
+  await page.uncheck("#beta-count-in");
+  await page.locator("#beta-trainer summary").click();
+  await page.selectOption("#beta-tr-start", "200");
+  await page.selectOption("#beta-tr-target", "200");
+  await page.click("#beta-tr-go");
+  await expect(page.locator("#beta-tr-card")).toContainText("notes checked", { timeout: 15_000 });
+  await page.click("#beta-mini-trainer");
+  await expect(page.locator("#beta-tr-card")).toBeHidden();
+  await expect(page.locator("#beta-pdf-sheet")).toBeHidden(); // the drawn notes, with their colors
+  await expect(page.locator('#beta-sheet .vf-notehead[style*="fill"]').first()).toBeVisible();
+  await page.uncheck("#beta-tr-listen");
+  await page.click("#beta-tr-go");
+  await expect(page.locator("#beta-status")).toContainText("you reached 200%", { timeout: 15_000 });
 });

@@ -18,15 +18,16 @@ import { SoundBank } from "../core/sounds";
 import { partInstrument, Player } from "../core/player";
 import { reportedDelay, TapTest } from "./latency";
 import { decodeFile, encodeWav, Recorder, toAnalysisRate } from "./recorder";
-import { coloredScore, describe, LABELS, problemSpots, summarize, type Spot } from "./report";
+import { coloredScore, COLORS, describe, LABELS, problemSpots, summarize, type Spot } from "./report";
 import { aiPanel } from "./ai-panel";
 import { celloWhere, stepName, WaitJudge, waitSteps } from "./wait";
 import { clearNote, emptyMarks, marksIn, newer, parseMarks, toggleMark, type MarkKind, type MarkSet } from "./marks";
-import { drawMarks, nearestNote, notePlaces, type NotePlace } from "./marks-view";
+import { colorNotes, drawMarks, nearestNote, notePlaces, type NotePlace } from "./marks-view";
 import { library } from "../core/library/connection";
 import { openPieceFolder } from "../core/library/library";
 import { scaleTempos } from "../core/tempo";
-import { DEFAULT_TRAINER, judgePass, SpeedTrainer, type TrainerConfig } from "./trainer";
+import { DEFAULT_TRAINER, judgePass, passDetails, scoreFormula, SpeedTrainer, unheardPass, type PassSummary, type TrainerConfig } from "./trainer";
+import { setUpTrainerCard } from "./trainer-card";
 import { pageLayout, parseScoreSize, phoneScreen, SCORE_SIZES } from "./layout";
 import { setUpFocus } from "./focus";
 import { setUpFloatPlay } from "./float-play";
@@ -131,7 +132,10 @@ function audio(): AudioContext {
     ctx = sharedAudio();
     sounds = new SoundBank(ctx);
     player = new Player(ctx, roomOut(ctx), sounds);
-    player.onEnd = () => stopPlayback();
+    player.onEnd = () => {
+      stopPlayback();
+      if (trainer && !trainer.cfg.listen) playedPass();
+    };
     recorder = new Recorder(ctx);
   }
   return ctx;
@@ -147,7 +151,6 @@ function updateTempoLabel(): void {
   const pct = +ui.tempo.value;
   ui.tempoOut.textContent = `${pct}% · ${Math.round((writtenTempo() * pct) / 100)} bpm`;
   ui.tempoSave.disabled = !score || pct === 100 || savingTempo;
-  store.set("tempo", pct);
 }
 
 /** The pitch and timing windows chosen: a preset, or "Custom" for the ones set in Settings. */
@@ -331,6 +334,12 @@ function loadSounds(): void {
   setTimeout(() => void sounds?.want(insts), 0);
 }
 
+/** A piece always opens at its own speed, never the last one used. The same goes for switching to the beta and back. */
+function resetTempo(): void {
+  ui.tempo.value = "100";
+  updateTempoLabel();
+}
+
 /** Opens a file the user just picked: for a score with several parts, asks which parts first. */
 async function openFile(name: string, text: string, from: string | null = null, youtube?: string, example = false, pdf?: () => Promise<ArrayBuffer>): Promise<void> {
   text = withoutCheckMarks(text); // the converter's notes for the Review window
@@ -352,6 +361,7 @@ async function openFile(name: string, text: string, from: string | null = null, 
   liveLink = youtube;
   pdfOf = pdf;
   await openScore(name, text, picked);
+  resetTempo();
   ui.accomp.checked = !!score && !!choice && heardOthers(score.parts, choice).length > 0; // as set in the picker
 }
 
@@ -409,6 +419,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   ui.to.replaceChildren(...opts());
   ui.to.value = String(s.measures.length - 1);
   if (keep && keep[1] < s.measures.length) [ui.from.value, ui.to.value] = keep.map(String);
+  if (!reuse) forgetTrainer(); // another piece
   updateTempoLabel();
   plainXml = partXml(s.doc, choice.shown); // only the chosen parts are drawn
   await render(plainXml, `Loading ${s.title}…`);
@@ -480,7 +491,8 @@ function readyToHandOver(): boolean {
 /** Hands the open score to the beta practice screen, a separate copy of this one. This screen keeps it open too. */
 ui.betaBtn.addEventListener("click", () => {
   if (!readyToHandOver()) return;
-  openBeta({ name: fileName, xml, parts: choice!, pieceId, youtube: liveLink, example: fromExample, pdf: pdfOf, from: ui.from.value, to: ui.to.value, tempo: ui.tempo.value });
+  openBeta({ name: fileName, xml, parts: choice!, pieceId, youtube: liveLink, example: fromExample, pdf: pdfOf, from: ui.from.value, to: ui.to.value });
+  resetTempo(); // for coming back
 });
 
 /** Likewise to Play live, where the score follows a performance on video. */
@@ -668,7 +680,7 @@ async function startPlaybackNow(mute = false, tap?: TapPlay): Promise<void> {
     tempoFactor: +ui.tempo.value / 100,
     countIn: ui.countIn.checked,
     countInBars: countInBars(),
-    loop: (tap ? tap.loop : ui.loop.checked) && !recorder!.recording,
+    loop: (tap ? tap.loop : ui.loop.checked) && !recorder!.recording && !training(),
     click: +ui.click.value,
     mute,
     gains: gainsFor(parts),
@@ -861,6 +873,7 @@ function endTapTest(): void {
 }
 
 $("av-measure").addEventListener("click", () => {
+  if (training()) stopTrainer();
   if (player?.playing) stopPlayback();
   endTapTest();
   const ctx = audio();
@@ -942,10 +955,12 @@ async function finishRecording(): Promise<void> {
   // drop the count-in, so its clicks are not taken for notes
   const skip = Math.max(0, Math.floor((player!.firstBeatTime - recordStartedAt - 0.25) * c.sampleRate));
   const samples = raw.subarray(Math.min(skip, raw.length));
+  if (samples.length < c.sampleRate * 0.5 && training()) return passUnheard("the recording was too short");
   if (samples.length < c.sampleRate * 0.5) return status("The recording was too short to check.", "error");
   status("Checking your playing…");
+  const run = trainer;
   const t = await toAnalysisRate(samples, c.sampleRate);
-  if (training()) return trainerPass(t);
+  if (run) return trainer === run ? trainerPass(t) : undefined; // stopped meanwhile: another piece may be open
   take = t;
   await check();
 }
@@ -1022,7 +1037,8 @@ function loopMeasures(from: number, to: number): void {
   status(`Looping measures ${score!.measures[from]} to ${score!.measures[to]}. Press Play, or Wait mode.`);
 }
 
-function showFeedback(a: Analysis): void {
+/** `pass`: the speed trainer pass this take was, to explain how its score differs from the numbers here. */
+function showFeedback(a: Analysis, pass?: PassSummary): void {
   const s = summarize(a);
   const box = ui.feedback;
   box.replaceChildren();
@@ -1032,13 +1048,14 @@ function showFeedback(a: Analysis): void {
     c.append(el("strong", big), el("span", small));
     head.append(c);
   };
-  card(s.inTunePercent !== null ? `${s.inTunePercent}%` : "–", "notes in tune");
+  card(s.inTunePercent !== null ? `${s.inTunePercent}%` : "–", `notes in tune (±${a.settings.goodCents} cents)`);
   card(a.tempoBpm ? `${Math.round(a.tempoBpm)}` : "–", "bpm played");
   card(String(s.counts.missed + s.counts.wrong_note), "missed or wrong");
   card(String(a.results.filter((r) => r.timing).length), "early or late");
   box.append(el("h2", `Feedback · ${s.span}`), head);
   const lines = el("ul", undefined, "lines");
-  for (const t of [s.tempo, s.pitch, s.timing, s.scoreCheck, s.doubleStops, ...a.warnings]) if (t) lines.append(el("li", t));
+  const trainerLine = pass && `Speed trainer score: ${scoreFormula(pass, a)} "In tune" above is stricter on pitch (within ${a.settings.goodCents} cents) and leaves timing out.`;
+  for (const t of [trainerLine, s.tempo, s.pitch, s.timing, s.scoreCheck, s.doubleStops, ...a.warnings]) if (t) lines.append(el("li", t));
   box.append(lines);
 
   const spots = problemSpots(a);
@@ -1086,7 +1103,7 @@ function showFeedback(a: Analysis): void {
   btn(showingColors ? "Hide colors" : "Show colors", async () => {
     showingColors = !showingColors;
     await render(showingColors && analysis ? new XMLSerializer().serializeToString(analysis.score.doc) : plainXml);
-    showFeedback(a);
+    showFeedback(a, pass);
   });
   if (take) btn("Save recording", () => download(encodeWav(take!, 22050), `${a.score.title} take.wav`));
   btn("Download colored score", () =>
@@ -1275,7 +1292,7 @@ $("wait-skip").addEventListener("click", () => {
   if (ev) advanced(ev === "done");
 });
 
-// ---- speed trainer: loop a passage, raising the tempo after each clean pass ----
+// ---- speed trainer: loop a passage, raising the tempo after clean passes (or after every pass, without listening) ----
 
 const tr = {
   box: $<HTMLDetailsElement>("trainer"),
@@ -1283,6 +1300,9 @@ const tr = {
   target: $<HTMLSelectElement>("tr-target"),
   step: $<HTMLSelectElement>("tr-step"),
   need: $<HTMLSelectElement>("tr-need"),
+  times: $<HTMLSelectElement>("tr-times"),
+  pause: $<HTMLSelectElement>("tr-pause"),
+  listen: $<HTMLInputElement>("tr-listen"),
   go: $<HTMLButtonElement>("tr-go"),
   best: $("tr-best"),
   log: $("tr-log"),
@@ -1316,12 +1336,28 @@ for (const sel of [tr.start, tr.target]) for (let p = 10; p <= 200; p += 5) sel.
   tr.target.value = String(saved.target);
   tr.step.value = String(saved.step);
   tr.need.value = String(saved.need);
+  tr.times.value = String(saved.times);
+  tr.pause.value = String(saved.pause);
+  tr.listen.checked = saved.listen;
 }
 function trainerConfig(): TrainerConfig {
-  const c = { start: +tr.start.value, target: +tr.target.value, step: +tr.step.value, need: +tr.need.value };
+  const c = {
+    start: +tr.start.value,
+    target: +tr.target.value,
+    step: +tr.step.value,
+    need: +tr.need.value,
+    times: +tr.times.value,
+    listen: tr.listen.checked,
+    pause: +tr.pause.value,
+  };
   store.set("trainer", c);
   return c;
 }
+/** What counts as clean, and how long results stay, only matter when passes are listened to. */
+function showListenChoices(): void {
+  tr.need.parentElement!.hidden = tr.pause.parentElement!.hidden = !tr.listen.checked;
+}
+showListenChoices();
 
 /** The fastest clean pass saved for these measures of this score. */
 const bestKey = () => `trainer:${prefName(fileName)}:${ui.from.value}-${ui.to.value}`;
@@ -1330,7 +1366,18 @@ function showBest(): void {
   tr.best.textContent = b ? `Fastest clean pass for these measures so far: ${b}%.` : "";
 }
 
+/** Another piece, or none: drops the last one's passes and best speed. The trainer's own choices stay. */
+function forgetTrainer(): void {
+  tr.log.replaceChildren();
+  tr.best.textContent = "";
+  loopStartAt = null;
+}
+
 const training = (): boolean => trainer !== null;
+const trainerCard = setUpTrainerCard(() => void runPass());
+
+/** "2 of 3" for the pass being played, or nothing when one pass is enough. */
+const passOf = (t: SpeedTrainer): string => (t.cfg.times > 1 ? `, ${t.cfg.listen ? "clean " : ""}${t.cfg.listen ? t.cleanHere : t.cleanHere + 1} of ${t.cfg.times}` : "");
 
 function startTrainer(): void {
   if (!score) return;
@@ -1355,53 +1402,97 @@ async function runPass(): Promise<void> {
   if (!trainer || !score) return;
   ui.tempo.value = String(trainer.tempo);
   updateTempoLabel();
+  const { listen } = trainer.cfg;
   try {
     const c = audio();
-    await recorder!.start();
-    recordStartedAt = c.currentTime;
-    await startPlayback(!ui.playWhileRecording.checked);
-    status(`Pass ${trainer.passes.length + 1} at ${trainer.tempo}%. ${ui.countIn.checked ? "Start after the count-in." : "Play now."}`);
-    setTrainerInfo(`Pass ${trainer.passes.length + 1} at ${trainer.tempo}%`);
+    if (listen) {
+      await recorder!.start();
+      recordStartedAt = c.currentTime;
+    }
+    await startPlayback(listen && !ui.playWhileRecording.checked);
+    if (!trainer) return;
+    const pass = `Pass ${trainer.passes.length + 1} at ${trainer.tempo}%${passOf(trainer)}`;
+    status(`${pass}. ${ui.countIn.checked ? "Start after the count-in." : "Play now."}`);
+    setTrainerInfo(pass);
   } catch (e) {
     stopTrainer();
-    status(`Could not record: ${(e as Error).message}`, "error");
+    status(`Could not ${listen ? "record" : "play"}: ${(e as Error).message}`, "error");
   }
+}
+
+/** A pass that couldn't be judged: it doesn't count, and the same tempo comes round again. */
+function passUnheard(why: string): void {
+  if (!trainer) return;
+  tr.log.prepend(el("li", `${trainer.tempo}%: couldn't hear this pass (${why}), trying again`, "miss"));
+  status(`Couldn't hear that pass (${why}). Trying again…`);
+  setTrainerInfo("Couldn't hear that pass. Trying again…");
+  trainerTimer = window.setTimeout(() => void runPass(), 3000);
+}
+
+/** Called at the end of each pass when nothing is recorded: it always counts. */
+function playedPass(): void {
+  if (!trainer) return;
+  const { tempo } = trainer;
+  const { times } = trainer.cfg;
+  const verdict = trainer.next(unheardPass(tempo));
+  const loop = times > 1 ? `loop ${verdict === "again" ? trainer.cleanHere : times} of ${times}` : "played";
+  tr.log.prepend(el("li", `${tempo}%: ${loop}${verdict === "up" ? `, up to ${trainer.tempo}%` : ""}`));
+  if (verdict === "done") return finishTrainer(`Done: you reached ${tempo}%.`);
+  status(`Pass ${trainer.passes.length} done. Next pass at ${trainer.tempo}%…`);
+  setTrainerInfo(`Next: ${trainer.tempo}%${passOf(trainer)}`);
+  trainerTimer = window.setTimeout(() => void runPass(), ui.countIn.checked ? 1000 : 2000); // a moment to get ready
 }
 
 /** Called with each finished pass's recording. */
 async function trainerPass(t: Float32Array): Promise<void> {
   if (!trainer || !score) return;
-  const tempo = trainer.tempo;
-  status(`Listening to pass ${trainer.passes.length + 1}…`);
-  setTrainerInfo(`Listening to pass ${trainer.passes.length + 1}…`);
+  const run = trainer;
+  const { tempo } = run;
+  const { need, times, pause } = run.cfg;
+  status(`Listening to pass ${run.passes.length + 1}…`);
+  setTrainerInfo(`Listening to pass ${run.passes.length + 1}…`);
   try {
     const s = settings();
     const pitch = await timed("track-pitch", () => trackPitchAsync(t, s.a4));
     const a = await timed("analyze", () => analyze(parseScore(plainXml, score!.partId, score!.title, holdSettings(), fullDoc ?? undefined), pitch, s));
-    if (!trainer) return; // stopped while listening
+    if (trainer !== run) return; // stopped while listening
     analysis = a;
     take = t;
-    const p = judgePass(a, tempo, (writtenTempo() * tempo) / 100, trainer.cfg.need);
-    const verdict = trainer.next(p);
-    const why = p.dragged ? "fell behind the tempo" : `${p.percent}% right`;
-    const then = { up: `clean, up to ${trainer.tempo}%`, same: "again at this tempo", down: `back to ${trainer.tempo}%`, done: "clean at the target!" }[verdict];
-    tr.log.prepend(el("li", `${tempo}%: ${why}, ${then}`, p.clean ? "clean" : "miss"));
+    coloredScore(a);
+    showingColors = true;
+    timed("color-notes", async () => showNoteColors()).catch(() => {}); // colors are a bonus: the pass still counts
+    const p = judgePass(a, tempo, (writtenTempo() * tempo) / 100, need);
+    const before = run.passes.at(-1) ?? null;
+    const verdict = run.next(p);
+    const details = passDetails(a);
+    const fellBehind = p.dragged ? ", but fell behind the tempo" : "";
+    const result = `${p.percent}% right${fellBehind}`;
+    const count = `clean ${run.cleanHere} of ${times}`;
+    const then = { up: `clean, up to ${run.tempo}%`, again: count, same: "again at this tempo", down: `back to ${run.tempo}%`, done: "clean at the target!" }[verdict];
+    tr.log.prepend(el("li", `${tempo}%: ${result}${details.mistakes.length ? ` (${details.mistakes.join(", ")})` : ""}, ${then}`, p.clean ? "clean" : "miss"));
     if (p.clean && tempo > (store.get<number>(bestKey()) ?? 0)) store.set(bestKey(), tempo);
     showBest();
-    if (verdict === "done") return finishTrainer(`Done: a clean pass at ${tempo}%.`);
-    status(`Pass ${trainer.passes.length}: ${why}. Next pass at ${trainer.tempo}% in 3 seconds…`);
-    setTrainerInfo(`${tempo}%: ${p.clean ? "clean" : why}. Next: ${trainer.tempo}%`);
-    trainerTimer = window.setTimeout(() => void runPass(), 3000);
+    if (verdict === "done") return finishTrainer(`Done: ${times > 1 ? `${times} clean passes` : "a clean pass"} at ${tempo}%, the last one ${p.percent}% right.`);
+    status(`Pass ${run.passes.length}: ${result}. Next pass at ${run.tempo}%.`);
+    setTrainerInfo(`${tempo}%: ${result}. Next: ${run.tempo}%${passOf(run)}`);
+    const why = p.dragged ? "Fell behind the tempo" : "Not clean yet";
+    const soFar = times > 1 ? ` (${count} so far)` : "";
+    const words = {
+      up: `Clean! Up to ${run.tempo}%.`,
+      again: `Clean: ${run.cleanHere} of ${times} at ${tempo}%.`,
+      same: `${why}: again at ${tempo}%${soFar}.`,
+      down: `${why} twice in a row: back to ${run.tempo}%.`,
+    }[verdict];
+    trainerCard.show({ pass: p, details, need, formula: scoreFormula(p, a), verdict: words, before }, pause);
   } catch (e) {
-    if (!trainer) return;
-    tr.log.prepend(el("li", `${tempo}%: couldn't hear this pass (${(e as Error).message}), trying again`, "miss"));
-    trainerTimer = window.setTimeout(() => void runPass(), 3000);
+    if (trainer === run) passUnheard((e as Error).message);
   }
 }
 
 function stopTrainer(): void {
   trainer = null;
   clearTimeout(trainerTimer);
+  trainerCard.hide();
   if (recorder?.recording) recorder.stop(); // discard the unfinished pass
   player?.stop();
   cancelAnimationFrame(frame);
@@ -1418,16 +1509,23 @@ function stopTrainer(): void {
 
 function finishTrainer(message: string): void {
   const best = trainer?.best;
+  const last = trainer?.passes.at(-1);
+  const listened = trainer?.cfg.listen;
   const showResults = trainerHidControls;
   stopTrainer();
   if (showResults) tr.box.open = true; // the pass list, where the trainer was started
   status(best ? `${message} Fastest clean pass: ${best}%.` : message);
-  if (analysis) showFeedback(analysis); // the last pass, in detail
+  if (!listened || !analysis) return;
+  showFeedback(analysis, last); // the last pass, in detail
+  // Draw the score again with the cents and timing under the notes, like a check does, if that's quick. A long score
+  // keeps the colors it has; Hide colors and Show colors draws it with them.
+  if (showingColors && layoutMs <= AUTO_FIT_MS) render(new XMLSerializer().serializeToString(analysis.score.doc)).catch(() => {});
 }
 
 tr.go.addEventListener("click", () => (training() ? finishTrainer("Trainer stopped.") : startTrainer()));
 tr.miniStop.addEventListener("click", () => training() && finishTrainer("Trainer stopped."));
-for (const sel of [tr.start, tr.target, tr.step, tr.need]) sel.addEventListener("change", trainerConfig);
+for (const box of [tr.start, tr.target, tr.step, tr.need, tr.times, tr.pause, tr.listen]) box.addEventListener("change", trainerConfig);
+tr.listen.addEventListener("change", showListenChoices);
 ui.from.addEventListener("change", showBest);
 ui.to.addEventListener("change", showBest);
 
@@ -1499,9 +1597,17 @@ function pushMarks(delay: number): void {
   }, delay);
 }
 
+/** Colors the drawn notes by the last check, if its colors are on show. Quick at any length: nothing is laid out again. */
+function showNoteColors(): void {
+  if (!showingColors || !analysis || !osmd || !score || !choice) return;
+  const colors = new Map(analysis.results.flatMap((r) => (COLORS[r.status] ? [[r.index, COLORS[r.status]!] as const] : [])));
+  colorNotes(osmd, score, Math.max(0, choice.shown.indexOf(choice.practise)), colors);
+}
+
 /** Redraws the marks over the score; call after every render. */
 function drawScoreMarks(): void {
   tapPlaces = null; // the score was drawn again, so notes may have moved
+  showNoteColors();
   if (!osmd || !score || !choice || ui.sheet.hidden) return;
   if (!marking && !marks?.marks.length) {
     // nothing to draw: skip finding every note on the page (it takes a moment on a big score)
@@ -1599,8 +1705,6 @@ for (const [input, key] of [[ui.a4, "a4"], [ui.pitchStrict, "pitch"], [ui.timing
     if (analysis && take) void check(); // re-judge the same take with the new windows
   });
 }
-const savedTempo = store.get<number>("tempo");
-if (savedTempo) ui.tempo.value = String(savedTempo);
 {
   // Load the renderer when the user reaches for "Open score", so it loads while the file picker is open.
   // (Loading it in the background at startup froze taps for about a quarter second on a phone.)
@@ -1632,7 +1736,7 @@ export function closeScore(): void {
   choice = null;
   accompParts.clear();
   analysis = null;
-  loopStartAt = null;
+  forgetTrainer();
   tapPlaces = null;
   pausedAt = null;
   take = null;

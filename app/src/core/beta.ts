@@ -10,9 +10,8 @@ export interface BetaScore {
   youtube?: string;
   example?: boolean;
   pdf?: () => Promise<ArrayBuffer>; // the PDF the score was made from
-  from: string; // the chosen measures, and the tempo slider
+  from: string; // the chosen measures
   to: string;
-  tempo: string;
 }
 
 const OPEN = "lento:open-beta";

@@ -30,7 +30,11 @@ the note for you. The other parts you hear can follow along, and at the end you 
 several tries.
 The **speed trainer** loops the chosen measures and listens to each pass: a clean pass (80, 90 or 100% of notes in
 tune and on time, without falling behind) raises the tempo a step toward the target; two passes with mistakes in a
-row step it back. It remembers the fastest clean pass for each passage.
+row step it back. After each pass a results card shows the percent right, the kinds of mistakes and the measures that
+need work, for 10 seconds or as long as you choose, and the notes on the score take the color of their result. The score
+is right notes ÷ notes checked, where right means in tune or slightly off, and on time. **Times at each speed** asks for that many clean passes before the
+tempo goes up (they needn't be in a row). Every piece opens at 100% tempo. It remembers the fastest clean pass for each passage. Untick **Listen and
+score each pass** to just play along: the microphone stays off and the tempo goes up every time.
 **Marks** add fingerings, bowings (down and up bow), string numbers, lifts, circles and short notes on top of the
 score: pick a mark and tap notes (tap again to take it off). Marks belong to notes, not page positions, so they
 stay put at any size, and they're saved on the device and, for library scores, beside the MusicXML in Drive.
@@ -148,7 +152,7 @@ screen. Features never import each other.
 - `src/practice/` Practice: `pitch.ts` (YIN pitch tracking, in a worker), `align.ts` and `analyze.ts` (ports of
   `lento_practice` in Python, which stays the reference), `report.ts`, `ai-prompt.ts` (the take report and
   instructions an AI model reads) and `ai-panel.ts` (the Ask Claude box),
-  `parts.ts` (the part picker: practise, show, and hear each part with its own volume), `wait.ts` (wait mode's judging), `trainer.ts` (the speed trainer's rules), `marks.ts` and `marks-view.ts` (score marks), `layout.ts` (score size for the screen), `view.ts` (transpose and clef), `focus.ts` (the Hide controls mode), `recorder.ts`, `latency.ts` (headphone delay), `ui.ts`.
+  `parts.ts` (the part picker: practise, show, and hear each part with its own volume), `wait.ts` (wait mode's judging), `trainer.ts` (the speed trainer's rules), `trainer-card.ts` (its results card), `marks.ts` and `marks-view.ts` (score marks), `layout.ts` (score size for the screen), `view.ts` (transpose and clef), `focus.ts` (the Hide controls mode), `recorder.ts`, `latency.ts` (headphone delay), `ui.ts`.
 - `src/library/` Library: browse and open scores. It hands a score to Practice with `requestOpenScore` from core.
 - `src/convert/` Import: queue PDFs for the PC's watcher and show its status; `review.ts` is the Review window,
   and `review-play.ts` plays the score being reviewed (loaded only when Play is pressed).
