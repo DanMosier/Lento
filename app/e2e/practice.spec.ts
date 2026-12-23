@@ -209,6 +209,31 @@ test("the speed trainer goes up every time without listening, and never opens th
   await expect(page.locator("#tr-log li")).toHaveCount(2);
 });
 
+test("opening another piece clears the last one's speed trainer results, but not its choices", async ({ page }) => {
+  await openScoreFile(page, SOLO_XML);
+  await scoreReady(page);
+  await page.locator("#tempo").fill("70");
+  await page.uncheck("#count-in");
+  await page.locator("#trainer summary").click();
+  await page.selectOption("#tr-start", "200");
+  await page.selectOption("#tr-target", "200");
+  await page.selectOption("#tr-times", "3");
+  await page.click("#tr-go");
+  await expect(page.locator("#tr-card")).toBeVisible({ timeout: 15_000 });
+  await page.click("#mini-trainer");
+  await expect(page.locator("#tr-log li")).toHaveCount(1);
+  await expect(page.locator("#feedback")).toBeVisible();
+
+  await openScoreFile(page, SOLO_XML.replace("Test Piece", "Second Piece"), "second.musicxml");
+  await scoreReady(page);
+  await expect(page.locator("#title")).toHaveText("Second Piece");
+  await expect(page.locator("#tr-log li")).toHaveCount(0);
+  await expect(page.locator("#tr-best")).toBeEmpty();
+  await expect(page.locator("#feedback")).toBeHidden();
+  await expect(page.locator("#tempo")).toHaveValue("70"); // where it was before the trainer moved it
+  await expect(page.locator("#tr-times")).toHaveValue("3");
+});
+
 test("controls can be shown again while the speed trainer runs", async ({ page }) => {
   await openScoreFile(page, SOLO_XML);
   await scoreReady(page);

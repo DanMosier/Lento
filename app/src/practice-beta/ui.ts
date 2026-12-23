@@ -383,6 +383,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   ui.to.replaceChildren(...opts());
   ui.to.value = String(s.measures.length - 1);
   if (keep && keep[1] < s.measures.length) [ui.from.value, ui.to.value] = keep.map(String);
+  if (!reuse) forgetTrainer(); // another piece
   updateTempoLabel();
   plainXml = partXml(s.doc, choice.shown); // only the chosen parts are drawn
   await render(plainXml, `Loading ${s.title}…`);
@@ -903,8 +904,9 @@ async function finishRecording(): Promise<void> {
   if (samples.length < c.sampleRate * 0.5 && training()) return passUnheard("the recording was too short");
   if (samples.length < c.sampleRate * 0.5) return status("The recording was too short to check.", "error");
   status("Checking your playing…");
+  const run = trainer;
   const t = await toAnalysisRate(samples, c.sampleRate);
-  if (training()) return trainerPass(t);
+  if (run) return trainer === run ? trainerPass(t) : undefined; // stopped meanwhile: another piece may be open
   take = t;
   await check();
 }
@@ -1258,6 +1260,9 @@ let trainerTimer = 0;
 let trainerInfo = "";
 /** True when starting the trainer hid the controls, so stopping it brings them back. */
 let trainerHidControls = false;
+/** The tempo slider as it was before the trainer moved it, for the next piece; null when the trainer hasn't. */
+let tempoBefore: string | null = null;
+ui.tempo.addEventListener("input", () => (tempoBefore = null)); // moved by hand since: leave it there
 
 function setTrainerInfo(text: string): void {
   trainerInfo = text;
@@ -1308,6 +1313,15 @@ function showBest(): void {
   tr.best.textContent = b ? `Fastest clean pass for these measures so far: ${b}%.` : "";
 }
 
+/** Another piece, or none: drops the last one's passes, best speed and tempo. The trainer's own choices stay. */
+function forgetTrainer(): void {
+  tr.log.replaceChildren();
+  tr.best.textContent = "";
+  loopStartAt = null;
+  if (tempoBefore !== null) ui.tempo.value = tempoBefore;
+  tempoBefore = null;
+}
+
 const training = (): boolean => trainer !== null;
 const trainerCard = setUpTrainerCard(() => void runPass());
 
@@ -1319,6 +1333,7 @@ function startTrainer(): void {
   if (player?.playing) stopPlayback();
   if (waiting()) stopWait();
   trainer = new SpeedTrainer(trainerConfig());
+  tempoBefore ??= ui.tempo.value;
   tr.log.replaceChildren();
   tr.go.textContent = "Stop trainer";
   tr.go.classList.add("on");
@@ -1635,7 +1650,7 @@ export function closeScore(): void {
   choice = null;
   accompParts.clear();
   analysis = null;
-  loopStartAt = null;
+  forgetTrainer();
   tapPlaces = null;
   pausedAt = null;
   take = null;
