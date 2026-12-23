@@ -56,8 +56,12 @@ test("the drone holds the chosen note, follows the menus and the tuning, and sto
   await page.fill("#tuner-a4", "415");
   await page.locator("#tuner-a4").blur();
   await near(415);
+  await expect(page.locator("#tuner-a4-reset")).toBeVisible();
   await page.selectOption("#drone-note", "0"); // C4, a sixth lower
   await near(415 * 2 ** (-9 / 12));
+  await page.click("#tuner-a4-reset");
+  await expect(page.locator("#tuner-a4")).toHaveValue("440");
+  await near(440 * 2 ** (-9 / 12));
   await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "false");
   await expect.poll(heard).toBeNull();

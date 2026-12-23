@@ -14,13 +14,23 @@ const ui = {
   readout: $("tuner-readout"),
   toggle: $<HTMLButtonElement>("tuner-toggle"),
   a4: $<HTMLInputElement>("tuner-a4"),
+  a4Reset: $<HTMLButtonElement>("tuner-a4-reset"),
 };
 let tuner: Tuner | null = null;
 
-const a4 = () => +ui.a4.value || 440;
+const a4 = () => Math.max(400, Math.min(480, +ui.a4.value || 440));
 const saved = store.get<string>("a4"); // the same tuning setting the Practice tab uses
 if (saved) ui.a4.value = saved;
+const showReset = () => (ui.a4Reset.hidden = a4() === 440);
+showReset();
+ui.a4Reset.addEventListener("click", () => {
+  ui.a4.value = "440";
+  ui.a4.dispatchEvent(new Event("change"));
+  ui.a4.focus();
+});
 ui.a4.addEventListener("change", () => {
+  ui.a4.value = String(a4()); // an empty or out-of-range entry becomes the nearest that works
+  showReset();
   store.set("a4", ui.a4.value);
   if (tuner) tuner.a4 = a4();
   if (droning) void playDrone();
@@ -84,7 +94,8 @@ interface Choice {
   note: number; // 0 = C … 11 = B
   octave: number;
 }
-const choice: Choice = { instrument: "cello", note: 9, octave: 3, ...store.get<Partial<Choice>>("drone") };
+// starts on the A an orchestra tunes to
+const choice: Choice = { instrument: "oboe", note: 9, octave: 4, ...store.get<Partial<Choice>>("drone") };
 let drone: Drone | null = null;
 let droning = false;
 
@@ -96,7 +107,7 @@ dr.octave.append(...OCTAVES.map((o) => option(o, String(o))));
 
 const chosen = (): DroneInstrument => {
   const list = available();
-  return list.find((i) => i.id === choice.instrument) ?? list.find((i) => i.id === "cello")!;
+  return list.find((i) => i.id === choice.instrument) ?? list.find((i) => i.id === "oboe")!;
 };
 
 /** Fills the instrument menu with what can sound now: the sound chosen in Settings may have changed. */
@@ -163,6 +174,7 @@ listInstruments();
 export function enterTuner(): void {
   const v = store.get<string>("a4");
   if (v) ui.a4.value = v;
+  showReset();
   listInstruments();
 }
 

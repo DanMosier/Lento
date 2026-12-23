@@ -417,7 +417,9 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .tuner[data-state="close"] .tuner-needle { background: var(--slightly_off); }
 .tuner[data-state="off"] .tuner-needle { background: var(--out_of_tune); }
 .tuner-readout { color: var(--muted); font-variant-numeric: tabular-nums; }
-.tuner-settings { color: var(--muted); margin: 12px 0 0; }
+.tuning { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; text-align: left; }
+.tuning label { font-weight: 700; }
+.tuning input { width: 5.5em; }
 .drone { text-align: left; }
 .drone h2 { margin: 0 0 10px; font-size: 1.1rem; }
 .drone-row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }

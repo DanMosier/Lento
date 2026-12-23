@@ -67,7 +67,8 @@ harmonic minor or melodic minor):
 **Open in Practice** plays it, slows it down and checks your playing like any score; **Save MusicXML** downloads it, to
 keep in the Drive library. Nothing is downloaded to make it: `src/exercises/` writes the MusicXML in a few milliseconds.
 
-**Tuner:** live note and cents from the microphone, and a drone in its own box: pick an instrument, a note and an octave
+**Tuner:** live note and cents from the microphone for any instrument (A0 to C8), with an editable standard tuning (A4 = 440 Hz
+to start with), and a drone in its own box: pick an instrument, a note and an octave
 (numbered as on a piano) and it holds that note, in tune with the tuner's A, until you stop it. It plays the app's recorded
 instruments, or every symphonic instrument in your own SoundFont when Settings uses one.
 
