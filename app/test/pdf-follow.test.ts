@@ -5,6 +5,8 @@ import { matchBars, type Bar } from "../src/practice-beta/pdf-follow/match";
 import { scoreBars } from "../src/practice-beta/pdf-follow/score-bars";
 import { matchAll, spotsOn } from "../src/practice-beta/pdf-follow/match-all";
 import { scoreNotes } from "../src/practice-beta/pdf-follow/score-notes";
+import { parseScore } from "../src/core/score";
+import { restCounts } from "../src/practice-beta/rests";
 import { barAt, spotAt } from "../src/practice-beta/pdf-sheet";
 
 const W = 1400;
@@ -209,5 +211,15 @@ describe("the MusicXML's notes on the page", () => {
       const { places } = await find(readPage(p.g, W, H, 1), doc);
       expect(places.map((b) => b?.sure && b.line)).toEqual([line, line, line]);
     }
+  });
+});
+
+describe("counting rests", () => {
+  it("counts through every run of full-bar rests, and not a bar a tied note sounds through", () => {
+    const xml = (bars: string[]) => new DOMParser().parseFromString(`<score-partwise><part-list><score-part id="P1"><part-name>Cello</part-name></score-part></part-list><part id="P1">${bars.map((b, i) => `<measure number="${i + 1}">${i ? "" : "<attributes><divisions>1</divisions></attributes>"}${b}</measure>`).join("")}</part></score-partwise>`, "application/xml");
+    const rest = '<note><rest measure="yes"/><duration>4</duration></note>';
+    const whole = (tie = "") => `<note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration>${tie}</note>`;
+    const s = parseScore(xml([rest, whole('<tie type="start"/>'), whole('<tie type="stop"/>'), rest, rest, rest, whole(), rest]));
+    expect(restCounts(s)).toEqual(["1/1", "", "", "1/3", "2/3", "3/3", "", "1/1"]);
   });
 });

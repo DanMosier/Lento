@@ -33,6 +33,7 @@ import { setUpFocus } from "./focus";
 import { setUpFloatPlay } from "./float-play";
 import { guardRenderer, skippedNote } from "../core/osmd-safety";
 import { beatAt, beatPlaces, measureAt, tapPlay, type BeatPlace, type TapPlay } from "../core/tap";
+import { restCounts } from "./rests";
 import type { PdfSheet, PdfSource } from "./pdf-sheet";
 import { applyView, CLEF_LABELS, cleanView, isPlain, MAX_TRANSPOSE, PLAIN_VIEW, transposeLabel, type ClefChoice, type ScoreView } from "./view";
 
@@ -190,6 +191,7 @@ function fitPage(sheet: OpenSheetMusicDisplay): void {
 function layOut(sheet: OpenSheetMusicDisplay, name: string): void {
   const t = performance.now();
   timed(name, () => sheet.render());
+  sheet.cursor.SkipInvisibleNotes = false; // some files hide the rest in an empty bar: the cursor waits there, not on the next note
   layoutMs = performance.now() - t;
   showFitOffer();
 }
@@ -493,11 +495,31 @@ function moveCursorTo(beat: number): void {
     if (it.EndReached || it.currentTimeStamp.RealValue * 4 > beat + 1e-3) break;
     c.next();
   }
+  showRest(beat);
+}
+
+// how far it is through a rest of full bars, such as 5/10, above the bar that is playing
+let rests: { of: Score; counts: string[] } | null = null;
+const restLabel = document.createElement("div");
+restLabel.className = "rest-count";
+
+function showRest(beat: number): void {
+  if (!score || !osmd) return;
+  if (rests?.of !== score) rests = { of: score, counts: restCounts(score) };
+  const text = rests.counts[measureAt(score.measureStarts, beat)] ?? "";
+  pdfSheet?.count(text);
+  const at = osmd.cursor.cursorElement;
+  if (!text || pdfSheet || !at?.parentElement) return restLabel.remove();
+  if (restLabel.parentElement !== at.parentElement) at.parentElement.append(restLabel);
+  if (restLabel.textContent !== text) restLabel.textContent = text;
+  const [left, top] = [`${at.offsetLeft + at.offsetWidth / 2}px`, `${at.offsetTop}px`];
+  if (restLabel.style.left !== left || restLabel.style.top !== top) Object.assign(restLabel.style, { left, top });
 }
 
 function hideCursor(): void {
   osmd?.cursor.hide();
   pdfSheet?.hide();
+  restLabel.remove();
 }
 
 function follow(): void {
@@ -1454,7 +1476,7 @@ function saveMarks(): void {
 
 /** Marks made in the beta stay on this device: the beta never writes to the library. */
 function pushMarks(_delay: number): void {
-  mk.saved.textContent = marks?.marks.length ? "Saved in the beta, on this device." : "";
+  mk.saved.textContent = marks?.marks.length ? "Saved in the alpha, on this device." : "";
 }
 
 /** Redraws the marks over the score; call after every render. */

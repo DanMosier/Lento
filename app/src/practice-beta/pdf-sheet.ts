@@ -146,7 +146,14 @@ export class PdfSheet {
     this.report();
   }
 
+  /** Writes how far it is through a rest above the highlight ("" for nothing). */
+  count(text: string): void {
+    const bar = this.box.querySelector<HTMLElement>(".pdf-bar");
+    if (bar && (bar.dataset.count ?? "") !== text) bar.dataset.count = text;
+  }
+
   hide(): void {
+    this.count("");
     this.beat = null;
     this.bar = null;
     this.pages?.unmark();

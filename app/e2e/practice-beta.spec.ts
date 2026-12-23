@@ -81,6 +81,23 @@ test("draws the MusicXML notes over the PDF, in a chosen color, with the PDF fai
   await expect(notes).toBeHidden();
 });
 
+test("counts through full-measure rests, above the notes and on the PDF", async ({ page }) => {
+  await page.click("#examples-btn");
+  await page.locator("#examples-dialog .ex-card", { hasText: "Elgar" }).getByRole("button", { name: "Practice" }).click();
+  await scoreReady(page);
+  await page.click("#beta-btn");
+  await expect(page.locator("#beta-pdf-pages")).toHaveAttribute("data-bars", /\d/, { timeout: 40_000 });
+  await page.selectOption("#beta-from", { index: 10 });
+  await page.click("#beta-play");
+  await expect(page.locator("#beta-pdf-pages .pdf-bar")).toHaveAttribute("data-count", "2/5");
+  await page.click("#beta-play"); // Stop
+  await page.click("#beta-pdf-btn");
+  await page.click("#beta-play");
+  await expect(page.locator("#beta-sheet .rest-count")).toHaveText("2/5");
+  await page.click("#beta-play");
+  await expect(page.locator("#beta-sheet .rest-count")).toHaveCount(0);
+});
+
 test("Back returns to Practice, and Home asks first and closes both", async ({ page }) => {
   await page.click("#beta-btn");
   await expect(page.locator("#beta-pdf-pages .pdf-page")).toHaveCount(1, { timeout: 15_000 });
