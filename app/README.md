@@ -67,7 +67,9 @@ harmonic minor or melodic minor):
 **Open in Practice** plays it, slows it down and checks your playing like any score; **Save MusicXML** downloads it, to
 keep in the Drive library. Nothing is downloaded to make it: `src/exercises/` writes the MusicXML in a few milliseconds.
 
-**Tuner:** live note and cents from the microphone, with reference tones for the open strings.
+**Tuner:** live note and cents from the microphone, and a drone in its own box: pick an instrument, a note and an octave
+(numbered as on a piano) and it holds that note, in tune with the tuner's A, until you stop it. It plays the app's recorded
+instruments, or every symphonic instrument in your own SoundFont when Settings uses one.
 
 It installs as an app (PWA), works offline, and keeps everything on the device.
 
@@ -139,7 +141,7 @@ screen. Features never import each other.
   patterns; add one to `PATTERNS` and `planned()`), `catalog.ts` (the menu of types and
   keys), `ui.ts`. Ported from the Python generators (`lento_library/exercises.py` writes the same Galamian days on the PC);
   unit tests in `test/exercises.test.ts` make every exercise in every key and check every bar adds up.
-- `src/tuner/` Tuner. `src/settings/` Settings (library connection, tuning, headphone delay, judging windows, sounds).
+- `src/tuner/` Tuner: `tuner.ts` (listening), `drone.ts` (the drone and its instruments). `src/settings/` Settings (library connection, tuning, headphone delay, judging windows, sounds).
 - `src/main.ts` the shell. Each feature's code loads the first time its screen opens (or, for Practice, when the
   Library sends it a score), so the app starts with about 2 KB of script however many features there are. To add a
   feature, add a folder, a home card, a view in `index.html` and a line in `LOAD` in `main.ts`.

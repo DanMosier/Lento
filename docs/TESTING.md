@@ -50,7 +50,7 @@ PowerShell refuses to run the script, use
 | `practice.spec.ts` | Opening a score, choosing parts, Play and Stop, tapping a note to play from it, the tempo slider, transpose and clef, Marks, Hide controls with the mini bar, Wait mode and the speed trainer. |
 | `library.spec.ts` | Search, filters, a piece's window, Favorites, making, filling, reordering and deleting setlists, and Open in Drive. |
 | `convert.spec.ts` | Queuing PDFs, the Review window (what the converter found, Play, PDF / Both / MusicXML, a fix and Undo, Approve), tapping a note to play from it, Open in Drive, and the PDF splitter (suggested splits, and adding, moving and removing a cut inside a page). |
-| `tuner.spec.ts` | Listening starts and stops (the test browser has a pretend microphone that plays a beep), the reference tones, and that the tuner stops listening when you leave it. |
+| `tuner.spec.ts` | Listening starts and stops (the test browser has a pretend microphone that plays a beep), that the drone sounds at the right pitch and stops, and that the tuner stops listening when you leave it. |
 | `settings.spec.ts` | Settings are kept after a reload and reach the features that use them. The About section works. |
 | `checker.spec.ts` | Tests for the sweep itself. It breaks the page on purpose (an invisible layer, a hidden window left open, a stuck loading screen) and checks the sweep notices each one. |
 | `fixtures.ts` | Not a test. It's the shared setup: the pretend library and the helpers the tests use. |
