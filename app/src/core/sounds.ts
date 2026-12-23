@@ -208,6 +208,16 @@ export class SoundBank {
     return this.outside?.stop() ?? 0;
   }
 
+  /**
+   * Holds a note on your own SoundFont or MIDI output until `stopOutside()`. Returns false when neither is in use.
+   */
+  hold(key: string, program: number, midi: number, level: number, cents: number, out: AudioNode): boolean {
+    if (!this.outside) return false;
+    this.outside.route?.(out);
+    this.outside.hold(key, program, midi, level, cents);
+    return true;
+  }
+
   private load(id: string): Promise<Pack | null> {
     let p = this.loading.get(id);
     if (!p) {

@@ -42,6 +42,17 @@ stay put at any size, and they're saved on the device and, for library scores, b
 key (Settings → AI feedback; the key stays on the device) and shows written advice on what to practise and how,
 with follow-up questions. Claude reads the report, not the recording. Each answer shows its model and cost.
 
+**Play live (alpha):** opens the piece you have in Practice beside a YouTube performance. It starts with the recording set
+in Library › piece › Edit, or paste any link. YouTube doesn't let an app hear a video, so you match the two by tapping:
+press **Tap along** and tap as each measure starts (or each beat, where the tempo bends a lot; or every 2 or 4 measures
+where it's steady). From then on the cursor follows that performance, slowdowns included. A tap on a note jumps the
+video there, **Measures** and **Loop** repeat a passage with the performer, and **Speed** slows the video down with the
+score in step. **Fix a measure** moves, re-taps or forgets one measure, or taps on from there. Written repeats are
+expected to be played; if the performer does something else, tap the measure they go to on the score while tapping
+along. The timing is saved for each video, on the device and, for a library piece, beside its MusicXML in Drive.
+**Use Lento's sound** switches to everything Practice has. Some videos don't allow playing inside other apps, and it
+needs a connection. The Headphone delay setting counts for taps and the cursor alike.
+
 **Library:** browse your score library in Google Drive, open a MusicXML into Practice or read a PDF inside Lento, and
 queue PDFs (one or a batch) for MusicXML conversion on your PC.
 Scores you've opened work offline. Setup: [docs/library.md](../docs/library.md).
@@ -71,7 +82,10 @@ harmonic minor or melodic minor):
 **Open in Practice** plays it, slows it down and checks your playing like any score; **Save MusicXML** downloads it, to
 keep in the Drive library. Nothing is downloaded to make it: `src/exercises/` writes the MusicXML in a few milliseconds.
 
-**Tuner:** live note and cents from the microphone, with reference tones for the open strings.
+**Tuner:** live note and cents from the microphone for any instrument (A0 to C8), with an editable standard tuning (A4 = 440 Hz
+to start with), and a drone in its own box: pick an instrument, a note and an octave
+(numbered as on a piano) and it holds that note, in tune with the tuner's A, until you stop it. It plays the app's recorded
+instruments, or every symphonic instrument in your own SoundFont when Settings uses one.
 
 It installs as an app (PWA), works offline, and keeps everything on the device.
 
@@ -127,6 +141,11 @@ screen. Features never import each other.
   their barlines in a page's picture, and `match.ts` fits the MusicXML's bars to them, on the device, in a worker.
   Where a line can't be read surely, the whole line is highlighted. Once it has proved itself, it replaces
   `src/practice/` and the copy goes.
+- `src/play-live/` Play live (alpha), opened by **Play live (alpha)** on a score open in Practice. Like the beta it is a
+  copy of `src/practice/` on purpose, sharing only `core/`, with its own markup (`view.html`) and settings (`dom.ts`).
+  What it adds: `video.ts` (the video panel: watching, tapping along, fixing a measure), `sync.ts` (the sums: the order
+  the measures are played in, taps, and video time to score place and back), `youtube-player.ts` (YouTube's IFrame
+  player, fetched from YouTube only when a video is shown) and `live-file.ts` (the saved `<score>.live.json`).
 - `src/practice/` Practice: `pitch.ts` (YIN pitch tracking, in a worker), `align.ts` and `analyze.ts` (ports of
   `lento_practice` in Python, which stays the reference), `report.ts`, `ai-prompt.ts` (the take report and
   instructions an AI model reads) and `ai-panel.ts` (the Ask Claude box),
@@ -143,7 +162,7 @@ screen. Features never import each other.
   patterns; add one to `PATTERNS` and `planned()`), `catalog.ts` (the menu of types and
   keys), `ui.ts`. Ported from the Python generators (`lento_library/exercises.py` writes the same Galamian days on the PC);
   unit tests in `test/exercises.test.ts` make every exercise in every key and check every bar adds up.
-- `src/tuner/` Tuner. `src/settings/` Settings (library connection, tuning, headphone delay, judging windows, sounds).
+- `src/tuner/` Tuner: `tuner.ts` (listening), `drone.ts` (the drone and its instruments). `src/settings/` Settings (library connection, tuning, headphone delay, judging windows, sounds).
 - `src/main.ts` the shell. Each feature's code loads the first time its screen opens (or, for Practice, when the
   Library sends it a score), so the app starts with about 2 KB of script however many features there are. To add a
   feature, add a folder, a home card, a view in `index.html` and a line in `LOAD` in `main.ts`.

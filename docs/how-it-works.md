@@ -88,6 +88,7 @@ Who writes each file, and who reads it:
 | `pieces/.../<same name>.musicxml` | PC (the converter, or MuseScore export) | App: Practice | The notes, for playback and feedback |
 | `pieces/.../<same name>.quality.json` | PC (the converter) | PC, when building `library.json` | How trustworthy the conversion is: OK, REVIEW or UNRELIABLE |
 | `pieces/.../<same name>.marks.json` | App: Practice | App: Practice | Your fingerings, bowings, string numbers and notes |
+| `pieces/.../<same name>.live.json` | App: Play live | App: Play live | Where each measure falls in a YouTube performance, for each video you tapped along to |
 | `requests/convert__<pdf name>.json` | App: Import and Library | PC: the watcher | "Please convert this PDF" |
 | `requests/failed__<pdf name>.json` | PC: the watcher | App: Import | A conversion that failed, with homr's reason |
 | `requests/_status.json` | PC: the watcher | App: Import | What the PC is doing now, its queue, a heartbeat and recent results |
@@ -225,7 +226,8 @@ pass counts as clean.
 
 - **Wait mode**: the cursor stops on each note and only moves on when it hears that note held in tune
   (`practice/wait.ts`).
-- **The Tuner**: the note name and how many cents sharp or flat (`tuner/`).
+- **The Tuner**: the note name and how many cents sharp or flat (`tuner/`). Under it, a drone (`tuner/drone.ts`) holds
+  one note of any symphonic instrument to play against. Held recordings are nudged onto the exact pitch first.
 
 The browser version mirrors the Python analyzer in `lento_practice/`, which stays the reference: when the two
 disagree, the Python version is treated as correct. Details: [practice.md](practice.md).

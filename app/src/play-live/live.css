@@ -1,0 +1,54 @@
+/* Play live: Practice's rules that go by id, for its copy of them, and the video beside the score. */
+#live-play { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#live-tempo { width: 150px; accent-color: var(--accent); }
+#live-tempo-out { min-width: 7.5em; color: var(--muted); font-variant-numeric: tabular-nums; }
+#live-parts-sel { grid-column: 1 / 3; }
+#live-tr-go.on, #live-mini-trainer { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#live-av-delay { width: 180px; accent-color: var(--accent); }
+#live-av-delay-out { min-width: 5em; font-variant-numeric: tabular-nums; color: var(--muted); }
+#live-wait.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#live-marks-text { width: 11em; padding: 6px 8px; min-height: 36px; }
+#live-marks-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#live-focus-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+body:has(#view-play-live.focus:not([hidden])) .top { display: none; }
+@media (max-width: 600px) { #live-tempo { width: 120px; } }
+@media (max-height: 500px) { #live-parts-sel { grid-column: auto; } }
+.video-mode .own-sound { display: none; }
+
+/* A phone or tablet held upright: the video on top, staying there while the score scrolls with the music.
+   YouTube asks for at least 200 x 200 px, and for the video to stay in sight while it plays. */
+.live-stage {
+  --stuck: 1;
+  position: sticky; top: 0; z-index: 6; background: var(--panel); border-bottom: 1px solid var(--line);
+  padding: 0 max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+}
+.live-video { position: relative; margin-inline: calc(-1 * max(12px, env(safe-area-inset-left))); background: #000; height: clamp(200px, 30vh, 56.25vw); }
+.live-frame, .live-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
+.live-video-msg { position: absolute; inset: 0; margin: 0; padding: 16px; display: grid; place-items: center; text-align: center; color: #fff; background: rgb(0 0 0 / 0.75); pointer-events: none; }
+.live-video-msg:empty { display: none; }
+.live-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.live-row label { display: inline-flex; align-items: center; gap: 6px; }
+.live-row button, .live-row select { padding-inline: 11px; }
+.live-link > label { flex-basis: 100%; font-weight: 600; }
+.live-link input { flex: 1 1 200px; min-width: 0; min-height: 44px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.live-text { margin: 8px 0 0; }
+.live-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.live-check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.live-tap { width: 100%; min-height: 84px; margin-top: 8px; font-size: 1.3rem; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); touch-action: manipulation; user-select: none; }
+.live-tap.hit { filter: brightness(1.35); }
+.live-saved { margin: 6px 0 0; font-size: 0.85rem; }
+.live-saved:empty, .live-text:empty { display: none; }
+.view.focus:not(.live-busy) .live-side { display: none; }
+.view.focus:not(.live-busy) .live-stage { padding-bottom: 0; }
+#view-play-live.video-mode .controls { position: static; }
+#view-play-live .mini-bar, #view-play-live .marks-bar { top: var(--stage-h, 0px); }
+
+/* Wide enough, or a phone on its side: the video in a column of its own, beside the score. */
+@media (min-width: 1000px), (max-height: 560px) and (min-width: 640px) {
+  #view-play-live.video-mode:not([hidden]) { display: grid; grid-template-columns: clamp(260px, 30vw, 440px) minmax(0, 1fr); grid-template-rows: repeat(8, auto) 1fr; align-items: start; }
+  #view-play-live.video-mode > * { grid-column: 2; min-width: 0; }
+  #view-play-live.video-mode > main { grid-row: 9; }
+  #view-play-live.video-mode > .bar { grid-column: 1 / -1; }
+  #view-play-live.video-mode > .live-stage { --stuck: 0; grid-column: 1; grid-row: 2 / span 8; max-height: 100dvh; overflow-y: auto; border-bottom: 0; border-right: 1px solid var(--line); }
+  .live-video { height: auto; aspect-ratio: 16 / 9; min-height: 200px; }
+}

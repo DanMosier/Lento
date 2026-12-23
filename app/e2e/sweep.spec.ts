@@ -107,6 +107,9 @@ test("Tuner", async ({ page }) => {
   await page.click("#tuner-toggle");
   await expect(page.locator("#tuner-toggle")).toHaveAttribute("aria-pressed", "true");
   await expectNothingBlocking(page, "Tuner while listening");
+  await page.click("#drone-toggle");
+  await expect(page.locator("#drone-toggle")).toHaveAttribute("aria-pressed", "true");
+  await expectNothingBlocking(page, "Tuner with the drone on");
   await page.click("#tuner-toggle");
 });
 

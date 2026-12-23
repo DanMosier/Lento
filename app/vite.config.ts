@@ -60,8 +60,12 @@ export default defineConfig({
     chunkSizeWarningLimit: 2000,
     rollupOptions: {
       output: {
-        // The beta practice screen's code is named as such, so its size can be watched apart from the app's (perf/run.mjs).
-        chunkFileNames: (c) => (c.moduleIds.some((id) => id.includes("/practice-beta/")) ? "assets/practice-beta-[name]-[hash].js" : "assets/[name]-[hash].js"),
+        // The code of the screens that are copies of Practice is named as such, so its size can be watched apart from
+        // the app's (perf/run.mjs).
+        chunkFileNames: (c) => {
+          const copy = ["practice-beta", "play-live"].find((dir) => c.moduleIds.some((id) => id.includes(`/src/${dir}/`)));
+          return `assets/${copy ? `${copy}-` : ""}[name]-[hash].js`;
+        },
       },
     },
   },
