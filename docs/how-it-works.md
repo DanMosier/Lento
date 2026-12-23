@@ -125,8 +125,7 @@ sequenceDiagram
   arrive, playback uses a simple synthesizer.
 - Practice can play the score slowly, loop measures, count in, click a metronome, follow along with a cursor (which
   can allow for Bluetooth headphone delay), and fit the score to a phone screen.
-- The phone or tablet screen stays on while music is open (a score in Practice, an example piece's PDF, or the Review
-  window), playing or not. To turn that off, open a score and untick **Keep the screen on while music is open** under
+- The phone or tablet screen stays on while music is open (a score in Practice, a PDF, or the Review window), playing or not. To turn that off, open a score and untick **Keep the screen on while music is open** under
   Settings in Practice.
 
 Code: `app/src/library/ui.ts`, `app/src/core/library/`, `app/src/core/app.ts` (the hand-over), `app/src/practice/ui.ts`.

@@ -663,7 +663,7 @@ function item(p: Piece): HTMLLIElement {
     const xml = musicxmlOf(f);
     if (xml) {
       const key = fileKey(p, xml);
-      const b = button("Practice", "primary", (b) => void openFile(p, xml, b), offlineKeys.has(key) ? "Saved on this device, opens offline" : undefined);
+      const b = button("Practice", "primary", (b) => void openFile(p, xml, b, f), offlineKeys.has(key) ? "Saved on this device, opens offline" : undefined);
       if (offlineKeys.has(key)) b.append(el("span", " ✓", "saved"));
       row.append(b, button("Open in Flat", "lib-flat", (b) => void openInFlat(p, xml, b), "Open this MusicXML in Flat's online editor (flat.io)"));
       if (xml.from === "musescore") {
@@ -759,32 +759,45 @@ async function splitBook(p: Piece, f: LibraryFile): Promise<void> {
   }
 }
 
-async function openFile(p: Piece, f: LibraryFile, button: HTMLButtonElement): Promise<void> {
+/** Opens a file: a PDF in the PDF window, a MusicXML in Practice (with `pdf`, the PDF it belongs to, to show there). */
+async function openFile(p: Piece, f: LibraryFile, button: HTMLButtonElement, pdf?: LibraryFile): Promise<void> {
   const lib = setup();
   if (!lib) return;
-  // Open the window now, while we still have the click, so the PDF isn't blocked as a popup.
-  const win = f.kind === "pdf" ? window.open("", "_blank") : null;
+  if (f.kind === "pdf") return openPdf(lib, p, f, button);
   button.disabled = true;
   status(`Opening ${p.title}…`);
   try {
     const got = await lib.open(p, f);
-    if (f.kind === "pdf") {
-      if (got.link && openFrom) changeLists((l) => markPlayed(l, openFrom!));
-      if (got.link && win) win.location.href = got.link;
-      else win?.close();
-      status(got.link ? `${p.title}: PDF opened in a new tab.` : "Could not get a link to that PDF.");
-      return;
-    }
     offlineKeys.add(fileKey(p, f));
     if (openFrom) changeLists((l) => markPlayed(l, openFrom!));
     closeDetail(); // before render() below, which would otherwise show it again (hidden behind Practice, blocking every tap)
     closeSetlists(); // the Setlists button reopens it on the same setlist
-    requestOpenScore({ name: f.name, data: got.data!, pieceId: p.id, youtube: p.youtube });
+    requestOpenScore({ name: f.name, data: got.data!, pieceId: p.id, youtube: p.youtube, pdf: pdf?.kind === "pdf" ? async () => (await pdfData(lib, p, pdf)).data : undefined });
     status(got.offline ? `${p.title}: opened the copy saved on this device (Drive not reachable).` : `${p.title}: opened in Practice.`);
     render();
   } catch (e) {
-    win?.close();
     status((e as Error).message, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/** A PDF's bytes, kept on this device so it opens again at once and offline. */
+async function pdfData(lib: DriveLibrary, p: Piece, f: LibraryFile): Promise<{ data: ArrayBuffer; link?: string }> {
+  const got = await lib.open(p, f, true);
+  if (!got.data) throw new Error(`couldn't get ${f.name} from Drive.`);
+  return { data: got.data, link: got.link };
+}
+
+/** Reads a PDF inside Lento, over this window. */
+async function openPdf(lib: DriveLibrary, p: Piece, f: LibraryFile, button: HTMLButtonElement): Promise<void> {
+  button.disabled = true;
+  try {
+    const { showPdf } = await import("../core/pdf-window");
+    if (openFrom) changeLists((l) => markPlayed(l, openFrom!));
+    await showPdf({ title: p.title, name: f.name, load: () => pdfData(lib, p, f) });
+  } catch (e) {
+    status(`Couldn't open the PDF: ${(e as Error).message}`, "error");
   } finally {
     button.disabled = false;
   }

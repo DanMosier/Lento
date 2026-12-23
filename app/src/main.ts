@@ -5,6 +5,7 @@
  */
 import "./style.css";
 import { $, onOpenScore, store } from "./core/app";
+import { onBeta } from "./core/beta";
 import { mark, timed } from "./core/perf";
 import { note, watchProblems } from "./core/diag";
 import { newerVersion, reloadToNewest } from "./core/version";
@@ -46,6 +47,7 @@ interface Feature {
 }
 const LOAD: Record<string, () => Promise<Feature>> = {
   practice: () => import("./practice/ui").then((m) => ({ enter: m.enterPractice, leave: m.leavePractice, hasScore: m.hasScore, closeScore: m.closeScore })),
+  "practice-beta": () => import("./practice-beta/ui").then((m) => ({ enter: m.enterPractice, leave: m.leavePractice, hasScore: m.hasScore, closeScore: m.closeScore })),
   library: () => import("./library/ui").then((m) => ({ enter: () => void m.enterLibrary() })),
   convert: () => import("./convert/ui").then((m) => ({ enter: m.enterConvert })),
   exercises: () => import("./exercises/ui").then((m) => ({ enter: m.enterExercises })),
@@ -70,7 +72,7 @@ const feature = (name: string): Promise<Feature> | null => {
 };
 const loadedFeatures = new Map<string, Feature>(); // the ones that have finished loading
 
-const NAMES: Record<string, string> = { home: "", practice: "Practice", library: "Library", convert: "Convert", exercises: "Exercises", tuner: "Tuner", settings: "Settings" };
+const NAMES: Record<string, string> = { home: "", practice: "Practice", "practice-beta": "Practice (beta)", library: "Library", convert: "Convert", exercises: "Exercises", tuner: "Tuner", settings: "Settings" };
 const SCREENS = Object.keys(NAMES);
 
 let current = "";
@@ -95,6 +97,12 @@ function show(name: string): void {
 }
 
 const practice = (): Feature | undefined => loadedFeatures.get("practice");
+const practising = (): boolean => current === "practice" || current === "practice-beta"; // the beta opens over Practice
+/** Closes the score, in Practice and in the beta. */
+function closeScores(): void {
+  loadedFeatures.get("practice-beta")?.closeScore?.();
+  practice()?.closeScore?.();
+}
 
 /** Opens a feature from home. It gets a history entry, so the phone's Back button returns home. */
 function go(name: string): void {
@@ -106,7 +114,7 @@ function go(name: string): void {
 
 /** Going home closes an open score, so ask first. */
 function confirmLeave(): Promise<boolean> {
-  if (current !== "practice" || !practice()?.hasScore?.()) return Promise.resolve(true);
+  if (!practising() || !practice()?.hasScore?.()) return Promise.resolve(true);
   const d = $<HTMLDialogElement>("leave-dialog");
   return new Promise((resolve) => {
     d.returnValue = "";
@@ -118,10 +126,11 @@ function confirmLeave(): Promise<boolean> {
 async function goHome(): Promise<void> {
   if (current === "home") return;
   if (!(await confirmLeave())) return;
-  if (current === "practice") practice()?.closeScore?.();
+  const steps = current === "practice-beta" ? -2 : -1; // the beta's entry is on top of Practice's
+  if (practising()) closeScores();
   if (history.state?.screen) {
     const before = shows;
-    history.back(); // pops the entry made by go(); popstate then shows home
+    history.go(steps); // pops the entry made by go(); popstate then shows home
     // An embedded page (such as Drive's PDF viewer) can add history entries of its own, and then Back only steps
     // back inside it. Home must always work, so go home directly if Back didn't change the screen.
     window.setTimeout(() => {
@@ -139,14 +148,20 @@ async function goHome(): Promise<void> {
 window.addEventListener("popstate", async () => {
   const target = (history.state?.screen as string | undefined) ?? "home";
   if (target === current) return;
-  if (target === "home" && current === "practice" && practice()?.hasScore?.()) {
+  if (target === "practice-beta") {
+    // Forward onto a beta screen that was closed: there is no score to show there
+    history.back();
+    return;
+  }
+  if (target === "home" && practising() && practice()?.hasScore?.()) {
     // Back button with a score open: stay unless the user confirms
     if (!(await confirmLeave())) {
-      history.pushState({ screen: "practice" }, "", "#practice");
+      history.pushState({ screen: current }, "", `#${current}`);
       return;
     }
-    practice()?.closeScore?.();
+    closeScores();
   }
+  if (current === "practice-beta") loadedFeatures.get(current)?.closeScore?.(); // Back to Practice, which still has it open
   show(SCREENS.includes(target) ? target : "home");
 });
 
@@ -156,6 +171,13 @@ document.addEventListener("click", (e) => {
   if (b) go(b.dataset.go!);
 });
 onOpenScore(() => go("practice"));
+onBeta(
+  () => {
+    history.pushState({ screen: "practice-beta" }, "", "#practice-beta"); // so Back returns to Practice
+    show("practice-beta");
+  },
+  () => history.back(),
+);
 
 try {
   localStorage.removeItem("lento.score"); // older versions kept the last score here; the app now starts at home

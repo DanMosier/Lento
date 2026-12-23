@@ -75,7 +75,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = ""):
   return e;
 }
 
-export type OpenExample = (name: string, data: ArrayBuffer) => Promise<void>;
+export type OpenExample = (name: string, data: ArrayBuffer, pdf: () => Promise<ArrayBuffer>) => Promise<void>;
 
 /** Opens the Example pieces window. `open` gets the chosen piece's MusicXML, to open in Practice. */
 export async function showExamples(open: OpenExample): Promise<void> {
@@ -122,7 +122,7 @@ function pieceCard(p: ExamplePiece, open: OpenExample, d: HTMLDialogElement): HT
     try {
       const data = await fetchFile(p.musicxml);
       d.close();
-      await open(p.musicxml, data);
+      await open(p.musicxml, data, () => fetchFile(p.pdf));
     } catch (e) {
       $("examples-note").textContent = `Couldn't open ${p.title}: ${(e as Error).message}.`;
     } finally {

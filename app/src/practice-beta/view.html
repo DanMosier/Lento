@@ -1,0 +1,210 @@
+<!-- A copy of Practice's markup in index.html, with "beta-" before every id (see dom.ts). -->
+    <div class="bar">
+      <button id="beta-back-btn" type="button" class="button">← Back to Practice</button>
+      <button id="beta-pdf-btn" type="button" class="button" hidden aria-pressed="false" title="Switch between the piece's own PDF, with the bar that is playing highlighted, and the notes drawn from its MusicXML">Original PDF</button>
+      <label id="beta-pdf-pick" class="button" for="beta-pdf-file" hidden title="This score came without a PDF: choose the one it belongs to">Choose its PDF</label>
+      <input id="beta-pdf-file" type="file" accept="application/pdf,.pdf" hidden />
+      <button id="beta-parts-btn" type="button" class="button" hidden>Parts</button>
+      <button id="beta-marks-btn" type="button" class="button" hidden aria-pressed="false" title="Add fingerings, bowings and notes to the score">Marks</button>
+      <button id="beta-fit-btn" type="button" class="button" hidden title="Lay the score out again for this screen width">Fit to screen</button>
+      <button id="beta-drive-btn" type="button" class="button" hidden title="Open this piece's folder in Google Drive, to change or add its files" aria-label="Open in Drive"><span class="narrow-hide">Open in</span> Drive</button>
+      <button id="beta-yt-btn" type="button" class="button" hidden title="Hear this piece played: opens its YouTube recording (set in Library › piece › Edit)" aria-label="Hear it live">▶ Hear it live</button>
+      <button id="beta-focus-btn" type="button" class="button" hidden aria-pressed="false" title="Hide the controls so the score gets the whole screen">Hide controls</button>
+      <span id="beta-title" class="title"></span>
+    </div>
+
+    <div id="beta-loading" class="loading" hidden role="status" aria-live="polite">
+      <div class="loading-card"><span class="spinner" aria-hidden="true"></span><span id="beta-loading-text">Loading score…</span></div>
+    </div>
+
+    <div id="beta-mini-bar" class="mini-bar" hidden role="toolbar" aria-label="Playback">
+      <button id="beta-mini-play" type="button" class="primary">Play</button>
+      <button id="beta-mini-record" type="button" class="record">Record</button>
+      <button id="beta-mini-trainer" type="button" class="on" hidden>Stop trainer</button>
+      <span id="beta-mini-info" class="mini-info"></span>
+      <button id="beta-mini-full" type="button">Full screen</button>
+      <button id="beta-mini-fit" type="button" hidden>Fit to screen</button>
+      <button id="beta-mini-show" type="button">Show controls</button>
+    </div>
+
+    <section id="beta-controls" class="controls" hidden>
+      <div class="group">
+        <label for="beta-tempo">Tempo</label>
+        <input id="beta-tempo" type="range" min="10" max="200" step="1" value="70" />
+        <output id="beta-tempo-out" for="beta-tempo"></output>
+      </div>
+      <div class="group">
+        <label for="beta-from">Measures</label>
+        <select id="beta-from" aria-label="First measure"></select>
+        <span>to</span>
+        <select id="beta-to" aria-label="Last measure"></select>
+      </div>
+      <div class="group checks">
+        <label><input id="beta-loop" type="checkbox" /> Loop</label>
+        <label title="How many bars it counts is set in Settings"><input id="beta-count-in" type="checkbox" checked /> Count-in<span id="beta-count-in-bars"></span></label>
+        <label title="Tap a note in the score to play from it. Hold a note to set where a loop starts, then hold another to set where it ends."><input id="beta-tap-play" type="checkbox" checked /> Tap a note to play</label>
+        <label id="beta-accomp-label" hidden title="Plays the other parts you turned on in Parts, shown or not"><input id="beta-accomp" type="checkbox" /> Play other parts</label>
+      </div>
+      <div class="group">
+        <label for="beta-click">Click</label>
+        <select id="beta-click" aria-label="Metronome click">
+          <option value="0">Off</option>
+          <option value="4">Whole notes</option>
+          <option value="2">Half notes</option>
+          <option value="1">Quarter notes</option>
+          <option value="0.5">Eighth notes</option>
+          <option value="0.25">16th notes</option>
+        </select>
+      </div>
+      <div class="group">
+        <label for="beta-pitch-strict">Pitch</label>
+        <select id="beta-pitch-strict" aria-label="How strict to be about pitch">
+          <option value="strict">Strict (±5 cents)</option>
+          <option value="standard" selected>Standard (±10 cents)</option>
+          <option value="relaxed">Relaxed (±20 cents)</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div class="group">
+        <label for="beta-timing-strict">Timing</label>
+        <select id="beta-timing-strict" aria-label="How strict to be about timing">
+          <option value="strict">Strict (±60 ms)</option>
+          <option value="standard" selected>Standard (±100 ms)</option>
+          <option value="relaxed">Relaxed (±160 ms)</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div class="group">
+        <label for="beta-transpose">Transpose</label>
+        <select id="beta-transpose" aria-label="Transpose the score"></select>
+      </div>
+      <div class="group">
+        <label for="beta-clef">Clef</label>
+        <select id="beta-clef" aria-label="Clef for your part"></select>
+      </div>
+      <div class="group actions">
+        <button id="beta-play" type="button">Play</button>
+        <button id="beta-record" type="button" class="record">Record</button>
+        <button id="beta-wait" type="button" title="The cursor waits on each note until you play it">Wait mode</button>
+        <label class="button" for="beta-audio-file">Check a recording</label>
+        <input id="beta-audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg" hidden />
+      </div>
+      <details id="beta-trainer" class="group more trainer">
+        <summary>Speed trainer</summary>
+        <p class="hint">Loops the chosen measures and listens to each pass. A clean pass raises the tempo a step; two passes with mistakes in a row step it back.</p>
+        <label>Start at <select id="beta-tr-start" aria-label="Starting tempo"></select></label>
+        <label>Target <select id="beta-tr-target" aria-label="Target tempo"></select></label>
+        <label>Step <select id="beta-tr-step" aria-label="Tempo step"><option value="2">2%</option><option value="5" selected>5%</option><option value="10">10%</option></select></label>
+        <label>Clean means <select id="beta-tr-need" aria-label="Notes that must be right"><option value="80">80% right</option><option value="90" selected>90% right</option><option value="100">every note right</option></select></label>
+        <button id="beta-tr-go" type="button">Start trainer</button>
+        <p id="beta-tr-best" class="hint"></p>
+        <ol id="beta-tr-log" class="tr-log"></ol>
+      </details>
+      <details class="group more">
+        <summary>Settings</summary>
+        <label>Score size <select id="beta-score-size" aria-label="Score size"></select></label>
+        <label title="While music is open, playing or not. Turn it off to save battery."><input id="beta-keep-awake" type="checkbox" checked /> Keep the screen on while music is open</label>
+        <p id="beta-keep-awake-note" class="hint" role="status" hidden></p>
+        <label>Tuning A = <input id="beta-a4" type="number" min="400" max="480" step="0.5" value="440" /> Hz</label>
+        <label><input id="beta-play-while-recording" type="checkbox" /> Play the part while recording (use headphones)</label>
+        <div class="delay">
+          <label for="beta-av-delay" title="Wireless headphones play sound late; this holds the moving cursor back to match">Headphone delay</label>
+          <input id="beta-av-delay" type="range" min="-100" max="500" step="5" value="0" />
+          <output id="beta-av-delay-out" for="beta-av-delay">0 ms</output>
+          <button id="beta-av-minus" type="button" aria-label="10 ms less">−</button>
+          <button id="beta-av-plus" type="button" aria-label="10 ms more">+</button>
+          <button id="beta-av-measure" type="button">Measure</button>
+        </div>
+        <div id="beta-av-test" class="av-test" hidden>
+          <p>Put your headphones on. You'll hear 16 clicks: tap the big button (or press Space) exactly with each one.</p>
+          <div class="av-row">
+            <button id="beta-av-tap" type="button" class="av-tap">Tap</button>
+            <span id="beta-av-dot" class="av-dot" aria-hidden="true"></span>
+          </div>
+          <p id="beta-av-result" class="hint" role="status" aria-live="polite"></p>
+          <button id="beta-av-close" type="button">Close</button>
+        </div>
+      </details>
+    </section>
+
+
+    <section id="beta-marks-bar" class="marks-bar" hidden aria-label="Score marks">
+      <div class="marks-tools" role="toolbar" aria-label="Mark to add">
+        <span class="marks-label">Finger</span>
+        <button type="button" data-kind="finger" data-value="0">0</button>
+        <button type="button" data-kind="finger" data-value="1">1</button>
+        <button type="button" data-kind="finger" data-value="2">2</button>
+        <button type="button" data-kind="finger" data-value="3">3</button>
+        <button type="button" data-kind="finger" data-value="4">4</button>
+        <span class="marks-label">String</span>
+        <button type="button" data-kind="string" data-value="I" title="A string">I</button>
+        <button type="button" data-kind="string" data-value="II" title="D string">II</button>
+        <button type="button" data-kind="string" data-value="III" title="G string">III</button>
+        <button type="button" data-kind="string" data-value="IV" title="C string">IV</button>
+        <span class="marks-label">Bow</span>
+        <button type="button" data-kind="down" title="Down bow">&#x2293;</button>
+        <button type="button" data-kind="up" title="Up bow">V</button>
+        <button type="button" data-kind="lift" title="Lift or breath">&#x2019;</button>
+        <button type="button" data-kind="highlight" title="Circle the note">&#x25EF;</button>
+        <button type="button" data-kind="text" title="A short note: type it, then tap a note">Text</button>
+        <input id="beta-marks-text" type="text" maxlength="40" placeholder="e.g. slow bow" aria-label="Text to add" hidden />
+        <button type="button" data-kind="erase" title="Take all marks off a note">Erase</button>
+      </div>
+      <div class="marks-foot">
+        <label><input id="beta-marks-show" type="checkbox" checked /> Show marks</label>
+        <span id="beta-marks-saved" class="hint" role="status" aria-live="polite"></span>
+        <button id="beta-marks-done" type="button">Done</button>
+      </div>
+    </section>
+
+    <section id="beta-wait-panel" class="wait-panel" hidden aria-label="Wait mode">
+      <div class="wait-main">
+        <span class="wait-label">Play</span>
+        <strong id="beta-wait-note" class="wait-note" aria-live="polite"></strong>
+        <span id="beta-wait-where" class="wait-where"></span>
+      </div>
+      <div class="wait-side">
+        <span id="beta-wait-progress" class="wait-progress"></span>
+        <span id="beta-wait-heard" class="wait-heard"></span>
+        <button id="beta-wait-hint" type="button">Play it for me</button>
+        <button id="beta-wait-skip" type="button">Skip</button>
+        <button id="beta-wait-stop" type="button">Stop</button>
+      </div>
+    </section>
+
+    <p id="beta-status" class="status" role="status" aria-live="polite"></p>
+
+    <main>
+      <section id="beta-feedback" class="feedback" hidden></section>
+      <div id="beta-sheet" class="sheet" hidden></div>
+      <div id="beta-pdf-sheet" class="pdf-sheet" hidden>
+        <div class="pdf-sheet-top">
+          <span id="beta-pdf-note" class="hint" role="status" aria-live="polite"></span>
+          <button id="beta-pdf-out" type="button" class="button" aria-label="Smaller">−</button>
+          <button id="beta-pdf-in" type="button" class="button" aria-label="Larger">+</button>
+        </div>
+        <div id="beta-pdf-pages" class="pdf-pages"></div>
+      </div>
+      <button id="beta-float-play" type="button" class="float-play" hidden aria-label="Play" title="Play or pause without scrolling back up"></button>
+      <dialog id="beta-parts-dialog" class="parts-dialog" aria-labelledby="beta-parts-heading">
+        <form method="dialog">
+          <h2 id="beta-parts-heading">Choose parts</h2>
+          <p class="hint">Pick the part you practise, which others to show, and which to hear. Every part plays at first; a part can play along without being shown. Each shown part makes opening slower, most of all on a phone.</p>
+          <div class="parts-bulk" role="group" aria-label="Change several parts at once">
+            <button type="button" id="beta-parts-sel" class="button">Select all</button>
+            <span id="beta-parts-sel-n" class="parts-sel-n" aria-live="polite">All parts</span>
+            <button type="button" id="beta-parts-mute" class="button" title="Mute the selected parts (every part if none is selected)">Mute</button>
+            <button type="button" id="beta-parts-unmute" class="button" title="Hear the selected parts (every part if none is selected)">Unmute</button>
+            <button type="button" id="beta-parts-show" class="button" title="Show the selected parts (every part if none is selected)">Show</button>
+            <button type="button" id="beta-parts-hide" class="button" title="Hide the selected parts; your own part always stays shown">Hide</button>
+          </div>
+          <div class="parts-head" aria-hidden="true"><span>Part</span><span>Practise</span><span>Show</span><span>Hear</span></div>
+          <div id="beta-parts-list" class="parts-list"></div>
+          <div class="parts-actions">
+            <span class="spacer"></span>
+            <button value="cancel" class="button">Cancel</button>
+            <button value="ok" class="button primary">Open</button>
+          </div>
+        </form>
+      </dialog>
+    </main>

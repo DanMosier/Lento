@@ -356,7 +356,8 @@ tr.score_suspect td:last-child { color: var(--score_suspect); }
 .dot.score_suspect::before { background: var(--score_suspect); }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
-@media (max-width: 600px) { .narrow-hide { display: none; } }
+.narrow-show { display: none; }
+@media (max-width: 600px) { .narrow-hide { display: none; } .narrow-show { display: inline; } }
 @media (max-width: 600px) {
   .controls { position: static; }
   #tempo { width: 120px; }
@@ -949,6 +950,22 @@ a.button { text-decoration: none; }
 .ex-about { font-size: 0.85rem; color: var(--muted); }
 .ex-about summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
 .ex-about p { margin: 2px 0; }
+/* A PDF read inside Lento: its own window (library, examples), and in place of the notes in the beta practice screen */
+.pdf-window { border: none; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--bg); color: var(--ink); display: none; flex-direction: column; }
+.pdf-window[open] { display: flex; }
+.pdf-window::backdrop { background: rgb(0 0 0 / 0.5); }
+.pdf-window-top { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.pdf-window-top strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pdf-window-top .spacer { flex: 1; }
+.pdf-window-top form { margin: 0; }
+.pdf-window-pages { flex: 1; overflow: auto; padding: 12px 16px; }
+.pdf-pages { --pdf-zoom: 1; }
+.pdf-page { position: relative; overflow: hidden; width: calc(min(1100px, 100%) * var(--pdf-zoom)); margin: 0 auto 12px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
+.pdf-page canvas { display: block; width: 100%; height: 100%; }
+@media (max-width: 700px) {
+  .pdf-window-top { padding: 8px; }
+  .pdf-window-pages { padding: 0; }
+}
 .ex-pdf { border: none; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--bg); color: var(--ink); display: none; flex-direction: column; }
 .ex-pdf[open] { display: flex; }
 .ex-pdf::backdrop { background: rgb(0 0 0 / 0.5); }

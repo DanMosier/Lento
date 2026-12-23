@@ -38,7 +38,7 @@ stay put at any size, and they're saved on the device and, for library scores, b
 key (Settings → AI feedback; the key stays on the device) and shows written advice on what to practise and how,
 with follow-up questions. Claude reads the report, not the recording. Each answer shows its model and cost.
 
-**Library:** browse your score library in Google Drive, open a MusicXML into Practice or a PDF in Drive's viewer, and
+**Library:** browse your score library in Google Drive, open a MusicXML into Practice or read a PDF inside Lento, and
 queue PDFs (one or a batch) for MusicXML conversion on your PC.
 Scores you've opened work offline. Setup: [docs/library.md](../docs/library.md).
 
@@ -115,6 +115,14 @@ screen. Features never import each other.
   `keep-awake.ts` (keeps the screen on while music is open; any window that shows music calls `awakeWhileOpen(dialog)`), and
   `library/` (the Google Drive library: `model.ts`, `drive.ts`, `library.ts`, `auth.ts`, and `connection.ts`, the one
   connection Library, Convert and Settings share).
+- `src/core/pdf-pages.ts` and `pdf-window.ts` show a PDF inside Lento (each page drawn as it comes near the screen).
+- `src/practice-beta/` the beta practice screen, opened by **Open in new practice screen (beta)** on a score open in
+  Practice. It is a copy of `src/practice/`, on purpose: the two share nothing but `core/`, so work on one can't break
+  the other. Its markup is `view.html` and its settings are kept apart (`dom.ts`); it never writes to the library. It
+  can play along on the piece's original PDF (`pdf-sheet.ts`): `pdf-follow/barlines.ts` finds the lines of music and
+  their barlines in a page's picture, and `match.ts` fits the MusicXML's bars to them, on the device, in a worker.
+  Where a line can't be read surely, the whole line is highlighted. Once it has proved itself, it replaces
+  `src/practice/` and the copy goes.
 - `src/practice/` Practice: `pitch.ts` (YIN pitch tracking, in a worker), `align.ts` and `analyze.ts` (ports of
   `lento_practice` in Python, which stays the reference), `report.ts`, `ai-prompt.ts` (the take report and
   instructions an AI model reads) and `ai-panel.ts` (the Ask Claude box),

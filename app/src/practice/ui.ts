@@ -32,6 +32,7 @@ import { setUpFocus } from "./focus";
 import { setUpFloatPlay } from "./float-play";
 import { guardRenderer, skippedNote } from "../core/osmd-safety";
 import { beatAt, beatPlaces, measureAt, tapPlay, type BeatPlace, type TapPlay } from "../core/tap";
+import { openBeta } from "../core/beta";
 import { applyView, CLEF_LABELS, cleanView, isPlain, MAX_TRANSPOSE, PLAIN_VIEW, transposeLabel, type ClefChoice, type ScoreView } from "./view";
 
 const ui = {
@@ -70,6 +71,7 @@ const ui = {
   sheet: $("sheet"),
   view: $("view-practice"),
   focusBtn: $<HTMLButtonElement>("focus-btn"),
+  betaBtn: $<HTMLButtonElement>("beta-btn"),
   driveBtn: $<HTMLButtonElement>("drive-btn"),
   ytBtn: $<HTMLButtonElement>("yt-btn"),
   scoreSize: $<HTMLSelectElement>("score-size"),
@@ -94,8 +96,10 @@ let fromExample = false;
  */
 const prefName = (name: string, example = fromExample): string => (example ? `example:${name}` : name);
 let liveVideo: YouTubeLink | null = null; // that piece's YouTube recording, for "Hear it live"
+let liveLink: string | undefined;
 let view: ScoreView = PLAIN_VIEW; // transposition and clef, saved per score
 let score: Score | null = null;
+let pdfOf: (() => Promise<ArrayBuffer>) | undefined; // gets the open score's PDF, for the beta practice screen
 let ctx: AudioContext | null = null;
 let player: Player | null = null;
 let sounds: SoundBank | null = null;
@@ -326,7 +330,7 @@ function loadSounds(): void {
 }
 
 /** Opens a file the user just picked: for a score with several parts, asks which parts first. */
-async function openFile(name: string, text: string, from: string | null = null, youtube?: string, example = false): Promise<void> {
+async function openFile(name: string, text: string, from: string | null = null, youtube?: string, example = false, pdf?: () => Promise<ArrayBuffer>): Promise<void> {
   text = withoutCheckMarks(text); // the converter's notes for the Review window
   const parts = quickPartList(text);
   let picked: PartChoice | undefined;
@@ -343,6 +347,8 @@ async function openFile(name: string, text: string, from: string | null = null, 
   pieceId = from;
   fromExample = example;
   liveVideo = parseYouTube(youtube);
+  liveLink = youtube;
+  pdfOf = pdf;
   await openScore(name, text, picked);
   ui.accomp.checked = !!score && !!choice && heardOthers(score.parts, choice).length > 0; // as set in the picker
 }
@@ -386,6 +392,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   ui.welcome.hidden = true;
   ui.controls.hidden = false;
   ui.focusBtn.hidden = false;
+  ui.betaBtn.hidden = false;
   ui.title.textContent = s.title;
   ui.partsBtn.hidden = s.parts.length < 2;
   ui.marksBtn.hidden = false;
@@ -426,13 +433,13 @@ ui.scoreFile.addEventListener("change", async () => {
   ui.scoreFile.value = "";
 });
 
-takeOpenScore(async ({ name, data, pieceId: from, youtube }) => {
+takeOpenScore(async ({ name, data, pieceId: from, youtube, pdf }) => {
   if (training()) stopTrainer();
   if (player?.playing) stopPlayback();
   if (waiting()) stopWait();
   try {
     status(`Opening ${name}…`);
-    await openFile(name, scoreText(name, data), from ?? null, youtube);
+    await openFile(name, scoreText(name, data), from ?? null, youtube, false, pdf);
   } catch (e) {
     status(`Could not open ${name}: ${(e as Error).message}`, "error");
   }
@@ -441,18 +448,28 @@ takeOpenScore(async ({ name, data, pieceId: from, youtube }) => {
 /** Example pieces: the free scores that come with the app. Their code loads the first time the window opens. */
 $("examples-btn").addEventListener("click", () => {
   void import("./examples")
-    .then((m) => m.showExamples(async (name, data) => {
+    .then((m) => m.showExamples(async (name, data, pdf) => {
       if (training()) stopTrainer();
       if (player?.playing) stopPlayback();
       if (waiting()) stopWait();
       try {
         status(`Opening ${name}…`);
-        await openFile(name, scoreText(name, data), null, undefined, true);
+        await openFile(name, scoreText(name, data), null, undefined, true, pdf);
       } catch (e) {
         status(`Could not open ${name}: ${(e as Error).message}`, "error");
       }
     }))
     .catch((e: unknown) => status(`Couldn't open Example pieces: ${(e as Error).message}`, "error"));
+});
+
+/** Hands the open score to the beta practice screen, a separate copy of this one. This screen keeps it open too. */
+ui.betaBtn.addEventListener("click", () => {
+  if (!score || !choice) return;
+  if (recorder?.recording) return status("Stop the recording first.");
+  if (training()) stopTrainer();
+  if (player?.playing) stopPlayback();
+  if (waiting()) stopWait();
+  openBeta({ name: fileName, xml, parts: choice, pieceId, youtube: liveLink, example: fromExample, pdf: pdfOf, from: ui.from.value, to: ui.to.value, tempo: ui.tempo.value });
 });
 
 ui.ytBtn.addEventListener("click", () => liveVideo && openYouTube(liveVideo));
@@ -1612,6 +1629,8 @@ export function closeScore(): void {
   ui.controls.hidden = true;
   scoreFocus.set(false);
   ui.focusBtn.hidden = true;
+  ui.betaBtn.hidden = true;
+  pdfOf = undefined;
   ui.partsBtn.hidden = true;
   ui.marksBtn.hidden = true;
   ui.driveBtn.hidden = true;
@@ -1632,10 +1651,10 @@ export function closeScore(): void {
 // ---- keep the screen on while a score is open ----
 
 const keepAwake = $<HTMLInputElement>("keep-awake");
-keepAwake.checked = keepScreenOn();
 keepAwake.addEventListener("change", () => setKeepScreenOn(keepAwake.checked));
 watchAwake((s) => {
   const note = $("keep-awake-note");
+  keepAwake.checked = keepScreenOn(); // the beta practice screen has the same switch
   keepAwake.disabled = s === "unsupported";
   note.textContent =
     s === "unsupported" ? "This browser can't keep the screen on."
