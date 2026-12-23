@@ -3,8 +3,6 @@
  * Scopes: read the library, and create only the app's own small request files (drive.file cannot touch anything else).
  */
 
-import { NAMESPACE } from "../preview";
-
 const SCOPE = "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file";
 
 interface TokenResponse {
@@ -48,7 +46,7 @@ function loadGis(): Promise<void> {
  *   that account as the hint: its window opens and closes by itself, with nothing to choose.
  * The token only reaches Google Drive for the scopes above. Sign out clears all of it.
  */
-const SAVED = `${NAMESPACE}.library.auth`;
+const SAVED = "lento.library.auth";
 const SIGN_IN_LIMIT_MS = 120_000; // time to pick an account and say yes in Google's window
 
 interface Saved {
