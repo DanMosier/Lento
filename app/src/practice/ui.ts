@@ -33,6 +33,7 @@ import { setUpFloatPlay } from "./float-play";
 import { guardRenderer, skippedNote } from "../core/osmd-safety";
 import { beatAt, beatPlaces, measureAt, tapPlay, type BeatPlace, type TapPlay } from "../core/tap";
 import { openBeta } from "../core/beta";
+import { openPlayLive } from "../core/play-live";
 import { applyView, CLEF_LABELS, cleanView, isPlain, MAX_TRANSPOSE, PLAIN_VIEW, transposeLabel, type ClefChoice, type ScoreView } from "./view";
 
 const ui = {
@@ -72,6 +73,7 @@ const ui = {
   view: $("view-practice"),
   focusBtn: $<HTMLButtonElement>("focus-btn"),
   betaBtn: $<HTMLButtonElement>("beta-btn"),
+  liveBtn: $<HTMLButtonElement>("live-open-btn"),
   driveBtn: $<HTMLButtonElement>("drive-btn"),
   ytBtn: $<HTMLButtonElement>("yt-btn"),
   scoreSize: $<HTMLSelectElement>("score-size"),
@@ -392,7 +394,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   ui.welcome.hidden = true;
   ui.controls.hidden = false;
   ui.focusBtn.hidden = false;
-  ui.betaBtn.hidden = false;
+  ui.betaBtn.hidden = ui.liveBtn.hidden = false;
   ui.title.textContent = s.title;
   ui.partsBtn.hidden = s.parts.length < 2;
   ui.marksBtn.hidden = false;
@@ -462,14 +464,29 @@ $("examples-btn").addEventListener("click", () => {
     .catch((e: unknown) => status(`Couldn't open Example pieces: ${(e as Error).message}`, "error"));
 });
 
-/** Hands the open score to the beta practice screen, a separate copy of this one. This screen keeps it open too. */
-ui.betaBtn.addEventListener("click", () => {
-  if (!score || !choice) return;
-  if (recorder?.recording) return status("Stop the recording first.");
+/** Stops what this screen is doing, before another one takes the open score. False when it can't now. */
+function readyToHandOver(): boolean {
+  if (!score || !choice) return false;
+  if (recorder?.recording) {
+    status("Stop the recording first.");
+    return false;
+  }
   if (training()) stopTrainer();
   if (player?.playing) stopPlayback();
   if (waiting()) stopWait();
-  openBeta({ name: fileName, xml, parts: choice, pieceId, youtube: liveLink, example: fromExample, pdf: pdfOf, from: ui.from.value, to: ui.to.value, tempo: ui.tempo.value });
+  return true;
+}
+
+/** Hands the open score to the beta practice screen, a separate copy of this one. This screen keeps it open too. */
+ui.betaBtn.addEventListener("click", () => {
+  if (!readyToHandOver()) return;
+  openBeta({ name: fileName, xml, parts: choice!, pieceId, youtube: liveLink, example: fromExample, pdf: pdfOf, from: ui.from.value, to: ui.to.value, tempo: ui.tempo.value });
+});
+
+/** Likewise to Play live, where the score follows a performance on video. */
+ui.liveBtn.addEventListener("click", () => {
+  if (!readyToHandOver()) return;
+  openPlayLive({ name: fileName, xml, parts: choice!, pieceId, youtube: liveLink, example: fromExample, from: ui.from.value, to: ui.to.value, tempo: ui.tempo.value });
 });
 
 ui.ytBtn.addEventListener("click", () => liveVideo && openYouTube(liveVideo));
@@ -1629,7 +1646,7 @@ export function closeScore(): void {
   ui.controls.hidden = true;
   scoreFocus.set(false);
   ui.focusBtn.hidden = true;
-  ui.betaBtn.hidden = true;
+  ui.betaBtn.hidden = ui.liveBtn.hidden = true;
   pdfOf = undefined;
   ui.partsBtn.hidden = true;
   ui.marksBtn.hidden = true;

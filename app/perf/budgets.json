@@ -4,6 +4,7 @@
   "soundfont-js-kb": 350,
   "claude-js-kb": 100,
   "practice-beta-js-kb": 48,
+  "play-live-js-kb": 48,
   "startup-ms": 600,
   "tab-switch-ms": 100,
   "open-score-ms": 2500,

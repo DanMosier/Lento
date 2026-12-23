@@ -6,6 +6,7 @@
 import "./style.css";
 import { $, onOpenScore, store } from "./core/app";
 import { onBeta } from "./core/beta";
+import { onPlayLive } from "./core/play-live";
 import { mark, timed } from "./core/perf";
 import { note, watchProblems } from "./core/diag";
 import { newerVersion, reloadToNewest } from "./core/version";
@@ -48,6 +49,7 @@ interface Feature {
 const LOAD: Record<string, () => Promise<Feature>> = {
   practice: () => import("./practice/ui").then((m) => ({ enter: m.enterPractice, leave: m.leavePractice, hasScore: m.hasScore, closeScore: m.closeScore })),
   "practice-beta": () => import("./practice-beta/ui").then((m) => ({ enter: m.enterPractice, leave: m.leavePractice, hasScore: m.hasScore, closeScore: m.closeScore })),
+  "play-live": () => import("./play-live/ui").then((m) => ({ enter: m.enterPractice, leave: m.leavePractice, hasScore: m.hasScore, closeScore: m.closeScore })),
   library: () => import("./library/ui").then((m) => ({ enter: () => void m.enterLibrary() })),
   convert: () => import("./convert/ui").then((m) => ({ enter: m.enterConvert })),
   exercises: () => import("./exercises/ui").then((m) => ({ enter: m.enterExercises })),
@@ -72,7 +74,7 @@ const feature = (name: string): Promise<Feature> | null => {
 };
 const loadedFeatures = new Map<string, Feature>(); // the ones that have finished loading
 
-const NAMES: Record<string, string> = { home: "", practice: "Practice", "practice-beta": "Practice (beta)", library: "Library", convert: "Convert", exercises: "Exercises", tuner: "Tuner", settings: "Settings" };
+const NAMES: Record<string, string> = { home: "", practice: "Practice", "practice-beta": "Practice (beta)", "play-live": "Play live (alpha)", library: "Library", convert: "Convert", exercises: "Exercises", tuner: "Tuner", settings: "Settings" };
 const SCREENS = Object.keys(NAMES);
 
 let current = "";
@@ -97,10 +99,11 @@ function show(name: string): void {
 }
 
 const practice = (): Feature | undefined => loadedFeatures.get("practice");
-const practising = (): boolean => current === "practice" || current === "practice-beta"; // the beta opens over Practice
-/** Closes the score, in Practice and in the beta. */
+const OVER_PRACTICE = ["practice-beta", "play-live"]; // these open over Practice, with its score
+const practising = (): boolean => current === "practice" || OVER_PRACTICE.includes(current);
+/** Closes the score, in Practice and in the screens over it. */
 function closeScores(): void {
-  loadedFeatures.get("practice-beta")?.closeScore?.();
+  for (const name of OVER_PRACTICE) loadedFeatures.get(name)?.closeScore?.();
   practice()?.closeScore?.();
 }
 
@@ -126,7 +129,7 @@ function confirmLeave(): Promise<boolean> {
 async function goHome(): Promise<void> {
   if (current === "home") return;
   if (!(await confirmLeave())) return;
-  const steps = current === "practice-beta" ? -2 : -1; // the beta's entry is on top of Practice's
+  const steps = OVER_PRACTICE.includes(current) ? -2 : -1; // their entry is on top of Practice's
   if (practising()) closeScores();
   if (history.state?.screen) {
     const before = shows;
@@ -148,8 +151,8 @@ async function goHome(): Promise<void> {
 window.addEventListener("popstate", async () => {
   const target = (history.state?.screen as string | undefined) ?? "home";
   if (target === current) return;
-  if (target === "practice-beta") {
-    // Forward onto a beta screen that was closed: there is no score to show there
+  if (OVER_PRACTICE.includes(target)) {
+    // Forward onto a screen that was closed: there is no score to show there
     history.back();
     return;
   }
@@ -161,7 +164,7 @@ window.addEventListener("popstate", async () => {
     }
     closeScores();
   }
-  if (current === "practice-beta") loadedFeatures.get(current)?.closeScore?.(); // Back to Practice, which still has it open
+  if (OVER_PRACTICE.includes(current)) loadedFeatures.get(current)?.closeScore?.(); // Back to Practice, which still has it open
   show(SCREENS.includes(target) ? target : "home");
 });
 
@@ -171,13 +174,13 @@ document.addEventListener("click", (e) => {
   if (b) go(b.dataset.go!);
 });
 onOpenScore(() => go("practice"));
-onBeta(
-  () => {
-    history.pushState({ screen: "practice-beta" }, "", "#practice-beta"); // so Back returns to Practice
-    show("practice-beta");
-  },
-  () => history.back(),
-);
+/** Opens a screen over Practice, so that Back returns there. */
+const goOver = (name: string) => () => {
+  history.pushState({ screen: name }, "", `#${name}`);
+  show(name);
+};
+onBeta(goOver("practice-beta"), () => history.back());
+onPlayLive(goOver("play-live"), () => history.back());
 
 try {
   localStorage.removeItem("lento.score"); // older versions kept the last score here; the app now starts at home
