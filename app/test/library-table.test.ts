@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Piece } from "../src/core/library/model";
-import { cell, choices, rows, shortDate, xmlState, type Filters } from "../src/library/table";
+import { cell, choices, COLUMNS, rows, shortDate, xmlState, type Filters } from "../src/library/table";
 
 const pdf = (name: string, extra = {}) => ({ name, kind: "pdf" as const, variant: "x", ...extra });
 const P: Piece[] = [
@@ -31,6 +31,14 @@ describe("library table", () => {
     expect([cell(P[2], "instruments"), cell(P[2], "bars")]).toEqual(["2", "27"]); // the duet, not the cello part alone
     expect(cell(P[1], "bars")).toBe(""); // no MusicXML, no count
     expect(rows(P, none, { by: "bars", desc: true }).map((p) => p.id)).toEqual(["a", "c", "b", "d"]);
+  });
+
+  it("has Opus right after Title, sorted by number however it was typed, and no Technique column", () => {
+    expect(COLUMNS.slice(0, 3).map((c) => c.label)).toEqual(["Title", "Opus", "Composer"]);
+    expect(COLUMNS.some((c) => c.id === "tags")).toBe(false);
+    const Q = P.map((p, i) => ({ ...p, catalog_no: ["Op. 24", "BWV 1007", undefined, "Op.9"][i] }));
+    expect(cell(Q[0], "catalog_no")).toBe("Op. 24");
+    expect(rows(Q, none, { by: "catalog_no", desc: false }).map((p) => p.id)).toEqual(["b", "d", "a", "c"]); // blanks last
   });
 
   it("shows cells and filter choices", () => {

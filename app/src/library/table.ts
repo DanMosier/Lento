@@ -7,7 +7,7 @@ import { approvedWord, matching, musicxmlOf, pieceImporting } from "../core/libr
 import { movementLabel, WORK_KEY, type WorkView } from "../core/library/works";
 
 export type ColumnId =
-  | "title" | "composer" | "genre" | "year" | "instrumentation" | "level" | "key" | "tags" | "instruments" | "bars" | "editions" | "musicxml" | "discovered";
+  | "title" | "catalog_no" | "composer" | "genre" | "year" | "instrumentation" | "level" | "key" | "tags" | "instruments" | "bars" | "editions" | "musicxml" | "discovered";
 
 export interface Column {
   id: ColumnId;
@@ -18,15 +18,16 @@ export interface Column {
   long?: string;
 }
 
+// Technique ("tags") is left out for now (Daniel, 2026-12-23): it is still searched, filtered and in the piece's window.
 export const COLUMNS: Column[] = [
   { id: "title", label: "Title", width: 220 },
+  { id: "catalog_no", label: "Opus", width: 110, long: "Opus / catalogue number" },
   { id: "composer", label: "Composer", width: 170 },
   { id: "genre", label: "Genre / era", width: 140 },
   { id: "year", label: "Year", width: 64, numeric: true },
   { id: "instrumentation", label: "Instrumentation", width: 190 },
   { id: "level", label: "Level", width: 140 },
   { id: "key", label: "Key", width: 90 },
-  { id: "tags", label: "Technique", width: 170 },
   { id: "instruments", label: "Instr.", width: 60, numeric: true, long: "Instruments" },
   { id: "bars", label: "Bars", width: 60, numeric: true },
   { id: "editions", label: "PDFs", width: 56, numeric: true },
@@ -133,12 +134,15 @@ export function filtered(pieces: Piece[], f: Filters): Piece[] {
   );
 }
 
+/** An opus as it sorts: "Op.9", "Op. 9" and "op 9" are the same, whatever the catalog typed. */
+const opusKey = (s: string): string => s.replace(/[.\s]+/g, " ").trim();
+
 /** Sorts; empty values always sort last, and ties fall back to composer, then title. */
 export function sorted(found: Piece[], sort: Sort): Piece[] {
   const col = COLUMNS.find((c) => c.id === sort.by) ?? COLUMNS[0];
   const dir = sort.desc ? -1 : 1;
   // dates sort by their ISO time (which sorts as text), not by how they are shown
-  const keyed = found.map((p) => ({ p, v: col.id === "discovered" ? (p.discovered ?? "") : cell(p, col.id) }));
+  const keyed = found.map((p) => ({ p, v: col.id === "discovered" ? (p.discovered ?? "") : col.id === "catalog_no" ? opusKey(cell(p, col.id)) : cell(p, col.id) }));
   keyed.sort((a, b) => {
     if (!a.v !== !b.v) return a.v ? -1 : 1;
     let c = 0;
