@@ -1,0 +1,254 @@
+<!-- A copy of Practice's markup in index.html, with "live-" before every id (see dom.ts), and the video. What only
+     Lento's own playback uses has the class own-sound, and hides while the video is what plays. -->
+    <div class="bar">
+      <button id="live-back-btn" type="button" class="button">← Back to Practice</button>
+      <button id="live-mode-btn" type="button" class="button" title="Switch between following the video and Lento's own playback, with everything Practice has">Use Lento's sound</button>
+      <button id="live-parts-btn" type="button" class="button" hidden>Parts</button>
+      <button id="live-marks-btn" type="button" class="button" hidden aria-pressed="false" title="Add fingerings, bowings and notes to the score">Marks</button>
+      <button id="live-fit-btn" type="button" class="button" hidden title="Lay the score out again for this screen width">Fit to screen</button>
+      <button id="live-drive-btn" type="button" class="button" hidden title="Open this piece's folder in Google Drive, to change or add its files" aria-label="Open in Drive"><span class="narrow-hide">Open in</span> Drive</button>
+      <button id="live-focus-btn" type="button" class="button" hidden aria-pressed="false" title="Hide the controls so the score gets the whole screen">Hide controls</button>
+      <span id="live-title" class="title"></span>
+    </div>
+
+    <div id="live-loading" class="loading" hidden role="status" aria-live="polite">
+      <div class="loading-card"><span class="spinner" aria-hidden="true"></span><span id="live-loading-text">Loading score…</span></div>
+    </div>
+
+    <section id="live-stage" class="live-stage" hidden aria-label="Video">
+      <div id="live-video" class="live-video" hidden>
+        <div id="live-frame" class="live-frame"></div>
+        <p id="live-video-msg" class="live-video-msg" role="status"></p>
+      </div>
+      <div class="live-side">
+        <form id="live-link-form" class="live-row live-link">
+          <label for="live-link">YouTube link</label>
+          <input id="live-link" type="url" inputmode="url" placeholder="Paste a link to a performance" autocomplete="off" />
+          <button type="submit" class="primary">Use this video</button>
+          <button id="live-link-cancel" type="button">Cancel</button>
+        </form>
+        <div id="live-idle" class="live-panel">
+          <p id="live-timed" class="live-text" role="status"></p>
+          <div id="live-idle-row" class="live-row">
+            <label id="live-speed-label">Speed <select id="live-speed" aria-label="Video speed"></select></label>
+            <button id="live-start" type="button" class="primary">Tap along</button>
+            <button id="live-fix" type="button">Fix a measure</button>
+            <button id="live-other" type="button">Other video</button>
+          </div>
+          <label id="live-repeats-label" class="live-check"><input id="live-repeats" type="checkbox" checked /> The performer plays the repeats</label>
+        </div>
+        <div id="live-tapping" class="live-panel" hidden>
+          <p id="live-next" class="live-text" aria-live="polite"></p>
+          <button id="live-tap" type="button" class="live-tap">Tap</button>
+          <div id="live-unit-row" class="live-row">
+            <label>Tap every <select id="live-unit" aria-label="How often to tap"><option value="beat">beat</option><option value="1">measure</option><option value="2">2 measures</option><option value="4">4 measures</option></select></label>
+            <button id="live-undo" type="button">Undo</button>
+            <button id="live-done" type="button">Done</button>
+          </div>
+        </div>
+        <div id="live-fixing" class="live-panel" hidden>
+          <p id="live-fix-text" class="live-text" aria-live="polite"></p>
+          <div id="live-fix-tools" class="live-row">
+            <button id="live-fix-hear" type="button">Hear it</button>
+            <button id="live-fix-early" type="button" title="Starts 0.05 seconds earlier in the video">Earlier</button>
+            <button id="live-fix-late" type="button" title="Starts 0.05 seconds later in the video">Later</button>
+            <button id="live-fix-again" type="button">Tap it again</button>
+            <button id="live-fix-on" type="button" title="Tap along from this measure on">Tap on from here</button>
+            <button id="live-fix-remove" type="button" title="Forget this measure's own time, and work it out from its neighbours">Forget its tap</button>
+            <button id="live-fix-visit" type="button">Other time it's played</button>
+          </div>
+          <div class="live-row">
+            <span>All measures</span>
+            <button id="live-all-early" type="button" aria-label="All measures 0.05 seconds earlier">Earlier</button>
+            <button id="live-all-late" type="button" aria-label="All measures 0.05 seconds later">Later</button>
+            <button id="live-clear" type="button">Start over</button>
+            <button id="live-fix-done" type="button" class="primary">Done</button>
+          </div>
+        </div>
+        <p id="live-saved" class="hint live-saved" role="status"></p>
+      </div>
+    </section>
+
+    <div id="live-mini-bar" class="mini-bar" hidden role="toolbar" aria-label="Playback">
+      <button id="live-mini-play" type="button" class="primary">Play</button>
+      <button id="live-mini-record" type="button" class="record own-sound">Record</button>
+      <button id="live-mini-trainer" type="button" class="on" hidden>Stop trainer</button>
+      <span id="live-mini-info" class="mini-info"></span>
+      <button id="live-mini-full" type="button">Full screen</button>
+      <button id="live-mini-fit" type="button" hidden>Fit to screen</button>
+      <button id="live-mini-show" type="button">Show controls</button>
+    </div>
+
+    <section id="live-controls" class="controls" hidden>
+      <div class="group own-sound">
+        <label for="live-tempo">Tempo</label>
+        <input id="live-tempo" type="range" min="10" max="200" step="1" value="70" />
+        <output id="live-tempo-out" for="live-tempo"></output>
+      </div>
+      <div class="group">
+        <label for="live-from">Measures</label>
+        <select id="live-from" aria-label="First measure"></select>
+        <span>to</span>
+        <select id="live-to" aria-label="Last measure"></select>
+      </div>
+      <div class="group checks">
+        <label><input id="live-loop" type="checkbox" /> Loop</label>
+        <label class="own-sound" title="How many bars it counts is set in Settings"><input id="live-count-in" type="checkbox" checked /> Count-in<span id="live-count-in-bars"></span></label>
+        <label title="Tap a note in the score to play from it. Hold a note to set where a loop starts, then hold another to set where it ends."><input id="live-tap-play" type="checkbox" checked /> Tap a note to play</label>
+        <label id="live-accomp-label" class="own-sound" hidden title="Plays the other parts you turned on in Parts, shown or not"><input id="live-accomp" type="checkbox" /> Play other parts</label>
+      </div>
+      <div class="group own-sound">
+        <label for="live-click">Click</label>
+        <select id="live-click" aria-label="Metronome click">
+          <option value="0">Off</option>
+          <option value="4">Whole notes</option>
+          <option value="2">Half notes</option>
+          <option value="1">Quarter notes</option>
+          <option value="0.5">Eighth notes</option>
+          <option value="0.25">16th notes</option>
+        </select>
+      </div>
+      <div class="group own-sound">
+        <label for="live-pitch-strict">Pitch</label>
+        <select id="live-pitch-strict" aria-label="How strict to be about pitch">
+          <option value="strict">Strict (±5 cents)</option>
+          <option value="standard" selected>Standard (±10 cents)</option>
+          <option value="relaxed">Relaxed (±20 cents)</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div class="group own-sound">
+        <label for="live-timing-strict">Timing</label>
+        <select id="live-timing-strict" aria-label="How strict to be about timing">
+          <option value="strict">Strict (±60 ms)</option>
+          <option value="standard" selected>Standard (±100 ms)</option>
+          <option value="relaxed">Relaxed (±160 ms)</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div class="group">
+        <label for="live-transpose">Transpose</label>
+        <select id="live-transpose" aria-label="Transpose the score"></select>
+      </div>
+      <div class="group">
+        <label for="live-clef">Clef</label>
+        <select id="live-clef" aria-label="Clef for your part"></select>
+      </div>
+      <div class="group actions">
+        <button id="live-play" type="button">Play</button>
+        <button id="live-record" type="button" class="record own-sound">Record</button>
+        <button id="live-wait" type="button" class="own-sound" title="The cursor waits on each note until you play it">Wait mode</button>
+        <label class="button own-sound" for="live-audio-file">Check a recording</label>
+        <input id="live-audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg" hidden />
+      </div>
+      <details id="live-trainer" class="group more trainer own-sound">
+        <summary>Speed trainer</summary>
+        <p class="hint">Loops the chosen measures and listens to each pass. A clean pass raises the tempo a step; two passes with mistakes in a row step it back.</p>
+        <label>Start at <select id="live-tr-start" aria-label="Starting tempo"></select></label>
+        <label>Target <select id="live-tr-target" aria-label="Target tempo"></select></label>
+        <label>Step <select id="live-tr-step" aria-label="Tempo step"><option value="2">2%</option><option value="5" selected>5%</option><option value="10">10%</option></select></label>
+        <label>Clean means <select id="live-tr-need" aria-label="Notes that must be right"><option value="80">80% right</option><option value="90" selected>90% right</option><option value="100">every note right</option></select></label>
+        <button id="live-tr-go" type="button">Start trainer</button>
+        <p id="live-tr-best" class="hint"></p>
+        <ol id="live-tr-log" class="tr-log"></ol>
+      </details>
+      <details class="group more">
+        <summary>Settings</summary>
+        <label>Score size <select id="live-score-size" aria-label="Score size"></select></label>
+        <label title="While music is open, playing or not. Turn it off to save battery."><input id="live-keep-awake" type="checkbox" checked /> Keep the screen on while music is open</label>
+        <p id="live-keep-awake-note" class="hint" role="status" hidden></p>
+        <label class="own-sound">Tuning A = <input id="live-a4" type="number" min="400" max="480" step="0.5" value="440" /> Hz</label>
+        <label class="own-sound"><input id="live-play-while-recording" type="checkbox" /> Play the part while recording (use headphones)</label>
+        <div class="delay">
+          <label for="live-av-delay" title="Wireless headphones play sound late; this holds the moving cursor back to match">Headphone delay</label>
+          <input id="live-av-delay" type="range" min="-100" max="500" step="5" value="0" />
+          <output id="live-av-delay-out" for="live-av-delay">0 ms</output>
+          <button id="live-av-minus" type="button" aria-label="10 ms less">−</button>
+          <button id="live-av-plus" type="button" aria-label="10 ms more">+</button>
+          <button id="live-av-measure" type="button">Measure</button>
+        </div>
+        <div id="live-av-test" class="av-test" hidden>
+          <p>Put your headphones on. You'll hear 16 clicks: tap the big button (or press Space) exactly with each one.</p>
+          <div class="av-row">
+            <button id="live-av-tap" type="button" class="av-tap">Tap</button>
+            <span id="live-av-dot" class="av-dot" aria-hidden="true"></span>
+          </div>
+          <p id="live-av-result" class="hint" role="status" aria-live="polite"></p>
+          <button id="live-av-close" type="button">Close</button>
+        </div>
+      </details>
+    </section>
+
+
+    <section id="live-marks-bar" class="marks-bar" hidden aria-label="Score marks">
+      <div class="marks-tools" role="toolbar" aria-label="Mark to add">
+        <span class="marks-label">Finger</span>
+        <button type="button" data-kind="finger" data-value="0">0</button>
+        <button type="button" data-kind="finger" data-value="1">1</button>
+        <button type="button" data-kind="finger" data-value="2">2</button>
+        <button type="button" data-kind="finger" data-value="3">3</button>
+        <button type="button" data-kind="finger" data-value="4">4</button>
+        <span class="marks-label">String</span>
+        <button type="button" data-kind="string" data-value="I" title="A string">I</button>
+        <button type="button" data-kind="string" data-value="II" title="D string">II</button>
+        <button type="button" data-kind="string" data-value="III" title="G string">III</button>
+        <button type="button" data-kind="string" data-value="IV" title="C string">IV</button>
+        <span class="marks-label">Bow</span>
+        <button type="button" data-kind="down" title="Down bow">&#x2293;</button>
+        <button type="button" data-kind="up" title="Up bow">V</button>
+        <button type="button" data-kind="lift" title="Lift or breath">&#x2019;</button>
+        <button type="button" data-kind="highlight" title="Circle the note">&#x25EF;</button>
+        <button type="button" data-kind="text" title="A short note: type it, then tap a note">Text</button>
+        <input id="live-marks-text" type="text" maxlength="40" placeholder="e.g. slow bow" aria-label="Text to add" hidden />
+        <button type="button" data-kind="erase" title="Take all marks off a note">Erase</button>
+      </div>
+      <div class="marks-foot">
+        <label><input id="live-marks-show" type="checkbox" checked /> Show marks</label>
+        <span id="live-marks-saved" class="hint" role="status" aria-live="polite"></span>
+        <button id="live-marks-done" type="button">Done</button>
+      </div>
+    </section>
+
+    <section id="live-wait-panel" class="wait-panel" hidden aria-label="Wait mode">
+      <div class="wait-main">
+        <span class="wait-label">Play</span>
+        <strong id="live-wait-note" class="wait-note" aria-live="polite"></strong>
+        <span id="live-wait-where" class="wait-where"></span>
+      </div>
+      <div class="wait-side">
+        <span id="live-wait-progress" class="wait-progress"></span>
+        <span id="live-wait-heard" class="wait-heard"></span>
+        <button id="live-wait-hint" type="button">Play it for me</button>
+        <button id="live-wait-skip" type="button">Skip</button>
+        <button id="live-wait-stop" type="button">Stop</button>
+      </div>
+    </section>
+
+    <p id="live-status" class="status" role="status" aria-live="polite"></p>
+
+    <main>
+      <section id="live-feedback" class="feedback" hidden></section>
+      <div id="live-sheet" class="sheet" hidden></div>
+      <button id="live-float-play" type="button" class="float-play" hidden aria-label="Play" title="Play or pause without scrolling back up"></button>
+      <dialog id="live-parts-dialog" class="parts-dialog" aria-labelledby="live-parts-heading">
+        <form method="dialog">
+          <h2 id="live-parts-heading">Choose parts</h2>
+          <p class="hint">Pick the part you practise, which others to show, and which to hear. Every part plays at first; a part can play along without being shown. Each shown part makes opening slower, most of all on a phone.</p>
+          <div class="parts-bulk" role="group" aria-label="Change several parts at once">
+            <button type="button" id="live-parts-sel" class="button">Select all</button>
+            <span id="live-parts-sel-n" class="parts-sel-n" aria-live="polite">All parts</span>
+            <button type="button" id="live-parts-mute" class="button" title="Mute the selected parts (every part if none is selected)">Mute</button>
+            <button type="button" id="live-parts-unmute" class="button" title="Hear the selected parts (every part if none is selected)">Unmute</button>
+            <button type="button" id="live-parts-show" class="button" title="Show the selected parts (every part if none is selected)">Show</button>
+            <button type="button" id="live-parts-hide" class="button" title="Hide the selected parts; your own part always stays shown">Hide</button>
+          </div>
+          <div class="parts-head" aria-hidden="true"><span>Part</span><span>Practise</span><span>Show</span><span>Hear</span></div>
+          <div id="live-parts-list" class="parts-list"></div>
+          <div class="parts-actions">
+            <span class="spacer"></span>
+            <button value="cancel" class="button">Cancel</button>
+            <button value="ok" class="button primary">Open</button>
+          </div>
+        </form>
+      </dialog>
+    </main>
