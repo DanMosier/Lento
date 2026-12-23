@@ -666,6 +666,7 @@ async function openPdfView(): Promise<void> {
     ui.view.classList.add("pdf-mode");
     ui.pdfBox.hidden = false;
     pdfButtons();
+    mine.showNotes(pdfLook.notes.checked);
     await mine.open(from);
     if (mine !== pdfSheet) return;
     pdfButtons();
@@ -697,6 +698,26 @@ for (const [b, step] of [[pdfZoom.in, 1], [pdfZoom.out, -1]] as const)
     pdfSheet?.zoom(step);
     pdfButtons();
   });
+
+// how the PDF looks: the MusicXML's notes drawn over it, their color, and how strongly the PDF itself shows
+const pdfLook = { notes: $<HTMLInputElement>("pdf-notes"), color: $<HTMLInputElement>("pdf-color"), fade: $<HTMLInputElement>("pdf-fade") };
+pdfLook.notes.checked = store.get<boolean>("pdfNotes") ?? false;
+pdfLook.color.value = store.get<string>("pdfNotesColor") ?? pdfLook.color.value;
+pdfLook.fade.value = String(store.get<number>("pdfFade") ?? 100);
+function paintPdf(): void {
+  ui.pdfBox.style.setProperty("--pdf-notes", pdfLook.color.value);
+  ui.pdfBox.style.setProperty("--pdf-fade", String(Number(pdfLook.fade.value) / 100));
+  $("pdf-fade-out").textContent = `${pdfLook.fade.value}%`;
+}
+paintPdf();
+pdfLook.color.addEventListener("input", paintPdf);
+pdfLook.fade.addEventListener("input", paintPdf);
+pdfLook.color.addEventListener("change", () => store.set("pdfNotesColor", pdfLook.color.value));
+pdfLook.fade.addEventListener("change", () => store.set("pdfFade", Number(pdfLook.fade.value)));
+pdfLook.notes.addEventListener("change", () => {
+  store.set("pdfNotes", pdfLook.notes.checked);
+  pdfSheet?.showNotes(pdfLook.notes.checked);
+});
 
 // ---- tap a note to play from it; hold a note to set where a loop starts, and another where it ends ----
 

@@ -121,7 +121,10 @@ screen. Features never import each other.
   the other. Its markup is `view.html` and its settings are kept apart (`dom.ts`); it never writes to the library. It
   can play along on the piece's original PDF (`pdf-sheet.ts`): `pdf-follow/barlines.ts` finds the lines of music and
   their barlines in a page's picture, and `match.ts` fits the MusicXML's bars to them, on the device, in a worker.
-  Where a line can't be read surely, the whole line is highlighted. Once it has proved itself, it replaces
+  `match-all.ts`
+  checks each bar against the notes printed there, so the highlight can't slip a bar. Where a line can't be read surely, the whole line is highlighted. `score-notes.ts` and
+  `place-notes.ts` find where the MusicXML's notes are on the page, and `note-overlay.ts` draws them over it (only when
+  **MusicXML notes** is ticked). Once it has proved itself, it replaces
   `src/practice/` and the copy goes.
 - `src/practice/` Practice: `pitch.ts` (YIN pitch tracking, in a worker), `align.ts` and `analyze.ts` (ports of
   `lento_practice` in Python, which stays the reference), `report.ts`, `ai-prompt.ts` (the take report and

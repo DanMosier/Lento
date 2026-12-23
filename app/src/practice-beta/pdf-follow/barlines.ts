@@ -4,7 +4,7 @@
  * barline) and match.ts settles it with what the MusicXML says should be there. Pure functions, run in a worker
  * (follow.worker.ts) and tested in Node.
  */
-import { findStaves, inkMask, joined, type Staff } from "./staves";
+import { findStaves, inkMask, joined, lineY, type Staff } from "./staves";
 
 export interface Stroke {
   x: number; // fraction of the page's width
@@ -25,7 +25,19 @@ export interface Line {
 
 const MAX_DOUBT = 5; // more than this can't be a barline
 
-export function pageLines(gray: Uint8Array | Uint8ClampedArray, w: number, h: number, page: number): Line[] {
+/** A line of music cut out of its page, to look at its notes later without keeping whole pages. */
+export interface Strip {
+  mask: Uint8Array;
+  w: number;
+  h: number;
+  y: number; // where it was cut from
+  pageH: number;
+  staves: Staff[]; // with their rows counted from the strip's top
+}
+
+export const pageLines = (gray: Uint8Array | Uint8ClampedArray, w: number, h: number, page: number): Line[] => readPage(gray, w, h, page).map((r) => r.line);
+
+export function readPage(gray: Uint8Array | Uint8ClampedArray, w: number, h: number, page: number): { line: Line; strip: Strip }[] {
   const mask = inkMask(gray, w, h);
   const staves = findStaves(mask, w, h, 24); // a piece's last line can be a bar long
   if (!staves.length) return [];
@@ -54,7 +66,7 @@ export function pageLines(gray: Uint8Array | Uint8ClampedArray, w: number, h: nu
       });
       if (everywhere) strokes.push({ x, doubt });
     }
-    return {
+    const line: Line = {
       page,
       top: g[0].top / h,
       bottom: g[g.length - 1].bottom / h,
@@ -64,7 +76,17 @@ export function pageLines(gray: Uint8Array | Uint8ClampedArray, w: number, h: nu
       space: space / w,
       strokes: strokes.map((s) => ({ x: s.x / w, doubt: Math.round(s.doubt * 100) / 100 })),
     };
+    return { line, strip: cut(mask, w, h, g) };
   });
+}
+
+/** With room above and below for notes well off the staff. */
+function cut(mask: Uint8Array, w: number, h: number, g: Staff[]): Strip {
+  const y = Math.max(0, Math.floor(g[0].top - 9 * g[0].space));
+  const end = Math.min(h, Math.ceil(g[g.length - 1].bottom + 9 * g[0].space));
+  const up = (l: number): number => l - y;
+  const staves = g.map((s) => ({ ...s, top: up(s.top), bottom: up(s.bottom), lines: s.lines.map(up), rightLines: s.rightLines.map(up), path: s.path.map((p) => ({ x: p.x, lines: p.lines.map(up) })) }));
+  return { mask: mask.slice(y * w, end * w), w, h: end - y, y, pageH: h, staves };
 }
 
 /** Whether a barline at the right-hand end runs on from one staff to the next (for staves that start at different places). */
@@ -89,16 +111,12 @@ function strokesOn(mask: Uint8Array, w: number, h: number, s: Staff, several: bo
     for (let d = -reach; d <= reach; d++) if (at(x + d, y)) return 1;
     return 0;
   };
-  const lineY = (i: number, x: number): number => {
-    const t = Math.max(0, Math.min(1, (x - s.left) / Math.max(1, s.right - s.left)));
-    return s.lines[i] + (s.rightLines[i] - s.lines[i]) * t;
-  };
   const found: Stroke[] = [];
   /** Settles a run of columns that are inked from the top line to the bottom one. */
   const judge = (from: number, to: number, cover: number) => {
     const x = Math.round((from + to) / 2);
-    const y0 = Math.round(lineY(0, x));
-    const y1 = Math.round(lineY(4, x));
+    const y0 = Math.round(lineY(s, 0, x));
+    const y1 = Math.round(lineY(s, 4, x));
     let doubt = cover >= 0.97 ? 0 : (0.97 - cover) * 12;
     // a stem or beam goes on past the staff; a lone staff's barline stops at its lines
     if (!several) {
@@ -114,7 +132,7 @@ function strokesOn(mask: Uint8Array, w: number, h: number, s: Staff, several: bo
     }
     // columns count as inked `reach` pixels either side of the ink, so the stroke itself is that much narrower
     doubt += headBeside(at, from + reach, to - reach, y0, y1, sp) * (x > s.right - sp * 1.5 ? 0.3 : 3);
-    if (doubt < 1.5 && touched(at, from + reach, to - reach, y0, y1, sp, (i) => lineY(i, x))) doubt += 1.5;
+    if (doubt < 1.5 && touched(at, from + reach, to - reach, y0, y1, sp, (i) => lineY(s, i, x))) doubt += 1.5;
     if (doubt <= MAX_DOUBT) found.push({ x, doubt });
   };
   let from = -1;
@@ -123,8 +141,8 @@ function strokesOn(mask: Uint8Array, w: number, h: number, s: Staff, several: bo
   for (let x = Math.round(s.left + sp * 2); x <= end + 1; x++) {
     let c = 0;
     if (x <= end) {
-      const y0 = Math.round(lineY(0, x));
-      const y1 = Math.round(lineY(4, x));
+      const y0 = Math.round(lineY(s, 0, x));
+      const y1 = Math.round(lineY(s, 4, x));
       for (let y = y0; y <= y1; y++) c += wide(x, y);
       c /= y1 - y0 + 1;
     }
@@ -163,15 +181,15 @@ function headBeside(at: (x: number, y: number) => number, x0: number, x1: number
 }
 
 /** Is something other than the staff lines grown onto the stroke, such as a half note's hollow head? */
-function touched(at: (x: number, y: number) => number, x0: number, x1: number, y0: number, y1: number, sp: number, lineY: (i: number) => number): boolean {
-  const lines = [0, 1, 2, 3, 4].map(lineY);
+function touched(at: (x: number, y: number) => number, x0: number, x1: number, y0: number, y1: number, sp: number, row: (i: number) => number): boolean {
+  const lines = [0, 1, 2, 3, 4].map(row);
   const thick = Math.max(1.5, sp * 0.18);
   for (const [edge, d] of [[x0, -1], [x1, 1]]) {
     let run = 0;
     for (let y = Math.round(y0 - sp * 0.6); y <= y1 + sp * 0.6; y++) {
       if (lines.some((l) => Math.abs(y - l) <= thick)) continue; // says nothing either way
       run = at(edge + 2 * d, y) && at(edge + 3 * d, y) ? run + 1 : 0;
-      if (run >= Math.max(3, sp * 0.3)) return true;
+      if (run >= Math.max(2, sp * 0.25)) return true;
     }
   }
   return false;

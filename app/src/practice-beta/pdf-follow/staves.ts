@@ -47,6 +47,8 @@ export interface Staff {
   right: number;
   lines: number[]; // the 5 lines' rows, from the strip furthest left (for following them to the edge)
   rightLines: number[];
+  /** The five lines wherever they could be read, left to right: a scanned line of music is seldom quite straight. */
+  path: { x: number; lines: number[] }[];
 }
 
 const STRIPS = 12;
@@ -110,12 +112,36 @@ export function findStaves(mask: Uint8Array, w: number, h: number, strips = STRI
       right: (rightmost.strip + 1) * sw,
       lines: leftmost.lines,
       rightLines: rightmost.lines,
+      path: pathOf(g, sw),
     };
     staff.left = edge(mask, w, h, leftmost.lines, leftmost.strip * sw + sw, -1, staff.left, staff.space);
     staff.right = edge(mask, w, h, rightmost.lines, rightmost.strip * sw, 1, staff.right, staff.space);
     staves.push(staff);
   }
-  return staves;
+  // ledger lines and beams over a run of high notes can look like a short staff, but two staves are never this close
+  return staves.filter((s) => !staves.some((o) => o !== s && o.right - o.left > 1.5 * (s.right - s.left) && s.bottom > o.top - 1.5 * o.space && s.top < o.bottom + 1.5 * o.space));
+}
+
+/** A staff's lines strip by strip, without the strips that took a beam or a ledger line for one of them. */
+function pathOf(g: { strip: number; top: number; space: number; lines: number[] }[], sw: number): Staff["path"] {
+  const all = [...new Map(g.map((c) => [c.strip, c])).values()].sort((a, b) => a.strip - b.strip);
+  const kept = all.filter((c, i) => Math.abs(c.top - median(all.slice(Math.max(0, i - 3), i + 4).map((o) => o.top))) <= 0.4 * c.space);
+  const use = kept.length > 1 ? kept : all;
+  // each row is settled with its neighbours, as a slur or a beam lying along a line moves it a little
+  return use.map((c, i) => {
+    const near = use.slice(Math.max(0, i - 3), i + 4);
+    return { x: (c.strip + 0.5) * sw, lines: c.lines.map((_, k) => median(near.map((o) => o.lines[k]))) };
+  });
+}
+
+/** The row of a staff's line (0 the top one, 4 the bottom one) at a column. */
+export function lineY(s: Staff, i: number, x: number): number {
+  const p = s.path;
+  let k = 1;
+  while (k < p.length - 1 && p[k].x < x) k++;
+  const [a, b] = [p[k - 1], p[k]];
+  const t = Math.max(0, Math.min(1, (x - a.x) / (b.x - a.x)));
+  return a.lines[i] + (b.lines[i] - a.lines[i]) * t;
 }
 
 /** Follows a staff's lines from x towards one side of the page, to where they stop. */

@@ -21,6 +21,17 @@ body:has(#view-practice-beta.focus:not([hidden])) .top { display: none; }
 .pdf-sheet-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .pdf-sheet-top .hint { flex: 1; margin: 0; }
 .pdf-sheet .pdf-pages { overflow-x: auto; -webkit-touch-callout: none; user-select: none; }
+.pdf-look { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-bottom: 8px; }
+.pdf-look label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.pdf-look input[type="range"] { width: 150px; accent-color: var(--accent); }
+.pdf-look input[type="color"] { width: 44px; height: 32px; padding: 2px; }
+.pdf-look output { min-width: 3em; font-variant-numeric: tabular-nums; color: var(--muted); }
+.pdf-sheet .pdf-page canvas { opacity: var(--pdf-fade, 1); }
+.pdf-notes { display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: var(--pdf-notes, #e0002a); fill: currentColor; }
+.with-notes .pdf-notes { display: block; }
+.pdf-notes .hollow { fill: none; stroke: currentColor; stroke-width: 2; }
+.pdf-notes .ring { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.view.focus .pdf-look { display: none; }
 .view.focus .pdf-sheet { margin-top: 0; }
 .view.focus .pdf-sheet-top { display: none; }
 @media (max-width: 700px) {

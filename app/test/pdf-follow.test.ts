@@ -1,8 +1,10 @@
 /** Finding bars on a page of music and matching them to the score, on drawn pages with known answers. */
 import { describe, expect, it } from "vitest";
-import { pageLines } from "../src/practice-beta/pdf-follow/barlines";
+import { pageLines, readPage } from "../src/practice-beta/pdf-follow/barlines";
 import { matchBars, type Bar } from "../src/practice-beta/pdf-follow/match";
 import { scoreBars } from "../src/practice-beta/pdf-follow/score-bars";
+import { matchAll, spotsOn } from "../src/practice-beta/pdf-follow/match-all";
+import { scoreNotes } from "../src/practice-beta/pdf-follow/score-notes";
 import { barAt, spotAt } from "../src/practice-beta/pdf-sheet";
 
 const W = 1400;
@@ -24,6 +26,11 @@ class Page {
   note(x: number, top: number): void {
     this.rect(x, top, 2, 4 * SP + 2);
     for (let j = -5; j <= 5; j++) for (let i = -7; i <= 7; i++) if ((i / 7) ** 2 + (j / 5) ** 2 <= 1) this.g[(top + 3 * SP + 6 + j) * W + x - 7 + i] = 0;
+  }
+  /** A note head `step` lines and spaces above the staff's bottom line. */
+  head(x: number, top: number, step: number): void {
+    const y = top + 1 + 4 * SP - (step * SP) / 2;
+    for (let j = -5; j <= 5; j++) for (let i = -7; i <= 7; i++) if ((i / 7) ** 2 + (j / 5) ** 2 <= 1) this.g[(y + j) * W + x + i] = 0;
   }
   lines() {
     return pageLines(this.g, W, H, 1);
@@ -117,5 +124,90 @@ describe("the highlight", () => {
     expect(barAt(places, 1, 0.8, 0.22)).toBe(4);
     expect(barAt(places, 1, 0.5, 0.6)).toBeNull();
     expect(barAt(places, 2, 0.5, 0.12)).toBeNull();
+  });
+});
+
+describe("staff lines that bend, as on a scan", () => {
+  it("still finds the barlines", () => {
+    const p = new Page();
+    const bars = [400, 700, 1000];
+    p.staff(200, bars);
+    const bent = new Page(); // up to 7 pixels lower in the middle
+    for (let x = 0; x < W; x++) {
+      const dy = Math.round(7 * Math.sin((Math.PI * x) / W));
+      for (let y = 150; y < 350; y++) bent.g[(y + dy) * W + x] = p.g[y * W + x];
+    }
+    const sure = bent.lines()[0].strokes.filter((s) => s.doubt < 1).map((s) => Math.round(s.x * W));
+    expect(sure).toHaveLength(4);
+    bars.forEach((x, i) => expect(Math.abs(sure[i] - x - 1)).toBeLessThan(4));
+  });
+});
+
+const score = (notes: string, clef = "<sign>F</sign><line>4</line>") =>
+  new DOMParser().parseFromString(`<score-partwise><part id="P1"><measure number="1"><attributes><divisions>2</divisions><clef>${clef}</clef></attributes>${notes}</measure></part></score-partwise>`, "application/xml");
+const n = (step: string, octave: number, more = "<type>quarter</type>") => `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>2</duration>${more}</note>`;
+
+describe("the MusicXML's notes on the page", () => {
+  it("knows which line or space a note is on, whatever the clef", async () => {
+    const at = async (doc: Document) => (await scoreNotes(doc)).bars[0].flatMap((o) => o.heads.map((h) => h.step));
+    expect(await at(score(n("G", 2) + n("A", 3)))).toEqual([0, 8]); // bass clef: the bottom and top lines
+    expect(await at(score(n("E", 4) + n("F", 5), "<sign>G</sign><line>2</line>"))).toEqual([0, 8]);
+    expect(await at(score(n("C", 4), "<sign>C</sign><line>4</line>"))).toEqual([6]); // tenor clef: middle C on the fourth line
+  });
+
+  it("keeps chords together, voices in time order, and the printed accidentals", async () => {
+    const { bars } = await scoreNotes(score(n("C", 3) + n("E", 3, "<chord/>".concat("<type>half</type><accidental>flat</accidental>")) + n("D", 3) + "<backup><duration>2</duration></backup>" + n("G", 2)));
+    expect(bars[0].map((o) => o.heads.length)).toEqual([2, 2]);
+    expect(bars[0][0].heads[1]).toMatchObject({ hollow: true, sign: "♭" });
+  });
+
+  /** Bars of quarter notes on one line, each note head where `heads` says: [x, step above the bottom line]. */
+  const printed = (barlines: number[], heads: [number, number][]) => {
+    const p = new Page();
+    p.staff(200, barlines);
+    for (const [x, step] of heads) p.head(x, 200, step);
+    return readPage(p.g, W, H, 1);
+  };
+  const find = async (read: ReturnType<typeof printed>, doc: Document) => {
+    const strips = read.map((r) => r.strip);
+    const notes = await scoreNotes(doc);
+    const places = matchAll(scoreBars(doc), notes, read.map((r) => r.line), strips);
+    return { places, spots: spotsOn({ places, notes, strips }, 1) };
+  };
+
+  it("puts each note on the printed head, and circles one the page doesn't have", async () => {
+    const heads: [number, number][] = [[250, 1], [330, 4], [520, 3], [600, 6]]; // unevenly spaced
+    const { spots } = await find(printed([], heads), score(n("A", 2) + n("D", 3) + n("C", 3) + n("A", 3))); // the last is printed as F
+    expect(spots.map((s) => s.onPage)).toEqual([true, true, true, false]);
+    heads.slice(0, 3).forEach(([x], i) => expect(Math.abs(spots[i].x * W - x)).toBeLessThan(4));
+  });
+
+  it("counts a clef change from where it stands, also for a voice written after it", async () => {
+    const doc = score(n("G", 2) + "<attributes><clef><sign>C</sign><line>4</line></clef></attributes>" + n("C", 4) + "<backup><duration>4</duration></backup>" + n("B", 2) + n("E", 3));
+    expect((await scoreNotes(doc)).bars[0].map((o) => o.heads.map((h) => h.step))).toEqual([[0, 2], [6, 1]]);
+  });
+
+  it("doesn't take ledger lines and a beam above a staff for another staff", () => {
+    const p = new Page();
+    p.staff(300, [700]);
+    for (let i = 1; i <= 5; i++) p.rect(720, 300 - i * SP, 300, 2);
+    expect(p.lines()).toHaveLength(1);
+  });
+
+  it("tells by the notes which line is the score's, when another would fit just as well", async () => {
+    const mine = [[0, 1, 2, 3], [6, 4, 2, 0], [1, 5, 1, 5]];
+    const other = [[7, 7, 7, 7], [3, 7, 6, 5], [6, 6, 2, 7]];
+    const names = ["G2", "A2", "B2", "C3", "D3", "E3", "F3", "G3"];
+    const doc = new DOMParser().parseFromString(
+      `<score-partwise><part id="P1">${mine.map((bar, i) => `<measure number="${i + 1}">${i ? "" : "<attributes><divisions>2</divisions><clef><sign>F</sign><line>4</line></clef></attributes>"}${bar.map((s) => n(names[s][0], +names[s][1])).join("")}</measure>`).join("")}</part></score-partwise>`, "application/xml");
+    for (const [top, bottom, line] of [[mine, other, 0], [other, mine, 1]] as const) {
+      const p = new Page();
+      for (const [at, bars] of [[200, top], [500, bottom]] as const) {
+        p.staff(at, [540, 900]);
+        bars.forEach((bar, b) => bar.forEach((s, k) => p.head([200, 600, 950][b] + k * 75, at, s)));
+      }
+      const { places } = await find(readPage(p.g, W, H, 1), doc);
+      expect(places.map((b) => b?.sure && b.line)).toEqual([line, line, line]);
+    }
   });
 });

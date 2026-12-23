@@ -183,6 +183,11 @@
           <button id="beta-pdf-out" type="button" class="button" aria-label="Smaller">−</button>
           <button id="beta-pdf-in" type="button" class="button" aria-label="Larger">+</button>
         </div>
+        <div class="pdf-look">
+          <label title="Draw the notes the app plays, from the MusicXML, over the PDF"><input id="beta-pdf-notes" type="checkbox" /> MusicXML notes</label>
+          <label title="The color of the MusicXML notes">Color <input id="beta-pdf-color" type="color" value="#e0002a" /></label>
+          <label title="How strongly the PDF shows">PDF <input id="beta-pdf-fade" type="range" min="0" max="100" step="5" value="100" /> <output id="beta-pdf-fade-out" for="beta-pdf-fade">100%</output></label>
+        </div>
         <div id="beta-pdf-pages" class="pdf-pages"></div>
       </div>
       <button id="beta-float-play" type="button" class="float-play" hidden aria-label="Play" title="Play or pause without scrolling back up"></button>
