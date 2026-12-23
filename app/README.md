@@ -33,7 +33,7 @@ tune and on time, without falling behind) raises the tempo a step toward the tar
 row step it back. After each pass a results card shows the percent right, the kinds of mistakes and the measures that
 need work, for 10 seconds or as long as you choose, and the notes on the score take the color of their result. The score
 is right notes ÷ notes checked, where right means in tune or slightly off, and on time. **Times at each speed** asks for that many clean passes before the
-tempo goes up (they needn't be in a row). It remembers the fastest clean pass for each passage. Untick **Listen and
+tempo goes up (they needn't be in a row). Every piece opens at 100% tempo. It remembers the fastest clean pass for each passage. Untick **Listen and
 score each pass** to just play along: the microphone stays off and the tempo goes up every time.
 **Marks** add fingerings, bowings (down and up bow), string numbers, lifts, circles and short notes on top of the
 score: pick a mark and tap notes (tap again to take it off). Marks belong to notes, not page positions, so they

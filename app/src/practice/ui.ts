@@ -149,7 +149,6 @@ function updateTempoLabel(): void {
   const pct = +ui.tempo.value;
   ui.tempoOut.textContent = `${pct}% · ${Math.round((writtenTempo() * pct) / 100)} bpm`;
   ui.tempoSave.disabled = !score || pct === 100 || savingTempo;
-  store.set("tempo", pct);
 }
 
 /** The pitch and timing windows chosen: a preset, or "Custom" for the ones set in Settings. */
@@ -333,6 +332,12 @@ function loadSounds(): void {
   setTimeout(() => void sounds?.want(insts), 0);
 }
 
+/** A piece always opens at its own speed, never the last one used. The same goes for switching to the beta and back. */
+function resetTempo(): void {
+  ui.tempo.value = "100";
+  updateTempoLabel();
+}
+
 /** Opens a file the user just picked: for a score with several parts, asks which parts first. */
 async function openFile(name: string, text: string, from: string | null = null, youtube?: string, example = false, pdf?: () => Promise<ArrayBuffer>): Promise<void> {
   text = withoutCheckMarks(text); // the converter's notes for the Review window
@@ -354,6 +359,7 @@ async function openFile(name: string, text: string, from: string | null = null, 
   liveLink = youtube;
   pdfOf = pdf;
   await openScore(name, text, picked);
+  resetTempo();
   ui.accomp.checked = !!score && !!choice && heardOthers(score.parts, choice).length > 0; // as set in the picker
 }
 
@@ -474,7 +480,8 @@ ui.betaBtn.addEventListener("click", () => {
   if (training()) stopTrainer();
   if (player?.playing) stopPlayback();
   if (waiting()) stopWait();
-  openBeta({ name: fileName, xml, parts: choice, pieceId, youtube: liveLink, example: fromExample, pdf: pdfOf, from: ui.from.value, to: ui.to.value, tempo: ui.tempo.value });
+  openBeta({ name: fileName, xml, parts: choice, pieceId, youtube: liveLink, example: fromExample, pdf: pdfOf, from: ui.from.value, to: ui.to.value });
+  resetTempo(); // for coming back
 });
 
 ui.ytBtn.addEventListener("click", () => liveVideo && openYouTube(liveVideo));
@@ -1292,9 +1299,6 @@ let trainerTimer = 0;
 let trainerInfo = "";
 /** True when starting the trainer hid the controls, so stopping it brings them back. */
 let trainerHidControls = false;
-/** The tempo slider as it was before the trainer moved it, for the next piece; null when the trainer hasn't. */
-let tempoBefore: string | null = null;
-ui.tempo.addEventListener("input", () => (tempoBefore = null)); // moved by hand since: leave it there
 
 function setTrainerInfo(text: string): void {
   trainerInfo = text;
@@ -1345,13 +1349,11 @@ function showBest(): void {
   tr.best.textContent = b ? `Fastest clean pass for these measures so far: ${b}%.` : "";
 }
 
-/** Another piece, or none: drops the last one's passes, best speed and tempo. The trainer's own choices stay. */
+/** Another piece, or none: drops the last one's passes and best speed. The trainer's own choices stay. */
 function forgetTrainer(): void {
   tr.log.replaceChildren();
   tr.best.textContent = "";
   loopStartAt = null;
-  if (tempoBefore !== null) ui.tempo.value = tempoBefore;
-  tempoBefore = null;
 }
 
 const training = (): boolean => trainer !== null;
@@ -1365,7 +1367,6 @@ function startTrainer(): void {
   if (player?.playing) stopPlayback();
   if (waiting()) stopWait();
   trainer = new SpeedTrainer(trainerConfig());
-  tempoBefore ??= ui.tempo.value;
   tr.log.replaceChildren();
   tr.go.textContent = "Stop trainer";
   tr.go.classList.add("on");
@@ -1687,8 +1688,6 @@ for (const [input, key] of [[ui.a4, "a4"], [ui.pitchStrict, "pitch"], [ui.timing
     if (analysis && take) void check(); // re-judge the same take with the new windows
   });
 }
-const savedTempo = store.get<number>("tempo");
-if (savedTempo) ui.tempo.value = String(savedTempo);
 {
   // Load the renderer when the user reaches for "Open score", so it loads while the file picker is open.
   // (Loading it in the background at startup froze taps for about a quarter second on a phone.)

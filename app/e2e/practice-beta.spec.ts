@@ -13,11 +13,15 @@ test.beforeEach(async ({ page }) => {
 
 test("follows along on the original PDF, and Practice is as it was when you come back", async ({ page }) => {
   await page.selectOption("#from", { index: 4 });
+  await expect(page.locator("#tempo")).toHaveValue("100"); // every piece opens at its own speed
+  await page.locator("#tempo").fill("80");
   const before = await settings(page);
   await page.click("#beta-btn");
   await expect(page.locator("#view-practice-beta")).toBeVisible();
   await expect(page.locator("#view-practice")).toBeHidden();
   await expect(page.locator("#beta-from")).toHaveValue("4"); // the measures chosen in Practice
+  await expect(page.locator("#beta-tempo")).toHaveValue("100"); // the tempo starts over
+  await page.locator("#beta-tempo").fill("90");
   await expect(page.locator("#beta-pdf-pages .pdf-page canvas")).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator("#beta-pdf-pages")).toHaveAttribute("data-bars", "32", { timeout: 20_000 });
 
@@ -50,6 +54,7 @@ test("follows along on the original PDF, and Practice is as it was when you come
   await expect(page.locator("#view-practice")).toBeVisible();
   await expect(page.locator("#sheet svg").first()).toBeVisible();
   await expect(page.locator("#from")).toHaveValue("4");
+  await expect(page.locator("#tempo")).toHaveValue("100"); // and again coming back
   await expect(page.locator("#transpose")).toHaveValue("0");
   expect(await settings(page)).toEqual(before); // nothing the beta did changed Practice's settings
 });

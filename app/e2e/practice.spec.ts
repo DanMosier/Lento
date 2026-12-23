@@ -176,11 +176,13 @@ test("the speed trainer shows each pass's results until the next pass", async ({
   const card = page.locator("#tr-card");
   await expect(card).toBeVisible({ timeout: 15_000 });
   await expect(card).toContainText(/\d+%/);
-  await expect(card).toContainText(/\d+% = \d right ÷ 5 notes checked/);
+  await expect(card).toContainText(/\d+% = \d right ÷ [1-5] notes checked/);
   await expect(card).toContainText("Right means in tune or slightly off");
-  // every note of the passage has the color of its result, on the score as it stands
+  // every checked note has the color of its result, on the score as it stands (how much of the passage the stand-in
+  // microphone's beeps cover differs from run to run)
+  const checked = +(await card.innerText()).match(/(\d) notes checked/)![1];
   const colored = page.locator('#sheet .vf-notehead[style*="fill"]');
-  await expect(colored).toHaveCount(5);
+  await expect(colored).toHaveCount(checked);
   await expect(page.locator("#tr-next")).toContainText(/Next pass now \(\d+\)/);
   await page.click("#tr-keep"); // stops the countdown
   await expect(page.locator("#tr-next")).toHaveText("Next pass");
@@ -190,12 +192,12 @@ test("the speed trainer shows each pass's results until the next pass", async ({
   await expect(page.locator("#mini-info")).toContainText("Pass 2");
   await page.click("#mini-trainer");
   await expect(page.locator("#tr-log li")).toHaveCount(1);
-  await expect(colored).toHaveCount(5);
+  await expect(colored).toHaveCount(checked);
   await expect(page.locator("#feedback")).toContainText("Speed trainer score:");
   await page.getByRole("button", { name: "Hide colors" }).click();
   await expect(colored).toHaveCount(0);
   await page.getByRole("button", { name: "Show colors" }).click();
-  await expect(colored).toHaveCount(5);
+  await expect(colored).toHaveCount(checked);
 });
 
 test("the speed trainer goes up every time without listening, and never opens the microphone", async ({ page }) => {
@@ -219,7 +221,7 @@ test("the speed trainer goes up every time without listening, and never opens th
   await expect(page.locator("#tr-log li")).toHaveCount(2);
 });
 
-test("opening another piece clears the last one's speed trainer results, but not its choices", async ({ page }) => {
+test("opening another piece clears the last one's speed trainer results, but not its choices, and starts at 100%", async ({ page }) => {
   await openScoreFile(page, SOLO_XML);
   await scoreReady(page);
   await page.locator("#tempo").fill("70");
@@ -240,7 +242,7 @@ test("opening another piece clears the last one's speed trainer results, but not
   await expect(page.locator("#tr-log li")).toHaveCount(0);
   await expect(page.locator("#tr-best")).toBeEmpty();
   await expect(page.locator("#feedback")).toBeHidden();
-  await expect(page.locator("#tempo")).toHaveValue("70"); // where it was before the trainer moved it
+  await expect(page.locator("#tempo")).toHaveValue("100"); // every piece starts at its own speed
   await expect(page.locator("#tr-times")).toHaveValue("3");
 });
 

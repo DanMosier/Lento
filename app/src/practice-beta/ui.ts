@@ -147,7 +147,6 @@ function writtenTempo(): number {
 function updateTempoLabel(): void {
   const pct = +ui.tempo.value;
   ui.tempoOut.textContent = `${pct}% · ${Math.round((writtenTempo() * pct) / 100)} bpm`;
-  store.set("tempo", pct);
 }
 
 /** The pitch and timing windows chosen: a preset, or "Custom" for the ones set in Settings. */
@@ -410,7 +409,7 @@ takeBeta(async (b) => {
     liveVideo = parseYouTube(b.youtube);
     pdfFrom = b.pdf ? { load: b.pdf } : null;
     store.set("pdfView", true); // the PDF is what this screen is for
-    ui.tempo.value = b.tempo;
+    ui.tempo.value = "100"; // always the piece's own speed, whatever Practice was at
     await openScore(b.name, b.xml, b.parts);
     ui.accomp.checked = !!score && !!choice && heardOthers(score.parts, choice).length > 0;
     [ui.from.value, ui.to.value] = [b.from, b.to];
@@ -1262,9 +1261,6 @@ let trainerTimer = 0;
 let trainerInfo = "";
 /** True when starting the trainer hid the controls, so stopping it brings them back. */
 let trainerHidControls = false;
-/** The tempo slider as it was before the trainer moved it, for the next piece; null when the trainer hasn't. */
-let tempoBefore: string | null = null;
-ui.tempo.addEventListener("input", () => (tempoBefore = null)); // moved by hand since: leave it there
 
 function setTrainerInfo(text: string): void {
   trainerInfo = text;
@@ -1315,13 +1311,11 @@ function showBest(): void {
   tr.best.textContent = b ? `Fastest clean pass for these measures so far: ${b}%.` : "";
 }
 
-/** Another piece, or none: drops the last one's passes, best speed and tempo. The trainer's own choices stay. */
+/** Another piece, or none: drops the last one's passes and best speed. The trainer's own choices stay. */
 function forgetTrainer(): void {
   tr.log.replaceChildren();
   tr.best.textContent = "";
   loopStartAt = null;
-  if (tempoBefore !== null) ui.tempo.value = tempoBefore;
-  tempoBefore = null;
 }
 
 const training = (): boolean => trainer !== null;
@@ -1335,7 +1329,6 @@ function startTrainer(): void {
   if (player?.playing) stopPlayback();
   if (waiting()) stopWait();
   trainer = new SpeedTrainer(trainerConfig());
-  tempoBefore ??= ui.tempo.value;
   tr.log.replaceChildren();
   tr.go.textContent = "Stop trainer";
   tr.go.classList.add("on");
@@ -1643,8 +1636,6 @@ for (const [input, key] of [[ui.a4, "a4"], [ui.pitchStrict, "pitch"], [ui.timing
     if (analysis && take) void check(); // re-judge the same take with the new windows
   });
 }
-const savedTempo = store.get<number>("tempo");
-if (savedTempo) ui.tempo.value = String(savedTempo);
 
 /** Is a score open? The app asks before going home, since that closes it. */
 export function hasScore(): boolean {
