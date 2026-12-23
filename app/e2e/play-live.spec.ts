@@ -70,11 +70,18 @@ const cursorX = (page: Page) => page.evaluate(() => {
   return { x: Math.round(r.left - s.left), y: Math.round(r.top - s.top) };
 });
 
+/**
+ * Gives the app time to see the video arrive where it sent it. Until then it takes a jump made here for a seek still
+ * on its way, and ignores taps.
+ */
+const arrived = (page: Page) => page.waitForTimeout(300);
+
 /** Taps the start of measures one after another, `every` seconds apart in the video. */
 async function tapAlong(page: Page, count: number, first = 10, every = 4): Promise<void> {
   await page.click("#live-start");
   await expect(page.locator("#live-tap")).toBeVisible();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __yt: { p: { state: number } } }).__yt.p.state)).toBe(1);
+  await arrived(page);
   for (let i = 0; i < count; i++) {
     await at(page, first + i * every);
     await page.click("#live-tap");
@@ -142,6 +149,7 @@ test("one measure can be fixed, and the timing is there next time, for that vide
   await expect(page.locator("#live-fix-text")).toContainText("Measure 2 starts at 0:1");
   await page.click("#live-fix-late");
   await page.click("#live-fix-again");
+  await arrived(page);
   await at(page, 16);
   await page.click("#live-tap");
   await expect(page.locator("#live-fix-text")).toContainText("Measure 2 starts at 0:16");

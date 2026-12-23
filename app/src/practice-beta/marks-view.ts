@@ -1,5 +1,5 @@
-/** Draws score marks over the rendered score, and finds the note under a tap. */
-import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
+/** Draws score marks over the rendered score, colors its notes, and finds the note under a tap. */
+import type { GraphicalNote, OpenSheetMusicDisplay } from "opensheetmusicdisplay";
 import type { Score } from "../core/score";
 import { glyph, noteKey, STACK, type Mark } from "./marks";
 
@@ -9,6 +9,37 @@ export interface NotePlace {
   y: number;
   top: number; // top line of the note's staff
   unit: number; // px per staff space
+}
+
+/**
+ * Colors the noteheads of the practised part where they are, without drawing the score again (which takes seconds on a
+ * long one). `colors` goes by the note's index; a note without one goes back to how it was drawn.
+ */
+export function colorNotes(osmd: OpenSheetMusicDisplay, score: Score, partIndex: number, colors: Map<number, string>): void {
+  const inst = osmd.Sheet?.Instruments[partIndex];
+  if (!inst || !osmd.GraphicSheet) return;
+  const byBeat = new Map(score.notes.map((n) => [`${Math.round(n.beat * 1000)}:${n.midi}`, n.index]));
+  for (const row of osmd.GraphicSheet.MeasureList)
+    for (const gm of row) {
+      if (!gm || gm.ParentStaff?.ParentInstrument !== inst) continue;
+      for (const se of gm.staffEntries)
+        for (const gve of se.graphicalVoiceEntries)
+          gve.notes.forEach((gn) => {
+            if (!gn.sourceNote || gn.sourceNote.isRest() || !gn.sourceNote.Pitch) return;
+            const sn = gn.sourceNote.NoteTie?.StartNote ?? gn.sourceNote; // a tied note has the color of its first
+            const i = byBeat.get(`${Math.round(sn.getAbsoluteTimestamp().RealValue * 4000)}:${sn.halfTone + 12}`);
+            const color = i === undefined ? undefined : colors.get(i);
+            const head = notehead(gn);
+            if (head) head.style.fill = head.style.stroke = color ?? "";
+          });
+    }
+}
+
+/** The drawn shape of one note's head (not the rest of its chord). */
+function notehead(gn: GraphicalNote): HTMLElement | undefined {
+  const v = gn as GraphicalNote & { getNoteheadSVGs?: () => HTMLElement[]; vfnoteIndex?: number };
+  const heads = v.getNoteheadSVGs?.() ?? [];
+  return heads[heads.length > 1 ? (v.vfnoteIndex ?? 0) : 0];
 }
 
 /** Where each note of the practised part sits on the page right now. */
