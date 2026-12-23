@@ -111,7 +111,8 @@ Practice with a score open asks first, then closes the score). Each feature is o
 screen. Features never import each other.
 
 - `src/core/` code every feature may use: `score.ts` (MusicXML reading), `app.ts` (saved settings, one shared
-  AudioContext, the open-score hand-off), `sounds.ts` (recorded instrument sounds), `player.ts` (score playback and metronome, used by Practice and the Review window), `live-pitch.ts` (microphone pitch for the tuner and wait mode), `perf.ts` (timing marks), `tolerance.ts` (your own judging windows, shared by Settings and Practice), and
+  AudioContext, the open-score hand-off), `sounds.ts` (recorded instrument sounds), `player.ts` (score playback and metronome, used by Practice and the Review window), `live-pitch.ts` (microphone pitch for the tuner and wait mode), `perf.ts` (timing marks), `tolerance.ts` (your own judging windows, shared by Settings and Practice),
+  `keep-awake.ts` (keeps the screen on while music is open; any window that shows music calls `awakeWhileOpen(dialog)`), and
   `library/` (the Google Drive library: `model.ts`, `drive.ts`, `library.ts`, `auth.ts`, and `connection.ts`, the one
   connection Library, Convert and Settings share).
 - `src/practice/` Practice: `pitch.ts` (YIN pitch tracking, in a worker), `align.ts` and `analyze.ts` (ports of

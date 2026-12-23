@@ -125,6 +125,9 @@ sequenceDiagram
   arrive, playback uses a simple synthesizer.
 - Practice can play the score slowly, loop measures, count in, click a metronome, follow along with a cursor (which
   can allow for Bluetooth headphone delay), and fit the score to a phone screen.
+- The phone or tablet screen stays on while music is open (a score in Practice, an example piece's PDF, or the Review
+  window), playing or not. To turn that off, open a score and untick **Keep the screen on while music is open** under
+  Settings in Practice.
 
 Code: `app/src/library/ui.ts`, `app/src/core/library/`, `app/src/core/app.ts` (the hand-over), `app/src/practice/ui.ts`.
 
@@ -259,6 +262,7 @@ Written in TypeScript (JavaScript with types), built with Vite, tested with Vite
 | `src/core/score.ts` | Reads a MusicXML file into a list of notes with times (mirrors `lento_core/score.py`) |
 | `src/core/sounds.ts`, `room.ts` | Recorded instrument sounds and a little room echo for playback |
 | `src/core/live-pitch.ts` | Live microphone pitch, for the tuner and wait mode |
+| `src/core/keep-awake.ts` | Keeps the phone or tablet screen on while music is open |
 | `src/core/perf.ts` | Timing marks the speed check reads |
 | `src/core/library/` | The Google Drive connection: sign-in (`auth.ts`), Drive calls (`drive.ts`), reading the library and offline copies (`library.ts`), the shape of `library.json` (`model.ts`), the saved folder link (`connection.ts`) |
 | `src/practice/` | Practice: screen (`ui.ts`), playback and metronome (`player.ts`), recording (`recorder.ts`), pitch tracking (`pitch*.ts`), alignment and judging (`align.ts`, `analyze.ts`, `report.ts`), part picker (`parts.ts`), wait mode (`wait.ts`), speed trainer (`trainer.ts`), marks (`marks.ts`, `marks-view.ts`), headphone delay (`latency.ts`), phone layout (`layout.ts`, `focus.ts`) |
