@@ -216,7 +216,12 @@ function menus(): void {
   fill(ui.tag, "Every technique", allTags(index.pieces));
 }
 
+let headed = ""; // the sort the column headings show
+
 function header(): void {
+  const now = `${sort.by}:${sort.desc}`;
+  if (now === headed) return;
+  headed = now;
   ui.head.replaceChildren(
     ...COLUMNS.map((c) => {
       const h = el("div", undefined, "lib-cell");
@@ -245,6 +250,8 @@ function render(): void {
 
 function renderNow(): void {
   if (!index) return;
+  // read before anything is changed: asking for a size after a change makes the browser lay the page out there and then
+  const at = { top: ui.table.scrollTop, h: ui.table.clientHeight || 600 };
   const f = filters();
   const got = libraryRows(index.pieces, views, f, sort, { opened, favorites: view === "fav" ? favoriteIds(currentLists()) : undefined });
   shown = got.rows;
@@ -257,8 +264,8 @@ function renderNow(): void {
   ui.table.setAttribute("aria-rowcount", String(shown.length + 1));
   ui.body.style.height = `${shown.length * ROW}px`;
   drawn = "";
-  clearRows();
   if (!shown.length) {
+    clearRows();
     const empty =
       view === "fav" && !got.total
         ? "No favorites yet. Tap the ☆ beside a title (or in a piece's window) to add one."
@@ -267,7 +274,10 @@ function renderNow(): void {
           : "The library is empty.";
     ui.body.replaceChildren(el("div", empty, "lib-empty"));
     ui.body.style.height = "";
-  } else draw();
+  } else {
+    if (!live.size) ui.body.replaceChildren(); // the "nothing here" message
+    draw({ top: Math.min(at.top, Math.max(0, shown.length * ROW - at.h)), h: at.h }, true); // a shorter list can't be scrolled as far
+  }
   if (open && ui.detail.open) showDetail(open, openFrom); // its buttons may have changed
 }
 
@@ -282,9 +292,9 @@ function showView(v: "all" | "fav"): void {
   if (v === view) return;
   view = v;
   store.set("library.view", v);
-  tabs();
   ui.table.scrollTop = 0;
   render();
+  tabs();
 }
 
 function star(b: HTMLElement, on: boolean): void {
@@ -323,10 +333,11 @@ function toggleFavorite(p: Piece): void {
 
 let drawn = ""; // the first and last row drawn, so scrolling within them does nothing
 
-/** Draws only the rows in view (plus a few either side): 2,000 pieces cost the same as 30. */
-function draw(): void {
-  const top = ui.table.scrollTop;
-  const h = ui.table.clientHeight || 600;
+/**
+ * Draws only the rows in view (plus a few either side): 2,000 pieces cost the same as 30. `anew`: the list itself has
+ * changed, so the rows already there are filled again (much quicker than making new ones).
+ */
+function draw({ top, h } = { top: ui.table.scrollTop, h: ui.table.clientHeight || 600 }, anew = false): void {
   const from = Math.max(0, Math.floor(top / ROW) - OVERSCAN);
   const to = Math.min(shown.length, Math.ceil((top + h) / ROW) + OVERSCAN);
   const key = `${from}:${to}`;
@@ -336,7 +347,11 @@ function draw(): void {
   const free: HTMLElement[] = [];
   for (const [i, r] of live) if (i < from || i >= to) (free.push(r), live.delete(i));
   for (let i = from; i < to; i++) {
-    if (live.has(i)) continue;
+    const there = live.get(i);
+    if (there) {
+      if (anew) fillRow(there, shown[i], i);
+      continue;
+    }
     let r = free.pop();
     if (!r) ui.body.append((r = newRow()));
     fillRow(r, shown[i], i);
