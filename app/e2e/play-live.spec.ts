@@ -61,6 +61,7 @@ async function useLink(page: Page, link = LINK): Promise<void> {
 }
 
 const at = (page: Page, t: number) => page.evaluate((x) => (window as unknown as { __yt: { at(t: number): void } }).__yt.at(x), t);
+const pause = (page: Page) => page.evaluate(() => (window as unknown as { __yt: { p: { pauseVideo(): void } } }).__yt.p.pauseVideo());
 const videoTime = (page: Page) => page.evaluate(() => (window as unknown as { __yt: { p: { getCurrentTime(): number } } }).__yt.p.getCurrentTime());
 const cursorX = (page: Page) => page.evaluate(() => {
   const c = document.querySelector<HTMLElement>('#live-sheet img[id^="cursorImg"]');
@@ -101,6 +102,7 @@ test("tap along once, and the score follows the video, jumps it and loops it", a
   await page.click("#live-tap");
   await page.click("#live-undo");
   await expect(page.locator("#live-next")).toHaveText("Next tap: measure 3");
+  await arrived(page); // Undo sends the video back a little
   await at(page, 18);
   await page.click("#live-tap");
   await at(page, 30); // a big slowdown in measure 3
@@ -144,6 +146,7 @@ test("one measure can be fixed, and the timing is there next time, for that vide
   await tapAlong(page, 4);
   await page.click("#live-done");
   await at(page, 15);
+  await pause(page); // while it plays the page scrolls after the score, and a click can land beside the button
   await page.click("#live-fix");
   await expect(page.locator("#live-fix-text")).toContainText("Measure 2 starts at 0:1");
   await page.click("#live-fix-late");
@@ -152,7 +155,14 @@ test("one measure can be fixed, and the timing is there next time, for that vide
   await at(page, 16);
   await page.click("#live-tap");
   await expect(page.locator("#live-fix-text")).toContainText("Measure 2 starts at 0:16");
-  await page.evaluate(() => (window as unknown as { __yt: { p: { pauseVideo(): void } } }).__yt.p.pauseVideo()); // so the score holds still
+  await pause(page); // so the score holds still
+  // the page may still be gliding after the cursor: wait until it has stood still for a while
+  await page.evaluate(async () => {
+    for (let y = scrollY, still = 0; still < 20; still++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      if (scrollY !== y) [y, still] = [scrollY, 0];
+    }
+  });
   await expectNothingBlocking(page, "Play live, fixing a measure");
   await page.click("#live-fix-done");
 

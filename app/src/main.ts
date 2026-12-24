@@ -9,6 +9,7 @@ import { onBeta } from "./core/beta";
 import { onPlayLive } from "./core/play-live";
 import { mark, timed } from "./core/perf";
 import { note, watchProblems } from "./core/diag";
+import { askBeforeRefresh, onPullToRefresh } from "./core/pull-refresh";
 import { newerVersion, reloadToNewest } from "./core/version";
 
 watchProblems();
@@ -87,6 +88,7 @@ function show(name: string): void {
   // A window left open on a screen now hidden would stay modal but invisible, and block every tap on this one.
   for (const d of document.querySelectorAll<HTMLDialogElement>(".view[hidden] dialog[open]")) d.close();
   current = name;
+  askBeforeRefresh(practising());
   shows++;
   $("screen-name").textContent = NAMES[name];
   document.title = name === "home" ? "Lento" : `${NAMES[name]} · Lento`;
@@ -115,10 +117,12 @@ function go(name: string): void {
   show(name);
 }
 
-/** Going home closes an open score, so ask first. */
-function confirmLeave(): Promise<boolean> {
+/** Going home closes an open score, and so does refreshing the page, so ask first. */
+function confirmLeave(refreshing = false): Promise<boolean> {
   if (!practising() || !practice()?.hasScore?.()) return Promise.resolve(true);
   const d = $<HTMLDialogElement>("leave-dialog");
+  $("leave-why").textContent = refreshing ? "Refreshing" : "Going home";
+  $("leave-ok").textContent = refreshing ? "Close score and refresh" : "Close score and go home";
   return new Promise((resolve) => {
     d.returnValue = "";
     d.addEventListener("close", () => resolve(d.returnValue === "ok"), { once: true });
@@ -169,6 +173,11 @@ window.addEventListener("popstate", async () => {
 });
 
 $("home-btn").addEventListener("click", () => void goHome());
+onPullToRefresh(async () => {
+  if (!(await confirmLeave(true))) return;
+  closeScores();
+  location.reload();
+});
 document.addEventListener("click", (e) => {
   const b = (e.target as Element).closest<HTMLElement>("[data-go]");
   if (b) go(b.dataset.go!);

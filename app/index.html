@@ -881,11 +881,11 @@
     <dialog id="leave-dialog" class="parts-dialog" aria-labelledby="leave-heading">
       <form method="dialog">
         <h2 id="leave-heading">Close this score?</h2>
-        <p class="hint">Going home closes the score in Practice. Any recording that hasn't been checked is lost.</p>
+        <p class="hint"><span id="leave-why">Going home</span> closes the score in Practice. Any recording that hasn't been checked is lost.</p>
         <div class="parts-actions">
           <span class="spacer"></span>
           <button value="cancel" class="button">Stay</button>
-          <button value="ok" class="button primary">Close score and go home</button>
+          <button id="leave-ok" value="ok" class="button primary">Close score and go home</button>
         </div>
       </form>
     </dialog>
