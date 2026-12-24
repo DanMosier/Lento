@@ -1,15 +1,15 @@
 /** Finding bars on a page of music and matching them to the score, on drawn pages with known answers. */
 import { describe, expect, it } from "vitest";
-import { pageLines, readPage } from "../src/practice-beta/pdf-follow/barlines";
-import { matchBars, type Bar } from "../src/practice-beta/pdf-follow/match";
-import { scoreBars } from "../src/practice-beta/pdf-follow/score-bars";
-import { matchAll, spotsOn } from "../src/practice-beta/pdf-follow/match-all";
-import { WIDE } from "../src/practice-beta/pdf-follow/draw-notes";
-import { scoreNotes } from "../src/practice-beta/pdf-follow/score-notes";
+import { pageLines, readPage } from "../src/core/pdf-follow/barlines";
+import { matchBars, type Bar } from "../src/core/pdf-follow/match";
+import { scoreBars } from "../src/core/pdf-follow/score-bars";
+import { matchAll, spotsOn } from "../src/core/pdf-follow/match-all";
+import { WIDE } from "../src/core/pdf-follow/draw-notes";
+import { scoreNotes } from "../src/core/pdf-follow/score-notes";
 import { parseScore } from "../src/core/score";
 import { restCounts } from "../src/practice-beta/rests";
-import { followed } from "../src/practice-beta/pdf-follow/part-pages";
-import { barAt, spotAt } from "../src/practice-beta/pdf-sheet";
+import { followed } from "../src/core/pdf-follow/part-pages";
+import { barAt, spotAt } from "../src/core/pdf-sheet";
 
 const W = 1400;
 const H = 1800;

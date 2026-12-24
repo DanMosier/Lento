@@ -1,10 +1,11 @@
 /**
- * The Review window: a converted score's PDF and MusicXML side by side (or one at a time on a phone), with quick
+ * The Review window: a converted score's PDF, its MusicXML, or both: the MusicXML's notes drawn over the PDF
+ * (core/pdf-sheet.ts, as in the alpha practice screen), to see where the two differ. With quick
  * fixes for the clef, key, time signature and instrument, a Play button to listen to it (see review-play.ts), then
  * Approve or Reject.
  *
- * Loaded only when a review is opened, with the score renderer, so it costs nothing at startup. The PDF is shown
- * by Google Drive's own viewer, so it isn't downloaded or drawn here.
+ * Loaded only when a review is opened, with the score renderer, so it costs nothing at startup. On its own the PDF is
+ * shown by Google Drive's viewer; it is downloaded and drawn here only for Both.
  */
 import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
 import { $, store } from "../core/app";
@@ -16,8 +17,11 @@ import { guardRenderer, skippedNote, takeSkipped } from "../core/osmd-safety";
 import { awakeWhileOpen } from "../core/keep-awake";
 import { timed } from "../core/perf";
 import { beatAt, beatPlaces, type BeatPlace } from "../core/tap";
-import { DEFAULT_TEMPO, scoreText } from "../core/score";
+import { holdSettings } from "../core/hold-settings";
+import type { PdfScore, PdfSheet, PdfSource } from "../core/pdf-sheet";
+import { DEFAULT_TEMPO, listParts, parseScore, scoreText } from "../core/score";
 import { cropOf, openCrop } from "../import/crop";
+import { cropName, keptOn, spansOf } from "../split/crop-note";
 import { REJECT_NOTE, saveVerdict } from "./verdict";
 import { barPage, CLEFS, hasTwoStaves, INSTRUMENTS, KEYS, measureCount, measureNumber, pageXml, serialize, setClef, setInstrument, setKey, setTempo, setTime, splitPart, staves, tempoAt, unknownParts, warnings, type Clef } from "./fixes";
 
@@ -40,6 +44,12 @@ const ui = {
   pdfMsg: $("rv-pdf-msg"),
   xml: $("rv-xml"),
   xmlMsg: $("rv-xml-msg"),
+  over: $("rv-over-pages"), // Both: the MusicXML's notes over the PDF
+  overNote: $("rv-over-note"),
+  overColor: $<HTMLInputElement>("rv-over-color"),
+  overFade: $<HTMLInputElement>("rv-over-fade"),
+  overIn: $<HTMLButtonElement>("rv-over-in"),
+  overOut: $<HTMLButtonElement>("rv-over-out"),
   bars: $("rv-bars"),
   barsLabel: $("rv-bars-label"),
   barsPrev: $<HTMLButtonElement>("rv-bars-prev"),
@@ -96,6 +106,7 @@ let shown = 0; // which score is on screen, so a slow load of an earlier one can
 let page = 0; // which group of bars is drawn
 let pageFirst = 0; // index of the first bar drawn
 let tapPlaces: BeatPlace[] | null = null; // where the drawn notes are, found on the first tap after a draw
+let version = 0; // bumped by each fix, Undo and newly opened score
 let drawing = 0; // bumped by each draw, so a slower earlier one can't replace a newer one
 let pdfUrl: string | null = null; // the PDF in Google Drive's viewer, for opening in a new tab
 let zoomBy = Math.max(0.5, Math.min(2.5, Number(store.get<number>("reviewZoom")) || 1)); // the + and − buttons in full screen
@@ -130,22 +141,22 @@ function show(mode: string, remember = false): void {
   ui.panes.dataset.show = mode;
   if (remember) store.set("reviewShow", mode);
   for (const b of ui.dialog.querySelectorAll<HTMLButtonElement>(".rv-show button")) b.setAttribute("aria-pressed", String(b.dataset.show === mode));
-  if (mode !== "pdf") void draw();
+  void draw();
 }
 
 async function renderer(): Promise<OpenSheetMusicDisplay> {
-  if (osmd) return osmd;
   const m = await import("opensheetmusicdisplay");
+  if (osmd) return osmd; // looked at after the wait: two draws asked for at once must share one
   guardRenderer(m as unknown as Record<string, unknown>);
   osmd = new m.OpenSheetMusicDisplay(ui.xml, { autoResize: false, backend: "svg", drawTitle: true, drawPartNames: true, drawingParameters: "compacttight", disableCursor: true });
   return osmd;
 }
 
-const baseZoom = () => (phone() ? 0.55 : ui.panes.dataset.show === "both" ? 0.65 : 0.85);
+const baseZoom = () => (phone() ? 0.55 : 0.85);
 
 /** Lays the drawn bars out again, at a new size or for a new width, without loading them again. */
 function relayout(): void {
-  if (!osmd || !doc || drawing === 0 || ui.panes.dataset.show === "pdf") return;
+  if (!osmd || !doc || drawing === 0 || ui.panes.dataset.show !== "xml") return;
   try {
     osmd.zoom = baseZoom() * zoomBy;
     osmd.render();
@@ -156,6 +167,7 @@ function relayout(): void {
 }
 
 function zoom(by: number): void {
+  if (ui.panes.dataset.show === "both") return zoomOver(by > 1 ? 1 : -1);
   zoomBy = Math.max(0.5, Math.min(2.5, Math.round(zoomBy * by * 100) / 100));
   store.set("reviewZoom", zoomBy);
   relayout();
@@ -177,9 +189,112 @@ function openPdfTab(): void {
   else status("Your browser blocked the new tab. Allow pop-ups for Lento, or use PDF above.", "error");
 }
 
-/** Draws the MusicXML (as fixed so far) into its pane: the whole score, or one page of bars of a long one. */
+// ---- Both: the MusicXML's notes over the PDF ----
+
+let sheet: PdfSheet | null = null;
+let sheetHas = -1; // the version of the score it shows
+let sheetFrame = 0;
+
+/** What the overlay needs of the score: where its bars start, as review-play.ts counts them. */
+function overScore(d: Document): PdfScore {
+  const holds = holdSettings();
+  for (const p of listParts(d))
+    try {
+      const s = parseScore(d, p.id, undefined, holds);
+      if (s.notes.length) return { doc: d, starts: s.measureStarts, end: s.totalBeats };
+    } catch {
+      /* a part that can't be read stays silent */
+    }
+  return { doc: d, starts: [], end: 0 };
+}
+
+/** Shows the score, as fixed so far, over its PDF. The first time, the PDF is downloaded and its pages read. */
+async function drawOver(): Promise<void> {
+  const it = items[at];
+  const lib = library();
+  if (!doc || !it || !lib) return;
+  if (!it.pdf) {
+    ui.overNote.textContent = "There's no PDF beside this score. Press MusicXML to see its notes.";
+    return;
+  }
+  if (sheetHas === version) return;
+  sheetHas = version;
+  if (sheet) return sheet.rescore(overScore(doc)); // a fix: the pages needn't be read again
+  const mine = shown;
+  const { piece, pdf } = it;
+  ui.overNote.textContent = "Loading the PDF…";
+  let opened: PdfSheet | null = null;
+  try {
+    const { PdfSheet } = await import("../core/pdf-sheet");
+    if (mine !== shown || sheet || !doc) return;
+    sheetHas = version; // a fix made while the code loaded is in it
+    opened = sheet = new PdfSheet(ui.over, overScore(doc), (text) => (ui.overNote.textContent = text), () => 0, { scrolls: true, changes: true });
+    opened.showNotes(true);
+    const from: PdfSource = { load: () => lib.downloadPdf(piece, pdf) };
+    if (cropOf(pdf)) {
+      const spans = spansOf(await lib.readSidecar(piece.id, cropName(pdf.name)).catch(() => null));
+      if (spans) from.kept = (page) => keptOn(spans, page);
+    }
+    await opened.open(from);
+  } catch (e) {
+    if (mine !== shown || (opened && opened !== sheet)) return;
+    closeOver();
+    ui.overNote.textContent = `Couldn't show the PDF: ${(e as Error).message}`;
+  }
+  overButtons();
+}
+
+function closeOver(): void {
+  sheet?.close();
+  sheet = null;
+  sheetHas = -1;
+  ui.overNote.textContent = "";
+  overButtons();
+}
+
+function overButtons(): void {
+  ui.overIn.disabled = !sheet?.canZoomIn;
+  ui.overOut.disabled = !sheet?.canZoomOut;
+}
+
+function zoomOver(step: 1 | -1): void {
+  sheet?.zoom(step);
+  overButtons();
+}
+
+/** Keeps the bar that is playing highlighted on the PDF. */
+function followOver(): void {
+  cancelAnimationFrame(sheetFrame);
+  const beat = playback?.nowBeat() ?? null;
+  if (beat !== null && ui.panes.dataset.show === "both") sheet?.show(beat);
+  if (playback?.isPlaying()) sheetFrame = requestAnimationFrame(followOver);
+}
+
+// the look chosen here, or else in the alpha practice screen
+ui.overColor.value = store.get<string>("reviewColor") ?? store.get<string>("beta.pdfNotesColor") ?? ui.overColor.value;
+ui.overFade.value = String(store.get<number>("reviewFade") ?? store.get<number>("beta.pdfFade") ?? 100);
+function paintOver(): void {
+  ui.over.style.setProperty("--pdf-notes", ui.overColor.value);
+  ui.over.style.setProperty("--pdf-fade", String(Number(ui.overFade.value) / 100));
+}
+paintOver();
+ui.overColor.addEventListener("input", paintOver);
+ui.overFade.addEventListener("input", paintOver);
+ui.overColor.addEventListener("change", () => store.set("reviewColor", ui.overColor.value));
+ui.overFade.addEventListener("change", () => store.set("reviewFade", Number(ui.overFade.value)));
+ui.overIn.addEventListener("click", () => zoomOver(1));
+ui.overOut.addEventListener("click", () => zoomOver(-1));
+
+/** Shows the score as fixed so far, in the way chosen: its own notes, or over the PDF. */
 async function draw(): Promise<void> {
-  if (!doc || ui.panes.dataset.show === "pdf") return;
+  const mode = ui.panes.dataset.show;
+  if (mode === "both") return drawOver();
+  if (mode === "xml") return drawXml();
+}
+
+/** Draws the MusicXML into its pane: the whole score, or one page of bars of a long one. */
+async function drawXml(): Promise<void> {
+  if (!doc) return;
   const mine = ++drawing;
   const score = shown;
   const d = doc;
@@ -279,6 +394,7 @@ function fix(what: (d: Document, from: number) => string): void {
   const saved = serialize(doc);
   try {
     changes.push(what(doc, from));
+    version++;
     history.push(saved);
     discardArmed = false;
     stopPlay();
@@ -379,6 +495,7 @@ ui.undo.addEventListener("click", () => {
   if (last == null) return;
   doc = new DOMParser().parseFromString(last, "application/xml");
   changes.pop();
+  version++;
   stopPlay();
   fillStaffs();
   void draw();
@@ -485,6 +602,8 @@ async function load(i: number): Promise<void> {
   showPdfTools();
   status("Loading…");
   osmd?.clear();
+  closeOver();
+  version++;
   fillStaffs();
   const lib = library();
   if (!lib) return status("Your library isn't connected.", "error");
@@ -525,7 +644,7 @@ async function load(i: number): Promise<void> {
   } catch (e) {
     if (mine !== shown) return;
     ui.xmlMsg.hidden = false;
-    ui.xmlMsg.textContent = `Couldn't load the MusicXML: ${(e as Error).message}`;
+    ui.xmlMsg.textContent = ui.overNote.textContent = `Couldn't load the MusicXML: ${(e as Error).message}`;
     status("");
   }
 }
@@ -544,6 +663,8 @@ function setPlaying(on: boolean): void {
   if (playTimer !== null) window.clearInterval(playTimer);
   playTimer = null;
   ui.playAt.textContent = "";
+  if (on) followOver();
+  else sheet?.hide();
   if (on)
     playTimer = window.setInterval(() => {
       const m = playback?.nowMeasure();
@@ -648,6 +769,7 @@ ui.dialog.addEventListener("close", () => {
   stopPlay();
   setFull(false);
   pdfFrame(null);
+  closeOver();
   osmd?.clear();
   doc = null;
   shown++;
@@ -701,6 +823,12 @@ ui.xml.addEventListener("click", (e) => {
   const beat = beatAt(tapPlaces, e.clientX - c.left + ui.xml.scrollLeft, e.clientY - c.top + ui.xml.scrollTop);
   if (beat === null) return;
   void togglePlay({ pageFirst, beat });
+});
+
+// Tap a bar on the PDF (Both) to listen from there
+ui.over.addEventListener("click", (e) => {
+  const beat = sheet?.beatUnder(e.clientX, e.clientY) ?? null;
+  if (beat !== null) void togglePlay({ pageFirst: 0, beat });
 });
 
 /** Opens this piece's folder in Google Drive, where its PDF and MusicXML can be changed. */

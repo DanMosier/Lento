@@ -187,8 +187,9 @@ export async function useFakeLibrary(page: Page, library: object = LIBRARY): Pro
         (window as unknown as { __prioritized?: string[] }).__prioritized = [...((window as unknown as { __prioritized?: string[] }).__prioritized ?? []), file.name];
         return true;
       };
+      P.downloadPdf = async () => Uint8Array.from(atob((window as unknown as { __pdf?: string }).__pdf ?? pdf), (c) => c.charCodeAt(0)).buffer;
       P.open = async (_piece: unknown, file: { kind: string }, download?: boolean) =>
-        file.kind === "pdf" ? { link: "https://drive.example/file/d/1/view", offline: false, data: download ? Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0)).buffer : undefined } : { data: new TextEncoder().encode(xml).buffer, offline: false };
+        file.kind === "pdf" ? { link: "https://drive.example/file/d/1/view", offline: false, data: download ? Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0)).buffer : undefined } : { data: new TextEncoder().encode((window as unknown as { __xml?: string }).__xml ?? xml).buffer, offline: false };
     },
     [library, SOLO_XML, pdfBytes(3).toString("base64")] as const,
   );

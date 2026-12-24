@@ -512,7 +512,7 @@
       <div class="rv-switch">
         <div class="rv-show" role="group" aria-label="Show">
           <button type="button" data-show="pdf">PDF</button>
-          <button type="button" data-show="both">Both</button>
+          <button type="button" data-show="both" title="The MusicXML's notes drawn over the PDF, to see where they differ">Both</button>
           <button type="button" data-show="xml">MusicXML</button>
         </div>
         <button id="rv-pdf-tab" type="button" class="rv-tool" title="Open the PDF in a new browser tab, where you can zoom and scroll it freely" aria-label="Open the PDF in a new tab">PDF ↗</button>
@@ -520,6 +520,15 @@
       </div>
       <div id="rv-panes" class="rv-panes" data-show="both">
         <div class="rv-pane rv-pdf"><iframe id="rv-pdf" title="The PDF" loading="lazy" referrerpolicy="no-referrer"></iframe><p id="rv-pdf-msg" class="hint" hidden></p></div>
+        <div class="rv-pane rv-over">
+          <div class="pdf-look">
+            <span id="rv-over-note" class="hint" role="status" aria-live="polite"></span>
+            <label title="The color of the MusicXML notes">Color <input id="rv-over-color" type="color" value="#e0002a" /></label>
+            <label title="How strongly the PDF shows">PDF <input id="rv-over-fade" type="range" min="0" max="100" step="5" value="100" /></label>
+            <span><button id="rv-over-out" type="button" aria-label="Smaller">−</button> <button id="rv-over-in" type="button" aria-label="Larger">+</button></span>
+          </div>
+          <div id="rv-over-pages" class="pdf-pages"></div>
+        </div>
         <div class="rv-pane rv-xml"><div id="rv-bars" class="rv-bars" hidden><button id="rv-bars-prev" type="button">‹ Earlier</button><span id="rv-bars-label"></span><button id="rv-bars-next" type="button">Later ›</button></div><p id="rv-xml-msg" class="hint" hidden></p><div id="rv-xml"></div></div>
         <div class="rv-fullbar" role="group" aria-label="Full screen">
           <button id="rv-full-exit" type="button" aria-label="Leave full screen">✕</button>

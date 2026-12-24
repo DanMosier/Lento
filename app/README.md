@@ -143,15 +143,16 @@ screen. Features never import each other.
 - `src/practice-beta/` the alpha practice screen (called beta at first, so its code and saved settings say that), opened by **Open in new practice screen (alpha)** on a score open in
   Practice. It is a copy of `src/practice/`, on purpose: the two share nothing but `core/`, so work on one can't break
   the other. Its markup is `view.html` and its settings are kept apart (`dom.ts`); it never writes to the library. It
-  can play along on the piece's original PDF (`pdf-sheet.ts`): `pdf-follow/barlines.ts` finds the lines of music and
+  can play along on the piece's original PDF. Once it has proved itself, it replaces `src/practice/` and the copy goes.
+- `src/core/pdf-sheet.ts` shows a score on its own PDF, for the alpha practice screen and for **Both** in the Review
+  window: `pdf-follow/barlines.ts` finds the lines of music and
   their barlines in a page's picture, and `match.ts` fits the MusicXML's bars to them, on the device, in a worker.
   `match-all.ts`
   checks each bar against the notes printed there, so the highlight can't slip a bar. Where a line can't be read surely, the whole line is highlighted. `score-notes.ts` reads
   what the MusicXML would print, `place-notes.ts` finds where its note heads are on the page, `draw-notes.ts` fits
   everything else to the print (stems, beams, rests, accidentals, slurs, ties, clefs, keys and times; the outlines in
   `glyphs.ts` are from the Bravura font, SIL Open Font License), and `note-overlay.ts` draws it over the page in the
-  chosen color (only when **MusicXML notes** is ticked). Once it has proved itself, it replaces
-  `src/practice/` and the copy goes.
+  chosen color. `read-bars.ts` keeps what it read of the pages, so a fix in the Review window is matched again at once.
 - `src/play-live/` Play live (alpha), opened by **Play live (alpha)** on a score open in Practice. Like that one it is a
   copy of `src/practice/` on purpose, sharing only `core/`, with its own markup (`view.html`) and settings (`dom.ts`).
   What it adds: `video.ts` (the video panel: watching, tapping along, fixing a measure), `sync.ts` (the sums: the order
@@ -162,7 +163,7 @@ screen. Features never import each other.
   instructions an AI model reads) and `ai-panel.ts` (the Ask Claude box),
   `parts.ts` (the part picker: practise, show, and hear each part with its own volume), `wait.ts` (wait mode's judging), `trainer.ts` (the speed trainer's rules), `trainer-card.ts` (its results card), `marks.ts` and `marks-view.ts` (score marks), `layout.ts` (score size for the screen), `view.ts` (transpose and clef), `focus.ts` (the Hide controls mode), `recorder.ts`, `latency.ts` (headphone delay), `ui.ts`.
 - `src/library/` Library: browse and open scores. It hands a score to Practice with `requestOpenScore` from core.
-- `src/convert/` Import: queue PDFs for the PC's watcher and show its status; `review.ts` is the Review window,
+- `src/convert/` Import: queue PDFs for the PC's watcher and show its status; `review.ts` is the Review window (**Both** draws the MusicXML's notes over the PDF with `core/pdf-sheet.ts`),
   and `review-play.ts` plays the score being reviewed (loaded only when Play is pressed).
 - `src/split/` the PDF splitter: `plan.ts` (cuts, pieces and file names, like `lento_convertpdf/pdf_splitter.py`),
   `pdf.ts` (pdf.js: page pictures, bookmarks, copying pages), `crop.ts` (cutting a page partway down), `detect.ts`

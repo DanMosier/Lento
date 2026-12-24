@@ -601,10 +601,20 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .rv-fullbar button { min-width: 44px; min-height: 44px; border-radius: 999px; font-size: 1.05rem; }
 .rv-fullbar button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .rv-panes[data-show="pdf"] #rv-zoom-in, .rv-panes[data-show="pdf"] #rv-zoom-out, .rv-panes[data-show="pdf"] #rv-full-play { display: none; }
-.rv-panes { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); }
-.rv-panes[data-show="pdf"] { grid-template-columns: 1fr; }
-.rv-panes[data-show="pdf"] .rv-xml, .rv-panes[data-show="xml"] .rv-pdf { display: none; }
-.rv-panes[data-show="xml"] { grid-template-columns: 1fr; }
+.rv-panes { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.rv-panes:not([data-show="pdf"]) .rv-pdf, .rv-panes:not([data-show="xml"]) .rv-xml, .rv-panes:not([data-show="both"]) .rv-over { display: none; }
+/* Both: the MusicXML's notes over the PDF */
+.rv-over { display: flex; flex-direction: column; overflow: hidden; }
+.rv-over .pdf-look { flex: none; gap: 2px 14px; margin: 0; padding: 2px max(10px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+.rv-over .pdf-look .hint { flex: 1 1 220px; padding: 4px 0; margin: 0; }
+.rv-over .pdf-look button { min-width: 44px; min-height: 40px; }
+.rv-over .pdf-pages { flex: 1; min-height: 0; overflow: auto; padding: 8px; -webkit-touch-callout: none; user-select: none; }
+.rv[data-full] .rv-over .pdf-look { display: none; }
+@media (max-width: 760px) and (orientation: portrait) {
+  .rv-over .pdf-look { justify-content: space-between; }
+  .rv-over .pdf-look .hint { flex-basis: 100%; }
+  .rv-over .pdf-look input[type="range"] { width: 90px; }
+}
 .rv-pane { background: var(--bg); overflow: auto; min-height: 0; position: relative; -webkit-overflow-scrolling: touch; }
 .rv-pdf iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
 .rv-xml #rv-xml { background: #fff; min-height: 100%; }
@@ -617,9 +627,6 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .rv-bottom input { flex: 1 1 200px; min-width: 0; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-height: 44px; }
 .rv-bottom button { min-height: 44px; }
 .rv-bottom .status { flex-basis: 100%; margin: 0; }
-@media (max-width: 760px) {
-  .rv-panes[data-show="both"] { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
-}
 .rv-play { flex: none; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px max(10px, env(safe-area-inset-left)); border-top: 1px solid var(--line); }
 .rv-play button { min-height: 44px; min-width: 5.5em; }
 @media (max-width: 760px) { .rv-play .rv-wide { display: none; } .rv-play { gap: 6px 8px; } }
@@ -769,7 +776,10 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
   .rv-tool { flex: 1; }
   .rv-play { flex-wrap: wrap; }
   .rv-fix { max-height: none; overflow: visible; }
-  .rv-panes[data-show="both"] { grid-template-columns: 1fr 1fr; grid-template-rows: none; }
+  .rv-over .pdf-look { flex-wrap: nowrap; }
+  .rv-over .pdf-look > span:last-child { white-space: nowrap; }
+  .rv-over .pdf-look input[type="range"] { width: 80px; }
+  .rv-over .pdf-look .hint { flex: 1; min-width: 0; max-height: 40px; overflow: auto; font-size: 0.8rem; }
 }
 
 /* Library: All / Favorites tabs, the star in each row, and the Setlists window */
@@ -1023,6 +1033,20 @@ a.button { text-decoration: none; }
 .pdf-pages { --pdf-zoom: 1; }
 .pdf-page { position: relative; overflow: hidden; width: calc(min(1100px, 100%) * var(--pdf-zoom)); margin: 0 auto 12px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
 .pdf-page canvas { display: block; width: 100%; height: 100%; }
+/* the MusicXML over a PDF (core/pdf-sheet.ts): the bar that is playing, the notes, and how they look */
+.pdf-bar { position: absolute; background: rgb(255 196 0 / 0.28); border-radius: 4px; mix-blend-mode: multiply; pointer-events: none; }
+.pdf-now { position: absolute; left: 0; width: 100%; border-left: 3px solid var(--accent); pointer-events: none; will-change: transform; }
+.pdf-bar[hidden], .pdf-now[hidden] { display: none; }
+.pdf-look { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-bottom: 8px; }
+.pdf-look label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.pdf-look input[type="range"] { width: 150px; accent-color: var(--accent); }
+.pdf-look input[type="color"] { width: 44px; height: 32px; padding: 2px; }
+.pdf-look output { min-width: 3em; font-variant-numeric: tabular-nums; color: var(--muted); }
+.pdf-page canvas { opacity: var(--pdf-fade, 1); }
+.pdf-notes { display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: var(--pdf-notes, #e0002a); fill: currentColor; }
+.with-notes .pdf-notes { display: block; }
+.pdf-notes .hollow { fill: none; stroke: currentColor; stroke-width: 20; }
+.pdf-notes .ring { fill: none; stroke: currentColor; stroke-width: 15; }
 @media (max-width: 700px) {
   .pdf-window-top { padding: 8px; }
   .pdf-window-pages { padding: 0 0 calc(92px + env(safe-area-inset-bottom)); }

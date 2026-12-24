@@ -85,6 +85,7 @@ test("Convert", async ({ page }) => {
 
   await page.click(".cv-rv-open");
   await expect(page.locator("#rv")).toBeVisible();
+  await page.click('#rv [data-show="xml"]');
   await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
   await expectNothingBlocking(page, "Convert: review window");
   await page.click("#rv-fix summary");
@@ -135,6 +136,7 @@ test("Every screen after a trip through all the others", async ({ page }) => {
   await openImport(page, "convert");
   await page.click("#cv-tab-review");
   await page.click(".cv-rv-open");
+  await page.click('#rv [data-show="xml"]');
   await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
   await page.click("#rv-close");
   await goHome(page);

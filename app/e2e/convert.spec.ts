@@ -22,6 +22,7 @@ test("lists PDFs without MusicXML, and queues the chosen ones", async ({ page })
 test("the Review window plays the score, then stops", async ({ page }) => {
   await page.click("#cv-tab-review");
   await page.click(".cv-rv-open");
+  await page.click('#rv [data-show="xml"]');
   await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
   await page.click("#rv-play");
   await expect(page.locator("#rv-play")).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
@@ -38,6 +39,107 @@ test("PDF / Both / MusicXML switch what the Review window shows", async ({ page 
     await page.click(`#rv [data-show="${show}"]`);
     await expect(page.locator("#rv-panes")).toHaveAttribute("data-show", show);
   }
+  await page.click("#rv-close");
+});
+
+/** Opens the first conversion under Both, with a real PDF and its MusicXML (the Minuet example) in the stand-in library. */
+async function openBoth(page: Page) {
+  const file = (name: string) => readFileSync(new URL(`../public/examples/${name}`, import.meta.url));
+  await page.evaluate(([pdf, xml]) => Object.assign(window, { __pdf: pdf, __xml: xml }), [file("minuet-in-g.pdf").toString("base64"), file("minuet-in-g.musicxml").toString("utf8")]);
+  await page.click("#cv-tab-review");
+  await page.click(".cv-rv-open");
+  await page.click('#rv [data-show="both"]');
+  await expect(page.locator("#rv-over-pages")).toHaveAttribute("data-bars", "32", { timeout: 20_000 });
+  await expect(page.locator("#rv-over-pages .pdf-notes")).toBeVisible({ timeout: 15_000 });
+}
+
+test("Both draws the MusicXML's notes over the PDF, and a fix shows there at once", async ({ page }) => {
+  await openBoth(page);
+  const notes = page.locator("#rv-over-pages .pdf-notes");
+  const missing = () => notes.evaluate((e) => Number((e as SVGElement).dataset.missing));
+  const all = await notes.evaluate((e) => Number((e as SVGElement).dataset.notes));
+  expect(all).toBeGreaterThan(100);
+  expect(await missing()).toBeLessThan(all * 0.05);
+  await expect(page.locator("#rv-over-note")).toContainText("notes");
+  await expect(page.locator("#rv-pdf")).toBeHidden();
+  await expect(page.locator("#rv-xml")).toBeHidden();
+  if (process.env.LENTO_SHOTS) await page.screenshot({ path: `${process.env.LENTO_SHOTS}/both-${test.info().project.name}.png` });
+
+  await page.fill("#rv-over-color", "#0055ff");
+  await expect(notes).toHaveCSS("color", "rgb(0, 85, 255)");
+  await page.fill("#rv-over-fade", "30");
+  await expect(page.locator("#rv-over-pages canvas").first()).toHaveCSS("opacity", "0.3");
+
+  // a clef the notes keep their names under: they move to other lines, so the print no longer agrees
+  await page.click("#rv-fix summary");
+  await page.selectOption("#rv-clef", { label: "Alto" });
+  await page.uncheck("#rv-move");
+  await page.click("#rv-clef-go");
+  await expect.poll(missing, { timeout: 15_000 }).toBeGreaterThan(20);
+  if (process.env.LENTO_SHOTS) await page.screenshot({ path: `${process.env.LENTO_SHOTS}/both-wrong-${test.info().project.name}.png` });
+  await page.click("#rv-undo");
+  await expect.poll(missing, { timeout: 15_000 }).toBeLessThan(all * 0.05);
+
+  // away and back: nothing is read again
+  await page.click('#rv [data-show="xml"]');
+  await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
+  await page.click('#rv [data-show="both"]');
+  await expect(notes).toBeVisible();
+  await page.click("#rv-close");
+  await expect(page.locator("#rv-over-pages")).toBeEmpty();
+});
+
+test("in Both, a tap on a bar plays from it, with the bar highlighted", async ({ page }) => {
+  await openBoth(page);
+  await page.click("#rv-play");
+  const bar = page.locator("#rv-over-pages .pdf-bar");
+  await expect(bar).toBeVisible({ timeout: 15_000 });
+  await page.click("#rv-play");
+  await expect(bar).toBeHidden();
+  const p = (await page.locator("#rv-over-pages .pdf-page").boundingBox())!;
+  const signs = (await page.locator("#rv-over-pages .pdf-notes path.full").boundingBox())!;
+  await page.mouse.click(p.x + p.width * 0.75, signs.y + 12);
+  await expect(page.locator("#rv-play")).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+  await expect(page.locator("#rv-play-at")).toHaveText(/m\. [2-9]/);
+  await page.click("#rv-play");
+  await page.click("#rv-full"); // full screen: its buttons zoom the PDF
+  const wide = async () => (await page.locator("#rv-over-pages .pdf-page").boundingBox())!.width;
+  const before = await wide();
+  await page.click("#rv-zoom-in");
+  await expect.poll(wide).toBeGreaterThan(before);
+  await page.click("#rv-full-exit");
+  await page.click("#rv-close");
+});
+
+test("Both looks for the notes only in the part of the PDF that was converted", async ({ page }) => {
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    (DriveLibrary.prototype as unknown as Record<string, unknown>).readSidecar = async () => ({ format: "lento-crop", version: 1, status: "set", pages: 1, keep: [{ start: 1, startY: 0, end: 1, endY: 0.3 }] });
+    localStorage.setItem("lento.import.crop", JSON.stringify({ "saint_swan__x.pdf": "page 1 of 1 (part of page 1)", "bach_suite__x.pdf": "page 1 of 1 (part of page 1)" }));
+  });
+  const file = (name: string) => readFileSync(new URL(`../public/examples/${name}`, import.meta.url));
+  const twelve = file("minuet-in-g.musicxml").toString("utf8").replace(/<measure number="(\d+)"[\s\S]*?<\/measure>/g, (m, n) => (Number(n) <= 12 ? m : "")); // the first two lines
+  await page.evaluate(([pdf, xml]) => Object.assign(window, { __pdf: pdf, __xml: xml }), [file("minuet-in-g.pdf").toString("base64"), twelve]);
+  await page.click("#cv-tab-review");
+  await page.click(".cv-rv-open");
+  await page.click('#rv [data-show="both"]');
+  const notes = page.locator("#rv-over-pages .pdf-notes");
+  await expect(notes).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("#rv-over-note")).toContainText(/^All \d+ notes are on the PDF\.$/);
+  const low = await notes.evaluate((e) => ((e as SVGSVGElement).getBBox().y + (e as SVGSVGElement).getBBox().height) / (e as SVGSVGElement).viewBox.baseVal.height);
+  expect(low).toBeLessThan(0.3);
+  await page.click("#rv-close");
+});
+
+test("Both says why when the PDF can't be had", async ({ page }) => {
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    (DriveLibrary.prototype as unknown as Record<string, unknown>).downloadPdf = async () => Promise.reject(new Error("offline"));
+  });
+  await page.click("#cv-tab-review");
+  await page.click(".cv-rv-open");
+  await page.click('#rv [data-show="both"]');
+  await expect(page.locator("#rv-over-note")).toHaveText("Couldn't show the PDF: offline");
   await page.click("#rv-close");
 });
 
@@ -90,6 +192,7 @@ test("on a phone, More shows the note, Edit and Drive", async ({ page }, info) =
 test("the Fix box has a down arrow that folds it away, and keeps the fixes made", async ({ page }) => {
   await page.click("#cv-tab-review");
   await page.click(".cv-rv-open");
+  await page.click('#rv [data-show="xml"]');
   await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
   const title = page.locator("#rv-fix summary");
   const arrow = () => title.evaluate((e) => getComputedStyle(e, "::after").content);
@@ -113,6 +216,7 @@ test("the Fix box has a down arrow that folds it away, and keeps the fixes made"
 test("a fix in the Review window can be undone", async ({ page }) => {
   await page.click("#cv-tab-review");
   await page.click(".cv-rv-open");
+  await page.click('#rv [data-show="xml"]');
   await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
   await page.click("#rv-fix summary");
   await page.click("#rv-key-go");
@@ -125,6 +229,7 @@ test("a fix in the Review window can be undone", async ({ page }) => {
 test("the Review window's tempo shows the default, and a new one is a fix that plays and can be undone", async ({ page }) => {
   await page.click("#cv-tab-review");
   await page.click(".cv-rv-open");
+  await page.click('#rv [data-show="xml"]');
   await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator("#rv-tempo")).toHaveValue("90"); // the stand-in score gives no tempo
   await expect(page.locator("#rv-tempo-note")).not.toHaveAttribute("hidden"); // (folded away on a phone)
@@ -205,6 +310,7 @@ test("Review tab: batch Approve, and Reconvert of approved scores asks for a sec
 test("tapping a note in the Review window plays from there", async ({ page }) => {
   await page.click("#cv-tab-review");
   await page.click(".cv-rv-open");
+  await page.click('#rv [data-show="xml"]');
   await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
   const head = page.locator("#rv-xml svg .vf-notehead").last();
   await head.scrollIntoViewIfNeeded();
@@ -337,6 +443,7 @@ test("a conversion the converter flagged shows a Check badge and what it found",
   const swan = page.locator("#cv-rv-list li", { hasText: "Saint-Saens Swan" });
   await expect(swan).toContainText("Check");
   await swan.locator(".cv-rv-open").click();
+  await page.click('#rv [data-show="xml"]');
   await expect(page.locator("#rv-xml svg")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator("#rv-found")).toBeVisible();
   await expect(page.locator("#rv-found")).toContainText("116 slurs");
