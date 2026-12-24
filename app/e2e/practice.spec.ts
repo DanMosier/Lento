@@ -200,6 +200,49 @@ test("the speed trainer shows each pass's results until the next pass", async ({
   await expect(colored).toHaveCount(checked);
 });
 
+test("the speed trainer's results fold away to look over the score, and no pass starts meanwhile", async ({ page }) => {
+  // the two bars, then two hundred more, so the score is longer than the screen
+  const more = Array.from({ length: 200 }, (_, i) => `<measure number="${i + 3}"><note><pitch><step>G</step><octave>3</octave></pitch><duration>4</duration><type>whole</type></note></measure>`).join("");
+  await openScoreFile(page, SOLO_XML.replace("</part></score-partwise>", `${more}</part></score-partwise>`));
+  await scoreReady(page);
+  await page.selectOption("#to", "1");
+  await page.uncheck("#count-in");
+  await page.locator("#trainer summary").click();
+  await page.selectOption("#tr-start", "200");
+  await page.selectOption("#tr-target", "200");
+  await page.selectOption("#tr-times", "3");
+  await page.selectOption("#tr-pause", "3");
+  await page.click("#tr-go");
+  const card = page.locator("#tr-card");
+  const fold = page.locator("#tr-fold");
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await fold.click();
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+  await expect(fold).toContainText(/\d+% right/);
+  await expect(page.locator("#tr-card-body")).toBeHidden();
+  expect((await card.boundingBox())!.height).toBeLessThan(100);
+  await expect(page.locator('#sheet .vf-notehead[style*="fill"]').first()).toBeAttached();
+  // the end of the score scrolls clear of the folded card
+  await page.mouse.move(200, 200);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const end = await page.locator("#sheet").boundingBox();
+  expect(end!.y + end!.height).toBeLessThanOrEqual((await card.boundingBox())!.y + 1);
+  await page.waitForTimeout(3500); // longer than the results would have stayed
+  await expect(page.locator("#mini-info")).not.toContainText("Pass 2");
+  await expectNothingBlocking(page, "Practice: folded speed trainer results");
+  await fold.click();
+  await expect(page.locator("#tr-card-body")).toBeVisible();
+  await expect(page.locator("#tr-next")).toHaveText("Next pass"); // still waiting
+  await fold.click();
+  await page.click("#tr-next");
+  await expect(card).toBeHidden();
+  await expect(page.locator("#mini-info")).toContainText("Pass 2");
+  await expect(card).toBeVisible({ timeout: 15_000 }); // the next results open unfolded
+  await expect(page.locator("#tr-card-body")).toBeVisible();
+  await page.click("#mini-trainer");
+});
+
 test("the speed trainer goes up every time without listening, and never opens the microphone", async ({ page }) => {
   await page.evaluate(() => {
     navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error("the microphone was opened"));

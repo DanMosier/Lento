@@ -1389,7 +1389,9 @@ function forgetTrainer(): void {
 }
 
 const training = (): boolean => trainer !== null;
-const trainerCard = setUpTrainerCard(() => void runPass());
+/** Folding the results shows the drawn notes in place of the PDF until the next pass: the colors are on those. */
+const notesOverPdf = (on: boolean): void => void ui.view.classList.toggle("notes-first", on && showingColors);
+const trainerCard = setUpTrainerCard(() => void runPass(), () => notesOverPdf(true));
 
 /** "2 of 3" for the pass being played, or nothing when one pass is enough. */
 const passOf = (t: SpeedTrainer): string => (t.cfg.times > 1 ? `, ${t.cfg.listen ? "clean " : ""}${t.cfg.listen ? t.cleanHere : t.cleanHere + 1} of ${t.cfg.times}` : "");
@@ -1424,6 +1426,7 @@ function startTrainer(): void {
 
 async function runPass(): Promise<void> {
   if (!trainer || !score) return;
+  notesOverPdf(false);
   ui.tempo.value = String(trainer.tempo);
   updateTempoLabel();
   const { listen } = trainer.cfg;
@@ -1517,6 +1520,7 @@ function stopTrainer(): void {
   trainer = null;
   clearTimeout(trainerTimer);
   trainerCard.hide();
+  notesOverPdf(false);
   if (recorder?.recording) recorder.stop(); // discard the unfinished pass
   player?.stop();
   cancelAnimationFrame(frame);

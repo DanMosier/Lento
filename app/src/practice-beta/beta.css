@@ -14,7 +14,7 @@ body:has(#view-practice-beta.focus:not([hidden])) .top { display: none; }
 @media (max-width: 600px) { #beta-tempo { width: 120px; } }
 @media (max-height: 500px) { #beta-parts-sel { grid-column: auto; } }
 .pdf-sheet[hidden] { display: none; }
-.pdf-mode .sheet { display: none; }
+.pdf-mode:not(.notes-first) .sheet, .notes-first .pdf-sheet { display: none; }
 .pdf-sheet { margin-top: 12px; }
 .pdf-sheet-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .pdf-sheet-top .hint { flex: 1; margin: 0; }
