@@ -14,6 +14,7 @@ import { customPitch, customTiming } from "../core/tolerance";
 import { barsLabel, countInBars } from "../core/count-in";
 import { holdAwake, keepScreenOn, releaseAwake, setKeepScreenOn, watchAwake } from "../core/keep-awake";
 import { holdSettings } from "../core/hold-settings";
+import { logPractice, logWriter, measuresText, pauseLog, quoted, takeLines } from "../core/practice-log";
 import { choiceLabel, cleanChoice, heardOthers, partGain, pickParts, sameLayout, type PartChoice } from "./parts";
 import { analyze, DEFAULT_SETTINGS, PITCH_WINDOWS, TIMING_WINDOWS, type Analysis, type NoteResult, type Strictness } from "./analyze";
 import { type PitchTrack } from "./pitch";
@@ -104,6 +105,9 @@ let recorder: Recorder | null = null;
 let take: Float32Array | null = null; // last recording, at the analysis rate
 let track: { take: Float32Array; a4: number; pitch: PitchTrack } | null = null; // its pitch, kept so re-checks are instant
 let analysis: Analysis | null = null;
+const LOG_SCREEN = "Play live (alpha)"; // this screen's name in the practice log
+let takeId = ""; // the last recording's entry in the practice log: checking it again replaces the entry
+let takeKind = "";
 let showingColors = false;
 // The score renderer is most of the app's code, so it loads only when needed (or once the app is idle).
 let osmd: OpenSheetMusicDisplay | null = null;
@@ -362,6 +366,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   fileName = name;
   score = s;
   syncAwake();
+  syncLog();
   analysis = null;
   take = null;
   showingColors = false;
@@ -851,6 +856,7 @@ async function finishRecording(): Promise<void> {
   const t = await toAnalysisRate(samples, c.sampleRate);
   if (training()) return trainerPass(t);
   take = t;
+  newTake("Recording");
   await check();
 }
 
@@ -861,11 +867,26 @@ ui.audioFile.addEventListener("change", async () => {
   try {
     status(`Reading ${f.name}…`);
     take = await timed("decode-audio", async () => decodeFile(audio(), await f.arrayBuffer()));
+    newTake("Recording from a file");
     await check();
   } catch (e) {
     status(`Could not read ${f.name}: ${(e as Error).message}`, "error");
   }
 });
+
+function newTake(kind: string): void {
+  takeId = `take-${Date.now()}`;
+  takeKind = kind;
+}
+
+/** Puts a checked take, with the feedback shown for it, in the practice log. */
+function logTake(a: Analysis): void {
+  const s = summarize(a);
+  const issues = a.results
+    .filter((r) => r.status !== "not_played" && r.status !== "double_stop" && (r.status !== "in_tune" || r.timing))
+    .map((r) => `Measure ${r.measure}, beat ${+(r.beatInMeasure + 1).toFixed(2)}, ${r.written}: ${whatHappened(r)}`);
+  logWriter().entry(takeId, `${takeKind} checked: ${s.span}`, takeLines({ right: judgePass(a, 100, 0, 0), summary: s, warnings: a.warnings, spots: problemSpots(a), issues }));
+}
 
 async function check(): Promise<void> {
   return timed("check", checkNow);
@@ -890,6 +911,7 @@ async function checkNow(): Promise<void> {
     await render(new XMLSerializer().serializeToString(analysis.score.doc));
     showingColors = true;
     showFeedback(analysis);
+    logTake(analysis);
     status("Done. Colored notes show how each one went.");
   } catch (e) {
     status(`Could not check the recording: ${(e as Error).message}`, "error");
@@ -961,7 +983,8 @@ function showFeedback(a: Analysis): void {
     }
     box.append(list);
   }
-  box.append(aiPanel(a));
+  const [log, id] = [logWriter(), takeId]; // the answer can come after another piece is open
+  box.append(aiPanel(a, (q, answer) => log.add(`${id}-ai`, "Claude's advice on this take", ["", ...(q ? [`Question: ${q.replace(/\s+/g, " ")}`, ""] : []), ...quoted(answer)])));
 
   const issues = a.results.filter((r) => r.status !== "not_played" && r.status !== "double_stop" && (r.status !== "in_tune" || r.timing));
   if (issues.length) {
@@ -1136,6 +1159,10 @@ function finishWait(completed: boolean): void {
   const found = j.steps.slice(0, j.index);
   const hard = j.hardest();
   const time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  logWriter().entry(`wait-${Date.now()}`, `Wait mode: ${measuresText(found[0].measure, found[found.length - 1].measure)}`, [
+    `- Found ${found.length} of ${j.steps.length} notes in ${time}, ${found.filter((s) => s.tries === 0).length} of them first time`,
+    ...hard.slice(0, 8).map((st) => `- Work on measure ${st.measure}, beat ${Math.floor(st.beatInMeasure) + 1}, ${stepName(st)}: ${st.tries} wrong tries`),
+  ]);
   const box = ui.feedback;
   box.replaceChildren();
   const head = el("div", undefined, "cards");
@@ -1236,11 +1263,20 @@ function showBest(): void {
 
 const training = (): boolean => trainer !== null;
 
+let trainerId = ""; // this run's entry in the practice log
+
+/** One pass, in the trainer's list (newest first) and in the practice log. */
+function trainerLine(text: string, cls?: string): void {
+  tr.log.prepend(el("li", text, cls));
+  logWriter().add(trainerId, `Speed trainer: ${measuresText(score!.measures[+ui.from.value], score!.measures[+ui.to.value])}`, [`- ${text}`]);
+}
+
 function startTrainer(): void {
   if (!score) return;
   if (player?.playing) stopPlayback();
   if (waiting()) stopWait();
   trainer = new SpeedTrainer(trainerConfig());
+  trainerId = `trainer-${Date.now()}`;
   tr.log.replaceChildren();
   tr.go.textContent = "Stop trainer";
   tr.go.classList.add("on");
@@ -1289,7 +1325,7 @@ async function trainerPass(t: Float32Array): Promise<void> {
     const verdict = trainer.next(p);
     const why = p.dragged ? "fell behind the tempo" : `${p.percent}% right`;
     const then = { up: `clean, up to ${trainer.tempo}%`, same: "again at this tempo", down: `back to ${trainer.tempo}%`, done: "clean at the target!" }[verdict];
-    tr.log.prepend(el("li", `${tempo}%: ${why}, ${then}`, p.clean ? "clean" : "miss"));
+    trainerLine(`${tempo}%: ${why}, ${then}`, p.clean ? "clean" : "miss");
     if (p.clean && tempo > (store.get<number>(bestKey()) ?? 0)) store.set(bestKey(), tempo);
     showBest();
     if (verdict === "done") return finishTrainer(`Done: a clean pass at ${tempo}%.`);
@@ -1298,7 +1334,7 @@ async function trainerPass(t: Float32Array): Promise<void> {
     trainerTimer = window.setTimeout(() => void runPass(), 3000);
   } catch (e) {
     if (!trainer) return;
-    tr.log.prepend(el("li", `${tempo}%: couldn't hear this pass (${(e as Error).message}), trying again`, "miss"));
+    trainerLine(`${tempo}%: couldn't hear this pass (${(e as Error).message}), trying again`, "miss");
     trainerTimer = window.setTimeout(() => void runPass(), 3000);
   }
 }
@@ -1321,12 +1357,16 @@ function stopTrainer(): void {
 }
 
 function finishTrainer(message: string): void {
+  const heard = !!trainer?.passes.length; // or the analysis is of an earlier recording
   const best = trainer?.best;
   const showResults = trainerHidControls;
   stopTrainer();
   if (showResults) tr.box.open = true; // the pass list, where the trainer was started
   status(best ? `${message} Fastest clean pass: ${best}%.` : message);
-  if (analysis) showFeedback(analysis); // the last pass, in detail
+  if (!analysis) return;
+  if (heard) newTake("Speed trainer's last pass");
+  showFeedback(analysis); // the last pass, in detail
+  if (heard) logTake(analysis);
 }
 
 tr.go.addEventListener("click", () => (training() ? finishTrainer("Trainer stopped.") : startTrainer()));
@@ -1510,6 +1550,7 @@ export function closeScore(): void {
   video.close();
   score = null;
   syncAwake();
+  syncLog();
   xml = plainXml = fileName = "";
   fullDoc = null;
   choice = null;
@@ -1564,8 +1605,27 @@ function syncAwake(): void {
   else releaseAwake("play-live");
 }
 
+/** Tells the practice log what is open here, and what is playing. */
+function syncLog(): void {
+  if (!score || ui.view.hidden) return pauseLog(LOG_SCREEN);
+  logPractice({
+    name: LOG_SCREEN,
+    piece: { id: pieceId, title: score.title, file: fileName },
+    playing: () => {
+      if (!score) return null;
+      const how = waiting() ? "wait mode" : training() && player?.playing ? "speed trainer" : recorder?.recording ? "recording" : video.playing ? "with the video" : player?.playing ? "playback" : null;
+      if (!how) return null;
+      const bar = measureAt(score.measureStarts, Math.max(0, judge?.current?.beat ?? (Number.isFinite(lastBeat) ? lastBeat : 0)));
+      const pct = waiting() || video.playing ? null : +ui.tempo.value;
+      return { how, range: `${ui.from.value}-${ui.to.value}`, bar, name: score.measures[bar], pct, bpm: pct && Math.round((writtenTempo() * pct) / 100) };
+    },
+    say: (text) => ($("log-note").textContent = text),
+  });
+}
+
 /** Called when the user goes to another screen. */
 export function leavePractice(): void {
+  pauseLog(LOG_SCREEN);
   video.leave();
   releaseAwake("play-live");
 }
@@ -1583,6 +1643,7 @@ showCountInBars();
  */
 export function enterPractice(): void {
   syncAwake();
+  syncLog();
   video.enter();
   showCountInBars();
   const d = store.get<number>("avDelay");

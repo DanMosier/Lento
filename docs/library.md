@@ -520,6 +520,8 @@ folder, and press Connect in Settings. After that, **Refresh** in the Library or
   MusicXML as `<name>.marks.json`, so they follow you between PC, phone and tablet. The score file itself is never
   changed. Offline, marks are kept on the device and uploaded the next time that score opens online; if two
   devices both changed them, the most recent change wins.
+- **Practice log.** Practising a piece from the library writes a log to `pieces/<piece_id>/Practice log/`, one file
+  per day (`Practice log 2026-12-24.md`), from Practice and both alpha screens. See [Practice log](#practice-log).
 - **Open in Drive** (in a piece's Library window, in Practice for a score from the library, and in Import's
   Review window) opens that piece's folder, `pieces/<piece_id>/`, in Google Drive in a new tab (or the Drive app),
   where you can rename, replace or add its files. The app finds the folder itself, so library.json needs nothing new.
@@ -530,6 +532,30 @@ folder, and press Connect in Settings. After that, **Refresh** in the Library or
   left in Testing, Google can ask about once a week).
 - The app reads your Drive and can only create and change its own files, the request files and marks files (the
   `drive.file` permission does not let it open or change anything it did not create).
+
+## Practice log
+
+Plain Markdown, so you can read it in Drive and Claude can read it beside a practice plan. To find a day's practice
+across every piece, search Drive for `Practice log 2026-12-24`. Each file says which piece it is and the day's total,
+then has one section per session:
+
+- **Time.** When it started and ended, how long you were on the piece, and how much of that something was playing,
+  recording or listening. Time counts while the score is on screen, and stops after 20 minutes with no touch and no
+  sound. The same piece opened again within 30 minutes carries the session on.
+- **What was played:** the measures, the speed and for how long.
+- **Checked recordings:** percent correct (in tune or slightly off, and on time), percent in tune, the feedback, the
+  spots to practise and the notes that need attention (the first 60). Checking a recording again with other settings
+  replaces its entry.
+- **Speed trainer** passes, **Wait mode** results, and **Claude's advice** if you asked for it.
+
+Under a minute on a piece with nothing checked isn't logged. The audio itself is never saved. Scores that aren't in the
+library (exercises, example pieces, your own files) are logged in a `Practice log` folder in the library folder itself,
+with the title in the file name.
+
+The log is kept on the device and sent every few minutes and when you leave the piece, but only while the Library is
+signed in; what couldn't be sent goes the next time you practise signed in. Practice > Settings says how it stands.
+Lento rewrites only its own session's section, so notes added to other sections stay. Deleting a piece moves its logs
+to "Deleted (recoverable)" with it, and they come back with it.
 
 ## Works with movements, Select mode and batch edit
 

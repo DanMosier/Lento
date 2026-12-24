@@ -147,6 +147,11 @@ export async function useFakeLibrary(page: Page, library: object = LIBRARY): Pro
       P.readSidecar = async (id: string, name: string) => saved.get(`${id}/${name}`) ?? null;
       P.writeSidecar = async (id: string, name: string, content: unknown) => void saved.set(`${id}/${name}`, content);
       P.writeFixedScore = async () => {};
+      P.writeLog = async (id: string | null, name: (inPiece: boolean) => string, merge: (old: string) => string) => {
+        const w = window as unknown as { __logs?: Record<string, string> };
+        const key = `${id ?? ""}/${name(!!id)}`;
+        w.__logs = { ...w.__logs, [key]: merge(w.__logs?.[key] ?? "") };
+      };
       P.saveScore = async (id: string, name: string, xml: string) => void ((window as unknown as { __savedScore?: unknown }).__savedScore = { id, name, xml });
       // filing new downloads: the PC's plan, the requests the app leaves, and the PC's answer (see ORGANIZE_PLAN)
       P.readRootText = async (name: string) => {
