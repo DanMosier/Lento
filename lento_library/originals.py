@@ -47,6 +47,7 @@ ANSWERS = "_originals.json"
 KEEP_ANSWERS = 20
 DELETED = "Deleted (recoverable)"  # Import › PDF review's Delete: same move, another folder, so a delete can be undone
 STEPS = {"move", "move-split", "put-back", "delete", "undelete", "delete-piece", "undelete-piece"}
+LOG_FOLDER = "Practice log"  # the app's practice logs, inside a piece's folder (app/src/core/library/library.ts)
 WHOLE = "*"  # moved.csv's "pdf" for a whole piece folder
 
 
@@ -113,6 +114,23 @@ def _dest_dir(lib: Library, pid: str, names: list[str], where: str = FOLDER) -> 
     return d
 
 
+def _move_logs(src: Path, dest: Path) -> None:
+    """Takes a piece's practice logs from one folder to another. A log that can't be moved (or whose name is taken)
+    stays where it is: it never holds up the piece's own files."""
+    logs = src / LOG_FOLDER
+    if not logs.is_dir():
+        return
+    try:
+        (dest / LOG_FOLDER).mkdir(parents=True, exist_ok=True)
+        for p in sorted(logs.iterdir()):
+            if not (dest / LOG_FOLDER / p.name).exists():
+                shutil.move(str(p), str(dest / LOG_FOLDER / p.name))
+        if not any(logs.iterdir()):
+            logs.rmdir()
+    except OSError:
+        pass
+
+
 def _read_csv(path: Path) -> list[dict[str, str]]:
     if not path.is_file():
         return []
@@ -176,6 +194,8 @@ def move(lib: Library, pid: str, pdf_name: str, where: str = FOLDER) -> dict:
                 "files": ";".join(sorted(names))})
     _write_csv(folder(lib, where) / MOVED, MOVED_COLUMNS, log)
     piece_dir = lib.pieces / pid
+    if piece_dir.is_dir() and all(p.name == LOG_FOLDER for p in piece_dir.iterdir()):
+        _move_logs(piece_dir, dest)  # nothing else is left: the logs go with the piece
     if piece_dir.is_dir() and not any(piece_dir.iterdir()):
         piece_dir.rmdir()  # empty now: an empty folder would show as a piece with no files
     return {"ok": True, "message": f"moved {pid}/{pdf_name} ({len(files)} file{'s' if len(files) != 1 else ''}) to {where}",
@@ -208,6 +228,8 @@ def put_back(lib: Library, pid: str, pdf_name: str, where: str = FOLDER) -> dict
         _write_csv(folder(lib, where) / CATALOG, COLUMNS, [r for r in saved if r not in mine])
     del log[i]
     _write_csv(folder(lib, where) / MOVED, MOVED_COLUMNS, log)
+    if src.is_dir() and all(p.name == LOG_FOLDER for p in src.iterdir()):
+        _move_logs(src, home)
     if src.is_dir() and not any(src.iterdir()):
         src.rmdir()
     return {"ok": True, "message": f"put {pid}/{pdf_name} back in the library", "moved": back}

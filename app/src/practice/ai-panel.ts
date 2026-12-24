@@ -74,8 +74,8 @@ const modelName = (id: string) => CLAUDE_MODELS.find((m) => id.startsWith(m.id))
 /** Stands for the first question, which is the take report: it's written by code that loads with the button press. */
 const FIRST = Symbol("first question");
 
-/** The box for one checked take. Call again to redraw it (it keeps the conversation). */
-export function aiPanel(a: Analysis): HTMLElement {
+/** The box for one checked take. Call again to redraw it (it keeps the conversation). `answered` gets each answer. */
+export function aiPanel(a: Analysis, answered: (question: string | null, answer: string) => void = () => {}): HTMLElement {
   let talk = talks.get(a);
   if (!talk) {
     talk = { turns: [], answers: [], busy: null, error: "", partial: "", redraw: () => {} };
@@ -217,6 +217,7 @@ export function aiPanel(a: Analysis): HTMLElement {
       );
       t.turns.push({ role: "assistant", content: answer.text });
       t.answers.push(answer);
+      answered(question === FIRST ? null : turn.content, answer.text);
     } catch (e) {
       t.turns.pop(); // ask again later without a dangling question
       t.error = (e as Error).message;
