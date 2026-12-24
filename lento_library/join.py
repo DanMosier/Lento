@@ -361,11 +361,16 @@ def join(part_xml: Path, score_xml: Path, out: Path, instrument: str = "", separ
             for m in p.findall("measure")[end:]:
                 p.remove(m)
     own_bars, guide_bars = bars(solo), bars(guide)
-    if line is not None:  # the same notes on both sides say far more than the shape of the bars
-        own_bars, guide_bars = with_line(own_bars, solo), with_line(guide_bars, line)
     pairs = align(own_bars, guide_bars)
+    by_line = False
+    if line is not None:
+        # The same notes on both sides say more than the shape of the bars, unless the score's line lost bars of its
+        # own when it was read: then it no longer runs beside the piano, and following it leaves more bars over.
+        by_notes = align(with_line(own_bars, solo), with_line(guide_bars, line))
+        if len(by_notes) <= len(pairs):
+            pairs, by_line = by_notes, True
     report = JoinReport(len(solo.findall("measure")), len(guide.findall("measure")) + tail, len(pairs), dropped_tail=tail)
-    report.by_line = line is not None
+    report.by_line = by_line
     report.part_at = {a + 1: k for k, (a, _) in enumerate(pairs, start=1) if a is not None}
     report.score_at = {b + 1: k for k, (_, b) in enumerate(pairs, start=1) if b is not None}
     report.added_to_part = _rebuild(solo, [a for a, _ in pairs])

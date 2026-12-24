@@ -232,3 +232,15 @@ def test_another_instrument_in_the_score_is_kept(tmp_path: Path) -> None:
     J.join(part, score, out, separated=True)
     names = [n.text for n in ET.parse(out).getroot().findall("part-list/score-part/part-name")]
     assert names == ["Cello", "Violin", "Piano"]
+
+
+def test_a_solo_line_that_lost_bars_is_not_followed(tmp_path: Path) -> None:
+    # Kol Nidrei: the score's own cello line was read four bars short, and following it pulled the piano off
+    short = [m for k, m in enumerate(_tune()) if k not in (8, 14, 21, 30)] + [_measure(41 + i, [("r", 4)]) for i in range(4)]
+    part = _write(tmp_path, "cello.musicxml", _score([("Cello", _tune())]))
+    score = _write(tmp_path, "score.musicxml", _score([("Voice", short), ("Piano", _bars("c" * 40, staves=2))]))
+    out = tmp_path / "joined.musicxml"
+    report = J.join(part, score, out, separated=True)
+    assert not report.by_line and report.joined_bars == 40
+    assert not report.added_to_part and not report.added_to_score
+    assert len(ET.parse(out).getroot().findall("part")) == 2
