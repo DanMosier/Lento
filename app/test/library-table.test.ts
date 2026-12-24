@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Piece } from "../src/core/library/model";
-import { cell, choices, COLUMNS, rows, shortDate, xmlState, type Filters } from "../src/library/table";
+import { workViews } from "../src/core/library/works";
+import { cell, choices, COLUMNS, libraryRows, rows, shortDate, withWorks, xmlState, type Filters } from "../src/library/table";
 
 const pdf = (name: string, extra = {}) => ({ name, kind: "pdf" as const, variant: "x", ...extra });
 const P: Piece[] = [
@@ -53,6 +54,20 @@ describe("library table", () => {
     expect(xmlState(ok("lento"))).toBe("Approved");
     expect(choices(P, "genre")).toEqual(["Romantic", "Baroque"]); // most common first
     expect(choices(P, "level")).toEqual([]);
+  });
+
+  it("has Last played right before Imported, sorted by time with unplayed pieces last; a work says its latest movement's", () => {
+    expect(COLUMNS.slice(-2).map((c) => c.label)).toEqual(["Last played", "Imported"]);
+    const played = { a: Date.parse("2026-12-20T15:00:00Z"), d: Date.parse("2026-12-20T18:00:00Z"), b: Date.parse("2025-03-01T12:00:00Z") };
+    expect(cell(P[1], "played", played)).toBe(shortDate("2025-03-01T12:00:00Z"));
+    expect(cell(P[2], "played", played)).toBe("");
+    expect(rows(P, none, { by: "played", desc: true }, played).map((p) => p.id)).toEqual(["d", "a", "b", "c"]);
+    expect(rows(P, none, { by: "played", desc: false }, played).map((p) => p.id)).toEqual(["b", "a", "d", "c"]);
+    const work = { id: "w", title: "Pair", composer: "", movements: ["b", "c", "d"], created: 1, updated: 1 };
+    const views = workViews({ format: "lento-works", version: 1, works: { w: work } } as Parameters<typeof workViews>[0], new Map(P.map((p) => [p.id, p])));
+    const all = withWorks(played, views);
+    expect(all["work:w"]).toBe(played.d);
+    expect(libraryRows(P, views, none, { by: "played", desc: true }, { played: all }).rows.map((r) => r.p.id)).toEqual(["work:w", "a"]);
   });
 
   it("sorts by the date each piece was found, blanks last, and shows it as a short date", () => {

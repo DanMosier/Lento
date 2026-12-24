@@ -7,7 +7,7 @@ import { approvedWord, matching, musicxmlOf, pieceImporting } from "../core/libr
 import { movementLabel, WORK_KEY, type WorkView } from "../core/library/works";
 
 export type ColumnId =
-  | "title" | "catalog_no" | "composer" | "genre" | "year" | "instrumentation" | "level" | "key" | "tags" | "instruments" | "bars" | "editions" | "musicxml" | "discovered";
+  | "title" | "catalog_no" | "composer" | "genre" | "year" | "instrumentation" | "level" | "key" | "tags" | "instruments" | "bars" | "editions" | "musicxml" | "played" | "discovered";
 
 export interface Column {
   id: ColumnId;
@@ -32,7 +32,8 @@ export const COLUMNS: Column[] = [
   { id: "bars", label: "Bars", width: 60, numeric: true },
   { id: "editions", label: "PDFs", width: 56, numeric: true },
   { id: "musicxml", label: "MusicXML", width: 96 },
-  { id: "discovered", label: "Found", width: 196, long: "Date found" },
+  { id: "played", label: "Last played", width: 120 },
+  { id: "discovered", label: "Imported", width: 196, long: "Date imported" },
 ];
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" });
@@ -83,8 +84,25 @@ export function sizeOf(p: Piece): { instruments?: number; bars?: number } {
   return { instruments: best.instruments, bars: best.bars };
 }
 
-export function cell(p: Piece, id: ColumnId): string {
+/** When each piece was last played (ms since 1970), by piece id. */
+export type Played = Record<string, number>;
+
+/** The same with each work's row in it: the latest of its movements. */
+export function withWorks(played: Played, works: Map<string, WorkView>): Played {
+  const out = { ...played };
+  for (const v of works.values()) {
+    const at = Math.max(...v.movements.map((m) => played[m.id] ?? 0));
+    if (at) out[v.piece.id] = at;
+  }
+  return out;
+}
+
+const isoTime = (at: number | undefined): string => (at ? new Date(at).toISOString() : "");
+
+export function cell(p: Piece, id: ColumnId, played: Played = {}): string {
   switch (id) {
+    case "played":
+      return shortDate(isoTime(played[p.id]));
     case "instruments":
     case "bars":
       return String(sizeOf(p)[id] ?? "");
@@ -137,16 +155,22 @@ export function filtered(pieces: Piece[], f: Filters): Piece[] {
 /** An opus as it sorts: "Op.9", "Op. 9" and "op 9" are the same, whatever the catalog typed. */
 const opusKey = (s: string): string => s.replace(/[.\s]+/g, " ").trim();
 
+/** The date columns: their first tap sorts newest first. */
+export const DATES: ReadonlySet<ColumnId> = new Set<ColumnId>(["played", "discovered"]);
+
 /** Sorts; empty values always sort last, and ties fall back to composer, then title. */
-export function sorted(found: Piece[], sort: Sort): Piece[] {
+export function sorted(found: Piece[], sort: Sort, played: Played = {}): Piece[] {
   const col = COLUMNS.find((c) => c.id === sort.by) ?? COLUMNS[0];
   const dir = sort.desc ? -1 : 1;
   // dates sort by their ISO time (which sorts as text), not by how they are shown
-  const keyed = found.map((p) => ({ p, v: col.id === "discovered" ? (p.discovered ?? "") : col.id === "catalog_no" ? opusKey(cell(p, col.id)) : cell(p, col.id) }));
+  const isDate = DATES.has(col.id);
+  const key = (p: Piece): string =>
+    col.id === "discovered" ? (p.discovered ?? "") : col.id === "played" ? isoTime(played[p.id]) : col.id === "catalog_no" ? opusKey(cell(p, col.id)) : cell(p, col.id);
+  const keyed = found.map((p) => ({ p, v: key(p) }));
   keyed.sort((a, b) => {
     if (!a.v !== !b.v) return a.v ? -1 : 1;
     let c = 0;
-    if (col.id === "discovered") c = a.v < b.v ? -1 : a.v > b.v ? 1 : 0;
+    if (isDate) c = a.v < b.v ? -1 : a.v > b.v ? 1 : 0;
     else if (col.numeric) {
       const x = num(a.v);
       const y = num(b.v);
@@ -158,8 +182,8 @@ export function sorted(found: Piece[], sort: Sort): Piece[] {
 }
 
 /** Filters, then sorts. */
-export function rows(pieces: Piece[], f: Filters, sort: Sort): Piece[] {
-  return sorted(filtered(pieces, f), sort);
+export function rows(pieces: Piece[], f: Filters, sort: Sort, played?: Played): Piece[] {
+  return sorted(filtered(pieces, f), sort, played);
 }
 
 /** One line of the Library table: a piece, a work (with its movements under it when open), or one of its movements. */
@@ -179,6 +203,8 @@ export interface RowOptions {
   opened?: Map<string, boolean>;
   /** Favorites view: only these piece ids (and "work:<id>" for a whole work). */
   favorites?: Set<string>;
+  /** When each piece and work was last played (see withWorks). */
+  played?: Played;
 }
 
 /**
@@ -211,7 +237,7 @@ export function libraryRows(pieces: Piece[], works: Map<string, WorkView>, f: Fi
   }
   const byPiece = new Map([...works.values()].map((v) => [v.piece, v]));
   const out: Row[] = [];
-  for (const p of sorted(top, sort)) {
+  for (const p of sorted(top, sort, o.played)) {
     const v = byPiece.get(p);
     if (!v) {
       out.push({ p });

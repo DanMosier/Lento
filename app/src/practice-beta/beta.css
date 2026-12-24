@@ -31,8 +31,8 @@ body:has(#view-practice-beta.focus:not([hidden])) .top { display: none; }
 .pdf-sheet .pdf-page canvas { opacity: var(--pdf-fade, 1); }
 .pdf-notes { display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: var(--pdf-notes, #e0002a); fill: currentColor; }
 .with-notes .pdf-notes { display: block; }
-.pdf-notes .hollow { fill: none; stroke: currentColor; stroke-width: 2; }
-.pdf-notes .ring { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.pdf-notes .hollow { fill: none; stroke: currentColor; stroke-width: 20; }
+.pdf-notes .ring { fill: none; stroke: currentColor; stroke-width: 15; }
 .view.focus .pdf-look { display: none; }
 .view.focus .pdf-sheet { margin-top: 0; }
 .view.focus .pdf-sheet-top { display: none; }

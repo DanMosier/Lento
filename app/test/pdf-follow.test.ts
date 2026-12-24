@@ -4,6 +4,7 @@ import { pageLines, readPage } from "../src/practice-beta/pdf-follow/barlines";
 import { matchBars, type Bar } from "../src/practice-beta/pdf-follow/match";
 import { scoreBars } from "../src/practice-beta/pdf-follow/score-bars";
 import { matchAll, spotsOn } from "../src/practice-beta/pdf-follow/match-all";
+import { WIDE } from "../src/practice-beta/pdf-follow/draw-notes";
 import { scoreNotes } from "../src/practice-beta/pdf-follow/score-notes";
 import { parseScore } from "../src/core/score";
 import { restCounts } from "../src/practice-beta/rests";
@@ -160,7 +161,7 @@ describe("the MusicXML's notes on the page", () => {
   it("keeps chords together, voices in time order, and the printed accidentals", async () => {
     const { bars } = await scoreNotes(score(n("C", 3) + n("E", 3, "<chord/>".concat("<type>half</type><accidental>flat</accidental>")) + n("D", 3) + "<backup><duration>2</duration></backup>" + n("G", 2)));
     expect(bars[0].map((o) => o.heads.length)).toEqual([2, 2]);
-    expect(bars[0][0].heads[1]).toMatchObject({ hollow: true, sign: "♭" });
+    expect(bars[0][0].heads[1]).toMatchObject({ hollow: true, sign: "flat" });
   });
 
   /** Bars of quarter notes on one line, each note head where `heads` says: [x, step above the bottom line]. */
@@ -174,7 +175,7 @@ describe("the MusicXML's notes on the page", () => {
     const strips = read.map((r) => r.strip);
     const notes = await scoreNotes(doc);
     const places = matchAll(scoreBars(doc), notes, read.map((r) => r.line), strips);
-    return { places, spots: spotsOn({ places, notes, strips }, 1) };
+    return { places, ...spotsOn({ places, notes, strips }, 1) };
   };
 
   it("puts each note on the printed head, and circles one the page doesn't have", async () => {
@@ -182,6 +183,54 @@ describe("the MusicXML's notes on the page", () => {
     const { spots } = await find(printed([], heads), score(n("A", 2) + n("D", 3) + n("C", 3) + n("A", 3))); // the last is printed as F
     expect(spots.map((s) => s.onPage)).toEqual([true, true, true, false]);
     heads.slice(0, 3).forEach(([x], i) => expect(Math.abs(spots[i].x * W - x)).toBeLessThan(4));
+  });
+
+  it("gives the signs a file leaves out: naturals and sharps the pitch needs, and beams in a file without any", async () => {
+    const e = (step: string, alter: number) => `<note><pitch><step>${step}</step><alter>${alter}</alter><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type></note>`;
+    const { bars } = await scoreNotes(score(`<attributes><divisions>4</divisions><key><fifths>1</fifths></key></attributes>${e("F", 1)}${e("F", 0)}${e("F", 0)}${e("C", 1)}`));
+    const heads = bars[0].flatMap((o) => o.heads);
+    expect(heads.map((h) => h.sign)).toEqual(["", "natural", "", "sharp"]);
+    expect(heads.map((h) => h.chord.beams)).toEqual([["begin", "begin"], ["continue", "continue"], ["continue", "continue"], ["end", "end"]]);
+  });
+
+  it("pairs the ends of slurs and ties", async () => {
+    const mark = (tag: string, type: string) => `<notations><${tag} type="${type}"${tag === "slur" ? ' placement="below"' : ""}/></notations>`;
+    const { arcs } = await scoreNotes(score(n("C", 3, mark("slur", "start")) + n("D", 3, mark("tied", "start")) + n("D", 3, mark("tied", "stop") + mark("slur", "stop"))));
+    expect(arcs.map((a) => [a.tie, a.from.step, a.to.step, a.above])).toEqual([[false, 3, 4, false], [true, 4, 4, null]]);
+  });
+
+  /** The corners of every shape in a drawing's path, in pixels of the test page. */
+  const shapes = (path: string) => path.split("M").slice(1).map((d) => [...d.matchAll(/(-?\d+) (-?\d+)/g)].map((m) => [(+m[1] * W) / WIDE, (+m[2] * W) / WIDE]));
+  const spread = (pts: number[][], i: 0 | 1) => [Math.min(...pts.map((p) => p[i])), Math.max(...pts.map((p) => p[i]))];
+
+  it("draws stems and beams where the page has them", async () => {
+    const p = new Page();
+    p.staff(200, []);
+    for (const x of [300, 380]) {
+      p.head(x, 200, 3);
+      p.rect(x + 6, 188, 2, 44);
+    }
+    p.rect(306, 188, 82, 6);
+    const e = (beam: string) => `<note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><beam number="1">${beam}</beam></note>`;
+    const { lines } = await find(readPage(p.g, W, H, 1), score(e("begin") + e("end")));
+    const all = shapes(lines);
+    const stems = all.filter((q) => spread(q, 0)[1] - spread(q, 0)[0] < 4);
+    const beams = all.filter((q) => spread(q, 0)[1] - spread(q, 0)[0] > 70);
+    expect(stems.map((q) => Math.round(spread(q, 0)[0] / 10) * 10)).toEqual([310, 390]);
+    expect(beams).toHaveLength(1);
+    expect(Math.abs(spread(beams[0], 1)[0] - 188)).toBeLessThan(3);
+  });
+
+  it("draws a slur along the one on the page", async () => {
+    const p = new Page();
+    p.staff(200, []);
+    p.head(300, 200, 4);
+    p.head(500, 200, 4);
+    for (let i = 0; i <= 190; i++) p.rect(305 + i, Math.round(185 - 4 * 24 * (i / 190) * (1 - i / 190)), 1, 3);
+    const { lines } = await find(readPage(p.g, W, H, 1), score(n("D", 3, '<notations><slur type="start"/></notations>') + n("D", 3, '<notations><slur type="stop"/></notations>')));
+    const slur = shapes(lines).find((q) => spread(q, 0)[1] - spread(q, 0)[0] > 150)!;
+    expect(Math.abs(slur[0][1] - 186)).toBeLessThan(8);
+    expect(spread(slur, 1)[0]).toBeLessThan(165); // its handles stand above the curve, which reaches 161
   });
 
   it("counts a clef change from where it stands, also for a voice written after it", async () => {

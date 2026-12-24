@@ -40,10 +40,13 @@ Lento Library/                      the folder you connect in the app
 - Each MusicXML's size goes in too: `"instruments"` (how many parts) and `"bars"`, shown in the Library list and a piece's
   window. They are counted once per score and remembered in `requests/_sizes.json`, so rebuilding the index stays quick.
 - Each file also gets `"discovered"`: when the library first found it (UTC; a PDF's MusicXML has `"musicxml_discovered"`),
-  and each piece the earliest of its files. It shows as **Found** in the Library list (sortable, newest first) and in a
+  and each piece the earliest of its files. It shows as **Imported** in the Library list (sortable, newest first) and in a
   piece's window. The dates are remembered in `requests/_discovered.json`. A file found for the first time gets its
   creation time on the PC (on Windows and Drive for Desktop, a move keeps that and a copy resets it), so files that were
   already there got the day they arrived in Drive. A file renamed or moved to another piece keeps its date.
+- **Last played** in the Library list (just before Imported, sortable, newest first) and in a piece's window is the last time
+  the piece was opened from the Library, in Practice or as a PDF to read. A work shows its latest movement's date. It is
+  kept in `lento-lists.json` with favorites and setlists, so all your devices share it.
 - A piece with no catalog row still shows up, named from its id.
 
 ## On the PC
@@ -352,7 +355,7 @@ There is no review step for new PDFs any more (December 2026):
    and logs every move. A name that is already taken, a second download (`x (1).pdf`) or a scan with no name is filed
    beside the others with a numbered variant (`score-2`) instead of waiting for you. Then the PC grades the scan,
    checks whether it holds several pieces and makes a cleaned copy of a poor one, while it is idle.
-2. **The Library shows it.** A new piece appears at once with **Importing** beside its Found date until those checks
+2. **The Library shows it.** A new piece appears at once with **Importing** beside its Imported date until those checks
    are done. In its window, a light beside the **PDF** button gives the scan grade (green good, yellow check, red bad;
    hover or long-press for the reason), and **(N pieces?)** when the PDF seems to hold several. Tap that to open the
    splitter.

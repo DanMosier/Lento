@@ -28,7 +28,7 @@ test("the Library shows Importing beside the date, then a scan light and (n piec
   await expect(dvorak).toContainText("Importing"); // graded, but the split check and cleaned copy are still to come
   await expect(page.locator(".lib-row", { hasText: "Popper Rhapsody" })).not.toContainText("Importing");
   if (SHOTS) {
-    await page.locator("#lib-table").evaluate((t) => (t.scrollLeft = t.scrollWidth)); // the Found column is the last
+    await page.locator("#lib-table").evaluate((t) => (t.scrollLeft = t.scrollWidth)); // the Imported column is the last
     await page.screenshot({ path: shot("2-library-importing", info.project.name) });
   }
   await page.locator(".lib-row", { hasText: "Popper Rhapsody" }).click();

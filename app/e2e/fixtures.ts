@@ -359,11 +359,28 @@ export async function findLeftovers(page: Page): Promise<string[]> {
   });
 }
 
+/**
+ * Waits until the page has stopped scrolling by itself (following a playing score, or a smooth scroll). While it
+ * moves, a button can slide away between being scrolled to and being looked at, and seem covered when it isn't.
+ */
+async function scrollSettled(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const giveUp = performance.now() + 3000; // still moving: check anyway
+    let last = scrollY;
+    let still = performance.now();
+    while (performance.now() - still < 200 && performance.now() < giveUp) {
+      await new Promise((r) => requestAnimationFrame(r));
+      if (scrollY !== last) [last, still] = [scrollY, performance.now()];
+    }
+  });
+}
+
 /** Runs both checks and fails the test (without stopping it) with a plain description of what's wrong. */
 export async function expectNothingBlocking(page: Page, where: string): Promise<void> {
   await test.step(`Nothing blocks the buttons: ${where}`, async () => {
     // let a loading screen finish first
     await expect(page.locator("#loading"), `${where}: the loading screen didn't go away`).toBeHidden({ timeout: 20_000 });
+    await scrollSettled(page);
     const leftovers = await findLeftovers(page);
     expect.soft(leftovers, `${where}: something left behind blocks the page`).toEqual([]);
     const blocked = await findBlockedControls(page);

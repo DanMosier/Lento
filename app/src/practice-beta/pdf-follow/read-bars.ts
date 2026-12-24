@@ -6,7 +6,7 @@
 import type { PdfDoc } from "../../core/pdf";
 import type { Job } from "./follow.worker";
 import type { Bar, BarPlace } from "./match";
-import type { Spot } from "./place-notes";
+import type { PageNotes } from "./match-all";
 import type { BarNotes } from "./score-notes";
 
 const WIDTH = 1400; // pixels across: a barline on a scan needs this much to be told from a stem
@@ -15,7 +15,7 @@ const WIDTH = 1400; // pixels across: a barline on a scan needs this much to be 
  * Hands the bars to `onBars` as soon as they are known (an empty list means the PDF and the score don't seem to match), then
  * gives the notes, page by page. Null when `stopped()` turned true on the way.
  */
-export async function readPdf(doc: PdfDoc, bars: Bar[], notes: BarNotes, stopped: () => boolean, onBars: (places: (BarPlace | null)[]) => void): Promise<Spot[][] | null> {
+export async function readPdf(doc: PdfDoc, bars: Bar[], notes: BarNotes, stopped: () => boolean, onBars: (places: (BarPlace | null)[]) => void): Promise<PageNotes[] | null> {
   const worker = new Worker(new URL("./follow.worker.ts", import.meta.url), { type: "module" });
   let fail: (e: Error) => void = () => {};
   let done: (out: unknown) => void = () => {};
@@ -46,8 +46,8 @@ export async function readPdf(doc: PdfDoc, bars: Bar[], notes: BarNotes, stopped
     const places = await ask<(BarPlace | null)[]>({ bars, notes });
     if (stopped()) return null;
     onBars(places);
-    const out: Spot[][] = [];
-    for (let n = 1; n <= doc.numPages; n++) out.push(await ask<Spot[]>({ spots: n }));
+    const out: PageNotes[] = [];
+    for (let n = 1; n <= doc.numPages; n++) out.push(await ask<PageNotes>({ spots: n }));
     return stopped() ? null : out;
   } finally {
     worker.terminate();

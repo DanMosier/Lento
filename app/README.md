@@ -146,9 +146,11 @@ screen. Features never import each other.
   can play along on the piece's original PDF (`pdf-sheet.ts`): `pdf-follow/barlines.ts` finds the lines of music and
   their barlines in a page's picture, and `match.ts` fits the MusicXML's bars to them, on the device, in a worker.
   `match-all.ts`
-  checks each bar against the notes printed there, so the highlight can't slip a bar. Where a line can't be read surely, the whole line is highlighted. `score-notes.ts` and
-  `place-notes.ts` find where the MusicXML's notes are on the page, and `note-overlay.ts` draws them over it (only when
-  **MusicXML notes** is ticked). Once it has proved itself, it replaces
+  checks each bar against the notes printed there, so the highlight can't slip a bar. Where a line can't be read surely, the whole line is highlighted. `score-notes.ts` reads
+  what the MusicXML would print, `place-notes.ts` finds where its note heads are on the page, `draw-notes.ts` fits
+  everything else to the print (stems, beams, rests, accidentals, slurs, ties, clefs, keys and times; the outlines in
+  `glyphs.ts` are from the Bravura font, SIL Open Font License), and `note-overlay.ts` draws it over the page in the
+  chosen color (only when **MusicXML notes** is ticked). Once it has proved itself, it replaces
   `src/practice/` and the copy goes.
 - `src/play-live/` Play live (alpha), opened by **Play live (alpha)** on a score open in Practice. Like that one it is a
   copy of `src/practice/` on purpose, sharing only `core/`, with its own markup (`view.html`) and settings (`dom.ts`).
