@@ -514,6 +514,9 @@ folder, and press Connect in Settings. After that, **Refresh** in the Library or
 - Without MusicXML, **Make MusicXML** asks your PC to convert it.
 - **Import** (from the home screen) lists every PDF without MusicXML with a checkbox, **Select all shown**
   (follows the search) and **Queue for my PC**. It also shows the watcher's status and what is waiting.
+  **Hide possible splits** leaves only PDFs known to be one piece: it hides those that may hold several, and those your
+  PC hasn't checked for splits yet, and **Select all** then ticks every one of them, also past the 200 rows shown. On a computer, tick one piece and
+  **Shift+click** another to tick every piece between (in the Queue and Review tabs too).
 - Its **Queue** tab shows what your PC is converting now, with a progress bar and a time estimate (from how long
   recent conversions took), the rest of the batch in the order it will convert, a bar for the whole batch, what was
   queued too late for this batch, and what finished recently. It checks on the PC every 15 seconds while it is open,

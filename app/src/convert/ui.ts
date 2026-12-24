@@ -13,7 +13,7 @@ import { approvedWord, FLAT_CLOSED_KEY, flatOut, fold, isOutOfCredits, musicxmlO
 import { applyPriority, buildQueue, duration, item, namesOf, pauseState, tidyPriority, type Names, type PauseAsk, type QueueItem } from "./queue";
 import type { ReviewItem } from "./review";
 import { REJECT_NOTE, saveVerdict, type Verdict } from "./verdict";
-import { maySplit } from "./split-list";
+import { isSingle, maySplit } from "./split-list";
 import { currentSplit, onSplitChanged, syncSplit } from "./split-store";
 import { lastPc, secondsAgo } from "../core/pc";
 import { scanBadge } from "./scan-grade";
@@ -21,6 +21,7 @@ import { sourceLabel } from "../import/stage";
 import { renderLive } from "./live";
 import { bindOrder, fileKeys, order, qualityRank, qualityVerdict, type Keys } from "../import/order";
 import { cropLine, openCrop } from "../import/crop";
+import { rangeTick } from "../core/range-tick";
 
 const SHOWN = 200;
 const PDF_KEYS = fileKeys<{ piece: Piece; file: LibraryFile }>();
@@ -43,6 +44,7 @@ const ui = {
   rvFilter: $<HTMLSelectElement>("cv-rv-filter"),
   sort: $<HTMLSelectElement>("cv-sort"),
   check: $<HTMLSelectElement>("cv-check"),
+  noSplit: $<HTMLInputElement>("cv-nosplit"),
   rvSort: $<HTMLSelectElement>("cv-rv-sort"),
   rvCheck: $<HTMLSelectElement>("cv-rv-check"),
   rvNoSplit: $<HTMLInputElement>("cv-rv-nosplit"),
@@ -152,7 +154,8 @@ function checkRow(it: Item, sel: Map<string, Item>, sub: string, onChange: () =>
   if (cropped) row.append(Object.assign(document.createElement("small"), { className: "cv-crop-note", textContent: cropped }));
   const box = document.createElement("input");
   box.type = "checkbox";
-  box.checked = sel.has(requestName(it.file));
+  box.value = requestName(it.file);
+  box.checked = sel.has(box.value);
   box.setAttribute("aria-label", `Convert ${t}`);
   box.addEventListener("change", () => {
     if (box.checked) sel.set(requestName(it.file), it);
@@ -241,23 +244,36 @@ function render(): void {
     }
   const q = fold(ui.search.value.trim());
   const match = (it: Item) => !q || fold(`${it.piece.title} ${it.piece.composer}`).includes(q);
-  const shown = order(todo.filter(match), pickOrder.sort, pickOrder.check, PDF_KEYS);
+  // "Hide possible splits" leaves only PDFs known to be one piece: not the possible splits, nor those not checked yet
+  const l = currentSplit();
+  const single = (it: Item) => !ui.noSplit.checked || isSingle(l, it.piece.id, it.file.name, it.file.split_checked, it.file.split_pieces);
+  const offer = todo.filter(single);
+  const failedOffer = failed.filter(single);
+  const hidden = [...todo, ...failed].filter((it) => !single(it));
+  const splits = hidden.filter((it) => maySplit(l, it.piece.id, it.file.name, it.file.split_pieces)).length;
+  const shown = order(offer.filter(match), pickOrder.sort, pickOrder.check, PDF_KEYS);
   // set first, so "Select all shown" works even if drawing below were to fail
-  allVisible = shown.slice(0, SHOWN); // the rows on screen, not every match
-  prune(selected, todo);
-  prune(retrySel, failed);
+  // the rows on screen, not every match; with possible splits hidden every match is safe to queue, so all of them
+  const every = ui.noSplit.checked;
+  allVisible = every ? shown : shown.slice(0, SHOWN);
+  prune(selected, offer); // hidden ones lose their tick, so they can't be queued unseen
+  prune(retrySel, failedOffer);
   updateGo();
 
   ui.counts.textContent =
     `${todo.length} PDFs to convert · ${waiting.length} waiting for your PC · ${done} converted` +
     (failed.length ? ` · ${failed.length} failed` : "") +
-    (pickOrder.check !== "all" && todo.length ? ` · ${shown.length} match the filter` : "");
-  ui.todo.replaceChildren(...allVisible.map((it) => checkRow(it, selected, label(it)[1], updateGo)));
-  if (shown.length > SHOWN) ui.todo.append(li(`…and ${shown.length - SHOWN} more. Search to narrow the list.`));
+    (pickOrder.check !== "all" && todo.length ? ` · ${shown.length} match the filter` : "") +
+    (splits ? ` · ${splits} possible split${splits === 1 ? "" : "s"} hidden` : "") +
+    (hidden.length > splits ? ` · ${hidden.length - splits} not checked for splits yet, hidden` : "");
+  ui.todo.replaceChildren(...shown.slice(0, SHOWN).map((it) => checkRow(it, selected, label(it)[1], updateGo)));
+  ui.all.textContent = every ? `Select all ${shown.length}` : "Select all shown";
+  if (shown.length > SHOWN) ui.todo.append(li(`…and ${shown.length - SHOWN} more. ${every ? "Select all ticks these too." : "Search to narrow the list."}`));
+  if (todo.length && !shown.length) ui.todo.append(li("None match the search or filter."));
   if (!todo.length)
     ui.todo.append(li(failed.length ? "Every other PDF has MusicXML." : "Every PDF in the library has MusicXML."));
 
-  const failedShown = order(failed.filter(match), pickOrder.sort, pickOrder.check, PDF_KEYS);
+  const failedShown = order(failedOffer.filter(match), pickOrder.sort, pickOrder.check, PDF_KEYS);
   ui.failedBox.hidden = !failed.length;
   ui.failedTitle.textContent = `Failed on your PC (${failed.length})`;
   allFailed = failedShown.slice(0, SHOWN);
@@ -302,13 +318,16 @@ const REVIEW_KEYS: Keys<ReviewItem> = {
   rank: (it) => qualityRank(it.xml),
 };
 const rvOrder = bindOrder("converted", ui.rvSort, ui.rvCheck, "worst", () => renderReviews());
-// "Hide possible splits": kept on this device, like the Sort and Check choices
-const NOSPLIT = "import.nosplit.converted";
-ui.rvNoSplit.checked = store.get<boolean>(NOSPLIT) === true;
-ui.rvNoSplit.addEventListener("change", () => {
-  store.set(NOSPLIT, ui.rvNoSplit.checked);
-  renderReviews();
-});
+// "Hide possible splits" in each list: kept on this device, like the Sort and Check choices
+function keepNoSplit(box: HTMLInputElement, key: string, redraw: () => void): void {
+  box.checked = store.get<boolean>(key) === true;
+  box.addEventListener("change", () => {
+    store.set(key, box.checked);
+    redraw();
+  });
+}
+keepNoSplit(ui.noSplit, "import.nosplit.convert", render);
+keepNoSplit(ui.rvNoSplit, "import.nosplit.converted", renderReviews);
 
 const rvSelected = new Map<string, ReviewItem>(); // ticked in the Review tab, by MusicXML name
 let rvList: ReviewItem[] = []; // every conversion the filter and search show (the first SHOWN have rows)
@@ -430,6 +449,7 @@ function drawReviews(all: ReviewItem[], mine: Record<string, string>, here: Reco
     const box = document.createElement("input");
     box.type = "checkbox";
     box.className = "cv-rv-box";
+    box.value = it.xml.name;
     box.checked = rvSelected.has(it.xml.name);
     box.disabled = redo; // waiting for the PC: nothing to approve or reject yet
     box.setAttribute("aria-label", `Select ${it.piece.title}`);
@@ -717,6 +737,7 @@ function pickRow(it: QueueItem, prefix = "", canPrioritize = true): HTMLLIElemen
   if (prioritized[it.name]) row.firstElementChild?.append(Object.assign(document.createElement("span"), { className: "rv-badge imp-prio", textContent: "Prioritized" }));
   const box = document.createElement("input");
   box.type = "checkbox";
+  box.value = it.name;
   box.checked = qSelected.has(it.name);
   box.setAttribute("aria-label", `Select ${it.title}`);
   box.addEventListener("change", () => {
@@ -1007,6 +1028,10 @@ function showTab(tab: "pick" | "queue" | "review"): void {
   }
   updateTimers();
 }
+// Shift+click ticks every piece from the last one ticked (in To convert, on the title too: its plain click opens the piece)
+for (const list of [ui.todo, ui.failed]) rangeTick(list, "label, .cv-row-info");
+rangeTick(ui.rvList);
+rangeTick(ui.queue);
 ui.qAll.addEventListener("click", () => {
   for (const n of removable) qSelected.add(n);
   renderQueue();

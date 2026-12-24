@@ -102,6 +102,11 @@ export function maySplit(l: SplitList, piece: string, pdf: string, pieces = 0): 
   return s === "flagged" || (pieces >= 2 && !s);
 }
 
+/** Is this PDF known to be one piece? You marked it done or "not one to split", or the PC's check read it and found one. */
+export function isSingle(l: SplitList, piece: string, pdf: string, checked = false, pieces = 0): boolean {
+  return !maySplit(l, piece, pdf, pieces) && (checked || !!l.entries[splitKey(piece, pdf)]);
+}
+
 /** Flags a PDF, marks it done, or takes the flag off. Always dated after the entry's last change. */
 export function setSplit(l: SplitList, piece: string, pdf: string, title: string, state: SplitState, now = Date.now()): SplitList {
   const k = splitKey(piece, pdf);
