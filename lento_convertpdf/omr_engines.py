@@ -13,7 +13,7 @@ from typing import Callable
 
 from dataclasses import replace
 
-from . import agreement, cleanup, crop
+from . import agreement, cleanup, crop, score_and_part
 from .audiveris_runner import check_audiveris, discover_audiveris, run_audiveris
 from .homr_runner import (
     EngineAvailability,
@@ -27,7 +27,7 @@ from .flat_runner import FlatOutOfCredits, check_flat, run_flat
 from .flat_runner import token as flat_token
 from .legato_runner import check_legato, discover_legato_python, run_legato
 from .models import VALID_ENGINES, PdfConversionItem
-from .quality import QualityReport
+from .quality import QualityReport, _ranges
 
 try:
     import pypdf
@@ -320,23 +320,9 @@ def convert_single_pdf(
                 cropped = crop.prepare(item.pdf_path, Path(tmp))
                 if cropped:
                     print(f"      reading only the cropped area: {cropped.note}", flush=True)
-                source, cleaned = cleanup.prepare(cropped.path if cropped else item.pdf_path, Path(tmp), config.cleanup)
-                if cleaned:
-                    print(f"      {cleaned}", flush=True)
-                if len(order) == 1:
-                    status = available(config, order[0], known)
-                    if status.installed:
-                        announce(order[0], item.pdf_path.name)
-                    item.detected_instruments, item.quality = run_engine(order[0], source, target, config, status)
-                else:
-                    item.engine_used, item.detected_instruments, item.quality = convert_in_order(
-                        item, target, config, order, known, source)
-                if cleaned:
-                    item.quality.problems.insert(0, cleaned)
-                if config.crosscheck:
-                    cross_check(item, source, target, config, known)
-                elif cleaned:
-                    write_report(target, item.quality)
+                pdf = cropped.path if cropped else item.pdf_path
+                if not read_score_and_part(item, pdf, target, config, order, known, cropped.pages if cropped else None):
+                    read_pdf(item, pdf, target, config, order, known)
                 if cropped:
                     note_crop(item.quality, cropped)
                     write_report(target, item.quality)
@@ -353,6 +339,82 @@ def convert_single_pdf(
         item.duration_sec = time.perf_counter() - start_t
 
     return item
+
+
+def read_pdf(item: PdfConversionItem, pdf: Path, target: Path, config: OMRConfig, order: list[str],
+             known: dict[str, EngineAvailability]) -> None:
+    """Cleans the PDF if it needs it, reads it with the engine (or the engine order) into target, and cross-checks it.
+    What was used and how it went is put on the item."""
+    with tempfile.TemporaryDirectory(prefix="lento_read_", ignore_cleanup_errors=True) as tmp:
+        source, cleaned = cleanup.prepare(pdf, Path(tmp), config.cleanup)
+        if cleaned:
+            print(f"      {cleaned}", flush=True)
+        if len(order) == 1:
+            status = available(config, order[0], known)
+            if status.installed:
+                announce(order[0], item.pdf_path.name)
+            item.detected_instruments, item.quality = run_engine(order[0], source, target, config, status)
+        else:
+            item.engine_used, item.detected_instruments, item.quality = convert_in_order(
+                item, target, config, order, known, source)
+        if cleaned:
+            item.quality.problems.insert(0, cleaned)
+        if config.crosscheck:
+            cross_check(item, source, target, config, known)
+        elif cleaned:
+            write_report(target, item.quality)
+
+
+def read_score_and_part(item: PdfConversionItem, pdf: Path, target: Path, config: OMRConfig, order: list[str],
+                        known: dict[str, EngineAvailability], original: list[int] | None) -> bool:
+    """A PDF that holds a full score and a separate part: reads the two on their own and joins them into target
+    (score_and_part.py). False, with nothing written, when it isn't one or the two don't line up: read it whole.
+    original: the page in the library's PDF of each page of a cropped copy."""
+    if config.score_and_part == "off":
+        return False
+    found = score_and_part.find(pdf)
+    if found is None:
+        return False
+    total = len(found.part) + len(found.score)
+    print(f"      a separate part on page {_ranges(found.part)} and a full score on page {_ranges(found.score)}: "
+          "reading each on its own", flush=True)
+    readings: list[score_and_part.Reading] = []
+    kept: list[PdfConversionItem] = []
+    with tempfile.TemporaryDirectory(prefix="lento_halves_", ignore_cleanup_errors=True) as tmp:
+        try:
+            done = 0
+            for name, pages in (("part", found.part), ("score", found.score)):
+                half = replace(item)
+                out = Path(tmp) / name / target.name
+                out.parent.mkdir()
+
+                def on_page(path: Path, page: int, _pages: int, before: int = done) -> None:
+                    if config.on_page:
+                        config.on_page(path, before + page, total)
+
+                read_pdf(half, score_and_part.write_pages(pdf, pages, Path(tmp) / f"{name}-pdf"), out,
+                         replace(config, on_page=on_page, part_apart=name == "score"), order, known)
+                assert half.quality is not None
+                readings.append(score_and_part.Reading(out, half.quality, pages))
+                kept.append(half)
+                done += len(pages)
+            joined = Path(tmp) / target.name
+            names, report = score_and_part.join(*readings, joined, config.review_below)
+        except FlatOutOfCredits:
+            raise
+        except Exception as exc:  # noqa: BLE001 - reading it whole can still work
+            print(f"      the two could not be joined ({exc}): reading the PDF whole", flush=True)
+            return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".part")
+        try:
+            shutil.copyfile(joined, partial)
+            os.replace(partial, target)
+        finally:
+            partial.unlink(missing_ok=True)
+    item.engine_used, item.detected_instruments, item.quality = kept[1].engine_used, names, report
+    write_report(target, report)
+    return True
 
 
 def note_crop(report: QualityReport, cropped: crop.Cropped) -> None:

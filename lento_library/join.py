@@ -16,8 +16,9 @@ from __future__ import annotations
 import copy
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from itertools import accumulate
 from pathlib import Path
 
 GAP = -2.0  # cost of a bar on one side only
@@ -33,6 +34,8 @@ class Bar:
     key_change: bool = False
     double_bar: bool = False  # ends with a double, final or repeat bar line
     rest: bool = False  # nothing but rests
+    rhythm: tuple[Fraction, ...] = ()  # how long each note and rest of its top line is (set where both sides have the line)
+    steps: tuple[int, ...] = ()  # semitones to each note from the one before: the same in any key
 
 
 @dataclass
@@ -42,6 +45,9 @@ class JoinReport:
     joined_bars: int = 0
     added_to_part: list[int] = field(default_factory=list)  # joined bar numbers where the part got a rest bar
     added_to_score: list[int] = field(default_factory=list)  # ... where the score (piano) got one
+    part_at: dict[int, int] = field(default_factory=dict)  # the part's bar (from 1) -> joined bar
+    score_at: dict[int, int] = field(default_factory=dict)
+    by_line: bool = False  # lined up by the instrument's own line, which the score prints too
     dropped_tail: int = 0  # bars cut from the end of the score: the part printed after it, read as the piano's top staff
 
 
@@ -107,8 +113,50 @@ def bars(part: ET.Element) -> list[Bar]:
     return out
 
 
+_SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def with_line(shapes: list[Bar], part: ET.Element) -> list[Bar]:
+    """The same bars, with the notes of the part's first voice added."""
+    out: list[Bar] = []
+    divisions = 1
+    last: list[int] = []  # the note before the bar
+    measures = part.findall("measure")
+    for i, shape in enumerate(shapes):
+        rhythm: list[Fraction] = []
+        pitches = list(last)
+        for el in measures[i] if i < len(measures) else ():
+            if el.tag == "attributes":
+                d = (el.findtext("divisions") or "").strip()
+                divisions = int(d) if d.isdigit() and int(d) > 0 else divisions
+            elif el.tag == "backup":
+                break
+            elif el.tag == "note" and el.find("chord") is None and el.find("grace") is None:
+                rhythm.append(Fraction(int(el.findtext("duration", "0") or 0), divisions))
+                step = el.findtext("pitch/step", "").strip()
+                if step in _SEMITONES:
+                    pitches.append(_SEMITONES[step] + round(float(el.findtext("pitch/alter") or 0)) + 12 * int(el.findtext("pitch/octave") or 0))
+        if len(pitches) == len(last):  # a bar's rest
+            rhythm = []
+        last = pitches[-1:]
+        out.append(replace(shape, rhythm=tuple(rhythm), steps=tuple(b - a for a, b in zip(pitches, pitches[1:])) if rhythm else ()))
+    return out
+
+
+def _alike(a: Bar, b: Bar) -> float:
+    """How alike two bars of the same line are, -1 to 1. 0 when either has no notes to go by."""
+    if not a.rhythm or not b.rhythm:
+        return 0.0
+    if a.rhythm == b.rhythm:
+        return 1.0 if a.steps == b.steps else 0.7
+    # a misread note leaves most of the others where they were
+    onsets = [set(accumulate(x.rhythm)) for x in (a, b)]
+    return 2 * len(onsets[0] & onsets[1]) / (len(onsets[0]) + len(onsets[1])) - 1
+
+
 def _score(a: Bar, b: Bar) -> float:
-    s = 1.0 if a.time == b.time else -1.0
+    s = 4 * _alike(a, b)
+    s += 1.0 if a.time == b.time else -1.0
     if a.length and b.length:
         s += 1.0 if a.length == b.length else -0.5
     if a.time_change and b.time_change:
@@ -258,34 +306,68 @@ def _name(score: ET.Element, part_id: str) -> str:
     return ""
 
 
-def join(part_xml: Path, score_xml: Path, out: Path, instrument: str = "") -> JoinReport:
+def _solo_line(part: ET.Element, lines: list[ET.Element]) -> ET.Element | None:
+    """The score's own printing of the part's line: the one-staff part most like it, if any is."""
+    own = with_line(bars(part), part)
+    best, best_share = None, 0.5  # of the bars both sides have notes in
+    for line in lines:
+        other = with_line(bars(line), line)
+        pairs = align(own, other)
+        alike = [_alike(own[a], other[b]) for a, b in pairs if a is not None and b is not None and own[a].rhythm and other[b].rhythm]
+        share = sum(x > 0.5 for x in alike) / len(alike) if len(alike) * 2 >= len(own) else 0.0
+        if share > best_share:
+            best, best_share = line, share
+    return best
+
+
+def _named(name: str) -> bool:
+    """A real instrument's name, not a stand-in for one ("Voice" is homr's word for any one-staff part)."""
+    return bool(name) and name.lower() != "voice" and not re.fullmatch(r"part \d+", name.lower())
+
+
+def join(part_xml: Path, score_xml: Path, out: Path, instrument: str = "", separated: bool = False) -> JoinReport:
     """Writes out: the score's parts (without one-staff parts named like the instrument, or with no name, which
     are the converter's missed or partial reading of the same line) plus the separate part, lined up bar by bar.
-    The part goes first, as it does in a printed duo score."""
+    The part goes first, as it does in a printed duo score.
+    separated: the two were read from pages already told apart, so the score has no part printed after it."""
     part_root = ET.parse(part_xml).getroot()
     score_root = ET.parse(score_xml).getroot()
     solo = part_root.find("part")
     if solo is None:
         raise ValueError(f"{part_xml.name} has no part")
-    solo_name = instrument or _name(part_root, solo.get("id", "")) or "Solo"
+    score_parts = score_root.findall("part")
+    single = [p for p in score_parts if _one_staff(p)]
+    line = _solo_line(solo, single)
+    line_name = _name(score_root, line.get("id", "")) if line is not None else ""
+    own_name = _name(part_root, solo.get("id", ""))
+    solo_name = instrument or next((n for n in (own_name, line_name) if _named(n)), own_name) or "Solo"
+    # too badly read to line up by, but the only line it can be
+    line_misread = single[0] if separated and line is None and len(single) == 1 else None
     keep = []
-    for p in score_root.findall("part"):
+    for p in score_parts:
         name = _name(score_root, p.get("id", "")).lower()
-        same = solo_name.lower() in name or (name in ("", "voice") or re.fullmatch(r"part \d+", name)) and _one_staff(p)
+        # with the score's own line found, only that one is the part over again
+        same = p is line if line is not None else p is line_misread or solo_name.lower() in name or not _named(name)
         if not (same and _one_staff(p)):
             keep.append(p)
     if not keep:
         raise ValueError(f"{score_xml.name} has no other instrument to join with")
 
     guide = max(keep, key=lambda p: len(p.findall("measure")))  # usually the piano
-    tail = appended_part(guide)
+    tail = 0 if separated else appended_part(guide)
     if tail:
         end = len(guide.findall("measure")) - tail
-        for p in keep:
+        for p in [*keep, *([line] if line is not None else [])]:
             for m in p.findall("measure")[end:]:
                 p.remove(m)
-    pairs = align(bars(solo), bars(guide))
+    own_bars, guide_bars = bars(solo), bars(guide)
+    if line is not None:  # the same notes on both sides say far more than the shape of the bars
+        own_bars, guide_bars = with_line(own_bars, solo), with_line(guide_bars, line)
+    pairs = align(own_bars, guide_bars)
     report = JoinReport(len(solo.findall("measure")), len(guide.findall("measure")) + tail, len(pairs), dropped_tail=tail)
+    report.by_line = line is not None
+    report.part_at = {a + 1: k for k, (a, _) in enumerate(pairs, start=1) if a is not None}
+    report.score_at = {b + 1: k for k, (_, b) in enumerate(pairs, start=1) if b is not None}
     report.added_to_part = _rebuild(solo, [a for a, _ in pairs])
     report.added_to_score = []
     for p in keep:
@@ -304,7 +386,9 @@ def join(part_xml: Path, score_xml: Path, out: Path, instrument: str = "") -> Jo
             out_root.append(copy.deepcopy(el))
     part_list = ET.SubElement(out_root, "part-list")
     parts_out: list[ET.Element] = []
-    sources = [(part_root, solo, solo_name)] + [(score_root, p, None) for p in keep]
+    sources = [(part_root, solo, solo_name)] + [
+        # two staves without a name are a piano's
+        (score_root, p, None if _named(_name(score_root, p.get("id", ""))) or _one_staff(p) else "Piano") for p in keep]
     for k, (root, p, rename) in enumerate(sources, start=1):
         pid = f"P{k}"
         sp = next((s for s in root.findall("part-list/score-part") if s.get("id") == p.get("id")), None)
