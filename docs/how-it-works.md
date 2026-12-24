@@ -226,7 +226,7 @@ pass counts as clean.
 
 - **Wait mode**: the cursor stops on each note and only moves on when it hears that note held in tune
   (`practice/wait.ts`).
-- **The Tuner**: the note name and how many cents sharp or flat (`tuner/`). Under it, a drone (`tuner/drone.ts`) holds
+- **The Tuner**: the note name and how many cents sharp or flat (`tuner/`). Under it, a drone (`core/drone.ts`) holds
   one note of any symphonic instrument to play against. Held recordings are nudged onto the exact pitch first.
 
 The browser version mirrors the Python analyzer in `lento_practice/`, which stays the reference: when the two
@@ -264,6 +264,7 @@ Written in TypeScript (JavaScript with types), built with Vite, tested with Vite
 | `src/core/score.ts` | Reads a MusicXML file into a list of notes with times (mirrors `lento_core/score.py`) |
 | `src/core/sounds.ts`, `room.ts` | Recorded instrument sounds and a little room echo for playback |
 | `src/core/live-pitch.ts` | Live microphone pitch, for the tuner and wait mode |
+| `src/core/pdf-window.ts`, `pdf-tools.ts` | Reading a PDF inside Lento, with a metronome and a drone in the corner |
 | `src/core/keep-awake.ts` | Keeps the phone or tablet screen on while music is open |
 | `src/core/perf.ts` | Timing marks the speed check reads |
 | `src/core/library/` | The Google Drive connection: sign-in (`auth.ts`), Drive calls (`drive.ts`), reading the library and offline copies (`library.ts`), the shape of `library.json` (`model.ts`), the saved folder link (`connection.ts`) |

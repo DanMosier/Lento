@@ -3,6 +3,7 @@
  * Each part sounds with its instrument's recorded samples once they have loaded (see core/sounds), and with a
  * bowed-string-like synth until then. Either way, slowing down never changes pitch.
  */
+import { clickAt } from "./click";
 import type { Score, ScoreNote } from "./score";
 import { gmProgram, instrumentFor, type NoteShape, type SoundBank } from "./sounds";
 
@@ -297,17 +298,7 @@ export class Player {
 
   /** level 2: first beat of the measure, 1: a beat, 0: a subdivision. */
   click(t: number, level: 0 | 1 | 2): void {
-    const ctx = this.ctx;
-    const osc = ctx.createOscillator();
-    // well above the pitch tracker's range, so clicks heard by the mic are not taken for notes
-    osc.frequency.value = [2640, 3150, 3520][level];
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime([0.1, 0.22, 0.35][level], t + 0.002);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
-    osc.connect(env).connect(this.out);
-    osc.start(t);
-    osc.stop(t + 0.06);
+    const osc = clickAt(this.ctx, this.out, t, level);
     this.nodes.add(osc);
     osc.onended = () => this.nodes.delete(osc);
   }
