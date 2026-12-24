@@ -70,6 +70,8 @@ test("draws the MusicXML notes over the PDF, in a chosen color, with the PDF fai
   expect(all).toBeGreaterThan(100);
   expect(missing).toBeLessThan(all * 0.05);
   await expect(page.locator("#beta-pdf-note")).toContainText("notes");
+  // not only the note heads: the clefs, rests and signs, and the stems, beams and slurs
+  for (const kind of ["signs", "full"]) expect((await notes.locator(`path.${kind}`).getAttribute("d"))!.length).toBeGreaterThan(5000);
 
   await page.fill("#beta-pdf-color", "#0055ff");
   await expect(notes).toHaveCSS("color", "rgb(0, 85, 255)");
