@@ -110,3 +110,15 @@ test("Convert › To convert: Hide possible splits leaves only PDFs checked as o
   await page.uncheck("#cv-nosplit");
   await expect(list.locator("li")).toHaveCount(3);
 });
+
+test("Convert › To convert: with possible splits hidden, Select all goes past the 200 rows shown", async ({ page }) => {
+  const pieces = Array.from({ length: 227 }, (_, i) => ({ id: `s${i}`, title: `Single ${i}`, composer: "X", files: [{ name: `s${i}__x.pdf`, kind: "pdf", variant: "x", split_checked: true }] }));
+  await useFakeLibrary(page, { ...LIBRARY, pieces });
+  await openImport(page, "convert");
+  await page.click("#cv-all");
+  await expect(page.locator("#cv-go")).toHaveText("Queue 200 for my PC");
+  await page.check("#cv-nosplit");
+  await expect(page.locator("#cv-all")).toHaveText("Select all 227");
+  await page.click("#cv-all");
+  await expect(page.locator("#cv-go")).toHaveText("Queue 227 for my PC");
+});

@@ -253,7 +253,9 @@ function render(): void {
   const splits = hidden.filter((it) => maySplit(l, it.piece.id, it.file.name, it.file.split_pieces)).length;
   const shown = order(offer.filter(match), pickOrder.sort, pickOrder.check, PDF_KEYS);
   // set first, so "Select all shown" works even if drawing below were to fail
-  allVisible = shown.slice(0, SHOWN); // the rows on screen, not every match
+  // the rows on screen, not every match; with possible splits hidden every match is safe to queue, so all of them
+  const every = ui.noSplit.checked;
+  allVisible = every ? shown : shown.slice(0, SHOWN);
   prune(selected, offer); // hidden ones lose their tick, so they can't be queued unseen
   prune(retrySel, failedOffer);
   updateGo();
@@ -264,8 +266,9 @@ function render(): void {
     (pickOrder.check !== "all" && todo.length ? ` · ${shown.length} match the filter` : "") +
     (splits ? ` · ${splits} possible split${splits === 1 ? "" : "s"} hidden` : "") +
     (hidden.length > splits ? ` · ${hidden.length - splits} not checked for splits yet, hidden` : "");
-  ui.todo.replaceChildren(...allVisible.map((it) => checkRow(it, selected, label(it)[1], updateGo)));
-  if (shown.length > SHOWN) ui.todo.append(li(`…and ${shown.length - SHOWN} more. Search to narrow the list.`));
+  ui.todo.replaceChildren(...shown.slice(0, SHOWN).map((it) => checkRow(it, selected, label(it)[1], updateGo)));
+  ui.all.textContent = every ? `Select all ${shown.length}` : "Select all shown";
+  if (shown.length > SHOWN) ui.todo.append(li(`…and ${shown.length - SHOWN} more. ${every ? "Select all ticks these too." : "Search to narrow the list."}`));
   if (todo.length && !shown.length) ui.todo.append(li("None match the search or filter."));
   if (!todo.length)
     ui.todo.append(li(failed.length ? "Every other PDF has MusicXML." : "Every PDF in the library has MusicXML."));
