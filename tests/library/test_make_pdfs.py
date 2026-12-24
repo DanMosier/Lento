@@ -207,7 +207,7 @@ def test_the_watcher_makes_pdfs_while_idle(tmp_path, fake_maker, monkeypatch):
 def test_musescore_batch_writes_each_pdf(tmp_path):
     fake = tmp_path / "mscore"
     fake.write_text(f"#!{sys.executable}\nimport json, sys\n"
-                    "job = json.load(open(sys.argv[2]))\n"
+                    "job = json.load(open(sys.argv[-1]))\n"
                     "for j in job:\n"
                     "    if 'bad' not in j['in']:\n"
                     "        open(j['out'][0], 'wb').write(b'%PDF-1.4 from MuseScore')\n", encoding="utf-8")
@@ -218,6 +218,59 @@ def test_musescore_batch_writes_each_pdf(tmp_path):
     errors = make_pdfs.musescore_pdfs(str(fake), [(good, tmp_path / "g.pdf"), (bad, tmp_path / "b.pdf")])
     assert list(errors) == [bad]
     assert (tmp_path / "g.pdf").read_bytes().startswith(b"%PDF-")
+
+
+def test_musescore_gets_scores_with_uneven_bars_and_wrong_extensions_in_a_form_it_reads(tmp_path, monkeypatch):
+    calls = []
+
+    def run(cmd, **k):
+        calls.append(cmd)
+        for j in json.loads(Path(cmd[-1]).read_text(encoding="utf-8")):
+            zipped = Path(j["in"]).read_bytes()[:2] == b"PK"
+            assert zipped == j["in"].endswith(".mxl")  # else MuseScore stops at a question nobody sees
+            Path(j["out"][0]).write_bytes(TINY_PDF)
+
+    monkeypatch.setattr(make_pdfs.subprocess, "run", run)
+    (tmp_path / "text.mxl").write_text("<score-partwise/>")
+    (tmp_path / "zip.musicxml").write_bytes(b"PK..")
+    (tmp_path / "fine.musicxml").write_text("<score-partwise/>")
+    jobs = [(p, p.with_suffix(".pdf")) for p in sorted(tmp_path.iterdir())]
+    assert make_pdfs.musescore_pdfs("ms", jobs) == {}
+    assert "-f" in calls[0]  # draws bars whose notes don't add up
+
+
+def test_a_score_musescore_cannot_draw_is_tried_alone_then_with_verovio(tmp_path, monkeypatch):
+    for n in (1, 2, 3):
+        piece(tmp_path, f"bach_suite-{n}")
+    lib = Library(tmp_path)
+    runs = []
+
+    def musescore_pdfs(exe, jobs, timeout=None):  # suite-2 crashes it, so suite-3 after it isn't drawn either
+        names = [x.name for x, _ in jobs]
+        runs.append(names)
+        bad = {}
+        for x, out in jobs:
+            if bad or "suite-2" in x.name:
+                bad[x] = "MuseScore made no PDF"
+            else:
+                out.write_bytes(TINY_PDF)
+        return bad
+
+    monkeypatch.setattr(make_pdfs, "find_maker", lambda m=None, engine="auto", browser=None: ("verovio", "b") if engine == "verovio" else ("musescore", "ms"))
+    monkeypatch.setattr(make_pdfs, "musescore_pdfs", musescore_pdfs)
+    monkeypatch.setattr(make_pdfs, "verovio_pdf", lambda browser, xml, out: out.write_bytes(TINY_PDF))
+    n = make_pdfs.run(lib, budget_s=None, say=lambda s: None)
+    assert (n["made"], n["failed"]) == (3, 0) and [len(r) for r in runs] == [3, 1, 1]
+    by = [read_rendered(tmp_path / f"pieces/bach_suite-{i}/bach_suite-{i}__score.pdf")["by"] for i in (1, 2, 3)]
+    assert by == ["musescore", "verovio", "musescore"]
+
+
+def test_a_failure_from_an_older_way_of_making_pdfs_is_tried_again(tmp_path):
+    xml = piece(tmp_path, "bach_suite-1") / "bach_suite-1__score.musicxml"
+    old = {"files": {make_pdfs.key(xml): {"musicxml": make_pdfs.stamp(xml), "error": "MuseScore made no PDF"}}}
+    assert len(make_pdfs.todo(Library(tmp_path), None, old)) == 1
+    old["files"][make_pdfs.key(xml)]["recipe"] = make_pdfs.RECIPE
+    assert make_pdfs.todo(Library(tmp_path), None, old) == []
 
 
 def _real_browser() -> str | None:
