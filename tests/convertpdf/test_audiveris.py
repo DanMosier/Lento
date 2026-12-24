@@ -110,6 +110,7 @@ def test_movements_keep_the_first_and_flag_it(fake_audiveris, tmp_path):
     assert item.status == "converted"
     assert item.quality is not None and item.quality.level != "good"
     assert any("2 movements" in p for p in item.quality.problems)
+    assert item.quality.left_out
 
 
 def test_batch_checks_audiveris_once(fake_audiveris, tmp_path, monkeypatch):

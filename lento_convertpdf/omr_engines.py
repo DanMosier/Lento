@@ -190,8 +190,11 @@ def wants_next(report: QualityReport, fallback: str) -> bool:
 
 
 def better(a: QualityReport, b: QualityReport) -> bool:
-    """Is result a strictly better than b? A better level wins (good > review > unreliable), then the higher
-    estimate. On a tie the earlier engine (the one higher in the order) is kept."""
+    """Is result a strictly better than b? One that holds all the music beats one with some left out: what is left
+    can look consistent and still be the cello part without its piano. Then a better level wins (good > review >
+    unreliable), then the higher estimate. On a tie the earlier engine (the one higher in the order) is kept."""
+    if a.left_out != b.left_out:
+        return b.left_out
     return (_LEVEL_RANK.get(a.level, 0), a.estimate) > (_LEVEL_RANK.get(b.level, 0), b.estimate)
 
 
