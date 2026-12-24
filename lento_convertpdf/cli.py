@@ -84,6 +84,13 @@ def build_parser() -> argparse.ArgumentParser:
         "the PDF itself is never changed). off: read every PDF as it is.",
     )
     parser.add_argument(
+        "--score-and-part",
+        choices=("auto", "off"),
+        default="auto",
+        help="auto (default): when a PDF holds a full score and, before or after it, a separate part, read the two on "
+        "their own and join them into one score. off: read every PDF from start to end.",
+    )
+    parser.add_argument(
         "--cross-check",
         action="store_true",
         help="Read each PDF again with a second engine (Audiveris, else homr or Legato) and flag the bars the two read "
@@ -319,6 +326,7 @@ def main(argv: list[str] | None = None) -> int:
         review_below=args.review_below,
         instrument=args.instrument,
         cleanup=args.cleanup,
+        score_and_part=args.score_and_part,
         crosscheck=args.cross_check,
         learned_fixes=args.learned_fixes,
         homr_model=args.homr_model,

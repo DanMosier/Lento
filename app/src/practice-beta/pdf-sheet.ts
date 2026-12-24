@@ -8,6 +8,7 @@ import { openDoc, type PdfDoc } from "../core/pdf";
 import { PdfPages } from "../core/pdf-pages";
 import type { BarPlace } from "./pdf-follow/match";
 import type { PageNotes } from "./pdf-follow/match-all";
+import { followed } from "./pdf-follow/part-pages";
 import { readPdf } from "./pdf-follow/read-bars";
 import { scoreBars } from "./pdf-follow/score-bars";
 import { scoreNotes } from "./pdf-follow/score-notes";
@@ -92,7 +93,8 @@ export class PdfSheet {
       if (from.places && from.notes) onBars(from.places);
       else {
         this.say("Finding the bars on the PDF…");
-        from.notes = (await readPdf(doc, scoreBars(this.score.doc), await scoreNotes(this.score.doc), () => this.closed, onBars)) ?? undefined;
+        const own = followed(this.score.doc);
+        from.notes = (await readPdf(doc, own.pages, scoreBars(own.doc), await scoreNotes(own.doc), () => this.closed, onBars)) ?? undefined;
       }
       if (this.closed || !from.notes) return;
       this.notes = from.notes;

@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from .agreement import AGREE, align, similarity
+from .score_and_part import SCORE_PAGES
 from .score_diff import pooled, read_parts
 
 BASE_WEIGHTS = "pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497"  # the model homr ships (configs.FilePaths)
@@ -236,8 +237,16 @@ def dump_staffs(py: Path, pdf: Path, out: Path, gpu: str) -> tuple[Path | None, 
 def trainable(lib) -> list[dict[str, Any]]:
     from lento_library import corrections
 
+    def joined(rec: dict[str, Any]) -> bool:
+        """Read from a full score and a separate part (score_and_part.py): its staves are not the PDF's, in order."""
+        try:
+            stem = Path(rec["score"]).stem
+            return SCORE_PAGES.encode() in (lib.root / "corrections" / rec["piece"] / f"{stem}.corrected.musicxml").read_bytes()
+        except (OSError, KeyError):
+            return False
+
     return [r for r in corrections.records(lib) if r.get("engine") in ("homr", "") and r.get("pdf")
-            and (r.get("approved") or r.get("how") == "musescore") and (lib.root / r["pdf"]).is_file()]
+            and (r.get("approved") or r.get("how") == "musescore") and (lib.root / r["pdf"]).is_file() and not joined(r)]
 
 
 def dataset(lib, root: Path, py: Path, gpu: str = "auto") -> dict[str, Any]:

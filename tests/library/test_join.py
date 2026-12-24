@@ -193,3 +193,54 @@ def test_a_short_one_hand_ending_is_kept() -> None:
     piano = _bars("cdefgabcdefgabcdefga", staves=2) + [_measure(21 + i, [("C", 4)]) for i in range(3)]
     part = ET.fromstring(_score([("Piano", piano)])).find("part")
     assert J.appended_part(part) == 0
+
+
+def test_pages_told_apart_keep_a_long_one_hand_ending(tmp_path: Path) -> None:
+    # what cost Goltermann's Notturno 33 bars of its piano
+    piano = _bars("cdefgabcdefgabcdefga", staves=2) + [_measure(21 + i, [("C", 4)]) for i in range(20)]
+    part = _write(tmp_path, "cello.musicxml", _score([("Cello", _bars("cdefgabcdefgabcdefga" * 2))]))
+    score = _write(tmp_path, "score.musicxml", _score([("Piano", piano)]))
+    report = J.join(part, score, tmp_path / "joined.musicxml", separated=True)
+    assert report.joined_bars == 40 and not report.dropped_tail and not report.added_to_part
+
+
+def _tune(skip: int | None = None, up: int = 0) -> list[str]:
+    """Forty 4/4 bars whose rhythms differ, without bar `skip`, a few steps higher."""
+    shapes = [[4], [2, 2], [1, 3], [3, 1], [1, 1, 2], [2, 1, 1], [1, 2, 1]]
+    kept = [k for k in range(40) if k != skip]
+    return [_measure(i, [("CDEFGAB"[(k + j + up) % 7], d) for j, d in enumerate(shapes[k * k % 7])]) for i, k in enumerate(kept, 1)]
+
+
+def test_lines_up_by_the_scores_own_solo_line(tmp_path: Path) -> None:
+    # every bar has the same length, so only the solo line tells which one is missing; the score prints it for an
+    # instrument in another key, under another name, and it is dropped for the part's own
+    part = _write(tmp_path, "cello.musicxml", _score([("Voice", _tune(skip=17))]))
+    score = _write(tmp_path, "score.musicxml", _score([("Horn", _tune(up=4)), ("Part 2", _bars("c" * 40, staves=2))]))
+    out = tmp_path / "joined.musicxml"
+    report = J.join(part, score, out, separated=True)
+    assert report.by_line and report.added_to_part == [18] and not report.added_to_score
+    assert report.part_at[17] == 17 and report.part_at[18] == 19
+    names = [n.text for n in ET.parse(out).getroot().findall("part-list/score-part/part-name")]
+    assert names == ["Horn", "Piano"]
+
+
+def test_another_instrument_in_the_score_is_kept(tmp_path: Path) -> None:
+    part = _write(tmp_path, "cello.musicxml", _score([("Cello", _tune())]))
+    violin = _bars("cdefgabc" * 5)
+    score = _write(tmp_path, "score.musicxml", _score([("Violin", violin), ("Voice", _tune()), ("Piano", _bars("c" * 40, staves=2))]))
+    out = tmp_path / "joined.musicxml"
+    J.join(part, score, out, separated=True)
+    names = [n.text for n in ET.parse(out).getroot().findall("part-list/score-part/part-name")]
+    assert names == ["Cello", "Violin", "Piano"]
+
+
+def test_a_solo_line_that_lost_bars_is_not_followed(tmp_path: Path) -> None:
+    # Kol Nidrei: the score's own cello line was read four bars short, and following it pulled the piano off
+    short = [m for k, m in enumerate(_tune()) if k not in (8, 14, 21, 30)] + [_measure(41 + i, [("r", 4)]) for i in range(4)]
+    part = _write(tmp_path, "cello.musicxml", _score([("Cello", _tune())]))
+    score = _write(tmp_path, "score.musicxml", _score([("Voice", short), ("Piano", _bars("c" * 40, staves=2))]))
+    out = tmp_path / "joined.musicxml"
+    report = J.join(part, score, out, separated=True)
+    assert not report.by_line and report.joined_bars == 40
+    assert not report.added_to_part and not report.added_to_score
+    assert len(ET.parse(out).getroot().findall("part")) == 2

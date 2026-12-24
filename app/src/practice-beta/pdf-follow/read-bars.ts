@@ -13,9 +13,9 @@ const WIDTH = 1400; // pixels across: a barline on a scan needs this much to be 
 
 /**
  * Hands the bars to `onBars` as soon as they are known (an empty list means the PDF and the score don't seem to match), then
- * gives the notes, page by page. Null when `stopped()` turned true on the way.
+ * gives the notes, page by page. Null when `stopped()` turned true on the way. `only`: the pages to look at (null: all).
  */
-export async function readPdf(doc: PdfDoc, bars: Bar[], notes: BarNotes, stopped: () => boolean, onBars: (places: (BarPlace | null)[]) => void): Promise<PageNotes[] | null> {
+export async function readPdf(doc: PdfDoc, only: number[] | null, bars: Bar[], notes: BarNotes, stopped: () => boolean, onBars: (places: (BarPlace | null)[]) => void): Promise<PageNotes[] | null> {
   const worker = new Worker(new URL("./follow.worker.ts", import.meta.url), { type: "module" });
   let fail: (e: Error) => void = () => {};
   let done: (out: unknown) => void = () => {};
@@ -31,6 +31,7 @@ export async function readPdf(doc: PdfDoc, bars: Bar[], notes: BarNotes, stopped
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   try {
     for (let n = 1; n <= doc.numPages; n++) {
+      if (only && !only.includes(n)) continue;
       if (stopped()) return null;
       const page = await doc.getPage(n);
       const vp = page.getViewport({ scale: WIDTH / page.getViewport({ scale: 1 }).width });
