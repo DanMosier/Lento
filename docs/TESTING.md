@@ -48,7 +48,7 @@ PowerShell refuses to run the script, use
 | `sweep.spec.ts` | **The dead-button sweep** (see below). It visits every screen and every window that can open on it. |
 | `home.spec.ts` | The Home button works from every screen, and so does the phone's Back button. Going home with a score open asks first. A score opened from the Library leaves Practice usable (the PR #47 bug). |
 | `practice.spec.ts` | Opening a score, choosing parts, Play and Stop, tapping a note to play from it, the tempo slider, transpose and clef, Marks, Hide controls with the mini bar, Wait mode and the speed trainer. |
-| `library.spec.ts` | Search, filters, a piece's window, Favorites, making, filling, reordering and deleting setlists, and Open in Drive. |
+| `library.spec.ts` | Search, filters, a piece's window, Favorites, making, filling, reordering and deleting setlists, Open in Drive, and reading a PDF with its metronome and drone. |
 | `convert.spec.ts` | Queuing PDFs, the Review window (what the converter found, Play, PDF / Both / MusicXML, a fix and Undo, Approve), tapping a note to play from it, Open in Drive, and the PDF splitter (suggested splits, and adding, moving and removing a cut inside a page). |
 | `tuner.spec.ts` | Listening starts and stops (the test browser has a pretend microphone that plays a beep), that the drone sounds at the right pitch and stops, and that the tuner stops listening when you leave it. |
 | `settings.spec.ts` | Settings are kept after a reload and reach the features that use them. The About section works. |

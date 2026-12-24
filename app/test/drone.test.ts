@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { available, centsOff, INSTRUMENTS, midiOf, nearestOctave, octavesFor } from "../src/tuner/drone";
+import { available, centsOff, INSTRUMENTS, midiOf, nearestOctave, octavesFor } from "../src/core/drone";
 
 const by = (id: string) => INSTRUMENTS.find((i) => i.id === id)!;
 
