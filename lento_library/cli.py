@@ -123,6 +123,9 @@
       header a file had before is kept in requests/_headers.json and --undo puts it back. The watcher does this on
       its own while idle.
 
+  lento-library one-each [--apply [--force] | --undo] [--root FOLDER]
+      gives every PDF and MusicXML a piece of its own where a piece holds several, and keeps them together in a work.
+      Without --apply it only writes requests/one-each-plan.csv; --undo puts the last clean-up back
   lento-library rename [--apply [--force] | --undo] [--root FOLDER]
       Renames each piece folder and its files from the id to "Composer - Title" from catalog.csv (the score as
       "Composer - Title.pdf", other variants as "Composer - Title [cello].pdf"), and carries every record over to the
@@ -156,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "check", "add", "convert", "watch", "organize", "details", "recheck", "join", "exercise",
                  "check-details", "split-scan", "scan-check", "start-fresh", "originals", "make-pdfs", "corrections",
-                 "homr-train", "headers", "rename", "batch-details", "strays", "rejected", "drive-login", "lane"):
+                 "homr-train", "headers", "rename", "batch-details", "strays", "one-each", "rejected", "drive-login", "lane"):
         p = sub.add_parser(name)
         p.add_argument("--root", default=".", help="library folder (default: current folder)")
         if name == "check":
@@ -241,6 +244,10 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("piece_ids", nargs="*", help="only these pieces (default: the whole library)")
             p.add_argument("--dry-run", action="store_true", help="list what would change, change nothing")
             p.add_argument("--undo", action="store_true", help="put back the headers the files had before")
+        if name == "one-each":
+            p.add_argument("--apply", action="store_true", help="move what the last plan listed (without it: only the plan)")
+            p.add_argument("--undo", action="store_true", help="put the last applied clean-up back")
+            p.add_argument("--force", action="store_true", help="--apply/--undo even though the watcher seems to be running")
         if name == "rename":
             p.add_argument("--apply", action="store_true", help="rename as planned (without it: only the plan)")
             p.add_argument("--undo", action="store_true", help="put the last applied rename back")
@@ -364,6 +371,8 @@ def main(argv: list[str] | None = None) -> int:
             return headers_cmd(lib, args)
         if args.cmd == "corrections":
             return corrections_cmd(lib, args)
+        if args.cmd == "one-each":
+            return one_each_cmd(lib, args)
         if args.cmd == "rename":
             return rename_cmd(lib, args)
         if args.cmd == "strays":
@@ -1104,6 +1113,18 @@ def make_pdfs_cmd(lib: Library, args: argparse.Namespace) -> int:
           + (f", {n['adopted']} exercise PDF(s) marked as made from MusicXML" if n["adopted"] else "")
           + (f" (failures listed in requests/{make_pdfs.STATE_FILE})" if n["failed"] else ""))
     return 1 if n["failed"] else 0
+
+
+def one_each_cmd(lib: Library, args: argparse.Namespace) -> int:
+    """lento-library one-each: one PDF and one MusicXML per piece (see lento_library/one_each.py)."""
+    from lento_library import one_each, rename
+
+    if (args.apply or args.undo) and not args.force and rename.watcher_busy(lib):
+        print("error: the PC watcher is running: quit it first, or leave requests/one-each__<id>.json for it", file=sys.stderr)
+        return 2
+    res = one_each.undo(lib) if args.undo else one_each.apply(lib) if args.apply else one_each.write_plan(lib)
+    print(res["message"])
+    return 0 if res["ok"] else 1
 
 
 def rename_cmd(lib: Library, args: argparse.Namespace) -> int:

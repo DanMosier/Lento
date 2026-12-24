@@ -28,6 +28,7 @@ from lento_library.library import (
     INDEX_NAME,
     KINDS,
     MUSESCORE,
+    OUTSIDE_READERS,
     REQUESTS,
     VARIANT_RE,
     Library,
@@ -88,6 +89,7 @@ _NOT_NAMES = {"symphony", "sonata", "concerto", "suite", "no", "op", "opus", "mo
 _PARTS = {"cello": "cello", "violoncello": "cello", "violoncelle": "cello", "violin": "violin", "viola": "viola",
           "piano": "piano", "flute": "flute", "clarinet": "clarinet", "oboe": "oboe", "bassoon": "bassoon",
           "horn": "horn", "trumpet": "trumpet", "guitar": "guitar", "harp": "harp"}
+PART_NAMES = set(_PARTS.values())
 # Pieces with no composer get the kind of piece as the first half of their id, e.g. exercises_major-scales-2-octave
 _NO_COMPOSER = [("exercises", r"scales?|arpeggios?|double stops|exercises?|etudes?|études?|studies|method|technique"
                  r"|bow(ing)?|warm[- ]?ups?|level"),
@@ -272,10 +274,75 @@ def _part_and_excerpt(text: str, numbered: bool) -> tuple[str, str]:
 
 
 def title_slug(text: str) -> str:
+    """The title as an id, at most MAX_TITLE long. A long title keeps the number it ends with ("... Op. 8, Piece 12"),
+    or every piece of a split book would get the same id."""
     s = slug(text) or "untitled"
     if len(s) > MAX_TITLE:
-        s = s[:MAX_TITLE].rsplit("-", 1)[0]
+        m = _END_NUMBER.search(s)
+        tail = m.group(0) if m else ""
+        s = s[:MAX_TITLE - len(tail)].rsplit("-", 1)[0] + tail
     return s
+
+
+_END_NUMBER = re.compile(r"-(?:(?:piece|no|nr|mvt|movement|pages?|excerpt|part|vol|book|etude|exercise)-)?\d{1,4}[a-z]?$")
+
+
+# ---- one PDF and one MusicXML per piece (Daniel, 2026-12-24) ----
+
+def scores_in(folder: Path) -> dict[str, set[str]]:
+    """The piece folder's score stems by kind ("pdf", "musicxml"). A Soundslice reading beside its PDF isn't counted:
+    it replaces the PDF's MusicXML."""
+    out: dict[str, set[str]] = {}
+    if folder.is_dir():
+        for p in folder.iterdir():
+            kind = KINDS.get(p.suffix.lower())
+            if kind and p.is_file() and not any(p.stem.endswith(f"-{r}") for r in OUTSIDE_READERS):
+                out.setdefault(kind, set()).add(p.stem)
+    return out
+
+
+class OnePerPiece:
+    """Gives every file being filed a piece of its own: a piece holds one PDF and one MusicXML at most. A MusicXML and
+    a PDF with the same name in the same folder stay together; any other second PDF (or MusicXML) gets a new piece
+    id: "<id>-piano-part" for a named part, else "<id>-2", "<id>-3"..."""
+
+    def __init__(self, lib: Library):
+        self.lib = lib
+        self.taken: dict[tuple[str, str], str] = {}  # (piece id, kind) -> the file (without extension) that has it
+        self.given: dict[tuple[str, str], str] = {}  # (file without extension, id asked for) -> id given
+        self.disk: dict[str, set[str]] = {}
+
+    @staticmethod
+    def _who(source: str) -> str:
+        return str(Path(source).with_suffix("")).lower()
+
+    def _free(self, pid: str, kind: str, who: str) -> bool:
+        if pid not in self.disk:
+            self.disk[pid] = set(scores_in(self.lib.pieces / pid))
+        return kind not in self.disk[pid] and self.taken.get((pid, kind), who) == who
+
+    def keep(self, source: str, pid: str) -> None:
+        self.taken.setdefault((pid, self._kind(source)), self._who(source))
+
+    @staticmethod
+    def _kind(source: str) -> str:
+        ext = Path(source).suffix.lower()
+        return KINDS.get(ext, ext)
+
+    def place(self, source: str, pid: str, variant: str) -> str:
+        """The piece id this file goes to."""
+        who, kind = self._who(source), self._kind(source)
+        base = f"{pid}-{variant}-part" if variant in PART_NAMES else pid
+        tries = [self.given.get((who, pid), pid), pid, base]
+        n = 2
+        while not self._free(tries[0], kind, who):
+            tries.pop(0)
+            if not tries:
+                tries.append(f"{base}-{n}")
+                n += 1
+        self.taken[(tries[0], kind)] = who
+        self.given[(who, pid)] = tries[0]
+        return tries[0]
 
 
 _SMALL_WORDS = {"a", "an", "and", "the", "of", "for", "in", "on", "to", "from", "with", "by", "de", "la", "le", "les", "et", "da",
@@ -643,9 +710,6 @@ def _plan_guessed(lib: Library, old: dict[str, dict[str, str]], files: list[Path
             firsts.setdefault(n.surname, set()).add(n.first)
     families = {s for s, f in firsts.items() if len(f) > 1}
     rows: list[dict[str, str]] = []
-    taken: set[tuple[str, str, str]] = set()  # (piece_id, variant, ext) already planned
-    for r in old.values():
-        taken.add((r["piece_id"], r["variant"], Path(r["source"]).suffix.lower()))
     stems = {(p.parent, p.stem.lower(), p.suffix.lower()) for p in files}
     for p in files:
         rel = p.relative_to(lib.root).as_posix()
@@ -686,14 +750,10 @@ def _plan_guessed(lib: Library, old: dict[str, dict[str, str]], files: list[Path
             note = "; ".join(filter(None, [note, "title from inside the MusicXML"]))
         elif nm.inside_title:
             note = "; ".join(filter(None, [note, f"title inside the MusicXML: {nm.inside_title}"]))
-        n, base = 2, variant
-        while (pid, variant, ext) in taken:  # two files would get the same name: number the later one
-            variant, n = f"{base}-{n}", n + 1
-        taken.add((pid, variant, ext))
         name = f"{pid}__{variant}{ext}"
         if action == "move" and (lib.pieces / pid / name).exists():  # only an exact clash: similar names are filed
             action = "check"
-            note = "; ".join(filter(None, [f"pieces/{pid}/{name} already exists: change the variant to file it beside", note]))
+            note = "; ".join(filter(None, [f"pieces/{pid}/{name} already exists: change the piece_id to file it as a piece of its own", note]))
         rows.append({"batch": batch, "source": rel, "piece_id": pid, "variant": variant, "action": action,
                      "composer": nm.composer, "title": nm.title, "note": note, "added": _added(p)})
     return rows
@@ -704,14 +764,14 @@ def _finish_plan(lib: Library, path: Path, old: dict[str, dict[str, str]], files
     """Writes the plan: rows kept from the old plan, then the new rows with the same checks as a guessed plan (a
     second download, a scan without a name, two files with one name numbered, an exact clash in pieces/)."""
     rows: list[dict[str, str]] = []
-    taken: set[tuple[str, str, str]] = set()
+    own = OnePerPiece(lib)
     for p in files:
         rel = p.relative_to(lib.root).as_posix()
         if rel in old:
             if not old[rel].get("added"):
                 old[rel]["added"] = _added(p)
             rows.append(old[rel])
-            taken.add((old[rel]["piece_id"], old[rel]["variant"], p.suffix.lower()))
+            own.keep(rel, old[rel]["piece_id"])
     stems = {(p.parent, p.stem.lower(), p.suffix.lower()) for p in files}
     for r in new:
         p = lib.root / r["source"]
@@ -721,18 +781,29 @@ def _finish_plan(lib: Library, path: Path, old: dict[str, dict[str, str]], files
             r["action"], r["note"] = "check", f"second download of {copy.group(1)}{p.suffix}"
         elif re.fullmatch(r"(img|scan|image|doc)[\s_-]*\d+", p.stem, re.IGNORECASE):
             r["action"], r["note"] = "check", "a scan without a name: open it and give it one"
-        n, base = 2, r["variant"]
-        while (r["piece_id"], r["variant"], ext) in taken:
-            r["variant"], n = f"{base}-{n}", n + 1
-        taken.add((r["piece_id"], r["variant"], ext))
         name = f"{r['piece_id']}__{r['variant']}{ext}"
         if r["action"] == "move" and (lib.pieces / r["piece_id"] / name).exists():
             r["action"] = "check"
-            r["note"] = "; ".join(filter(None, [f"pieces/{r['piece_id']}/{name} already exists: change the variant to file it beside", r["note"]]))
+            r["note"] = "; ".join(filter(None, [f"pieces/{r['piece_id']}/{name} already exists: change the piece_id to file it as a piece of its own", r["note"]]))
+        if r["action"] == "move" and ext in KINDS:
+            _give_own_piece(own, r)
         rows.append(r)
     rows.sort(key=lambda r: (r["batch"], r["source"]))
     write_csv(path, PLAN_COLUMNS, rows)
     return path, len(rows)
+
+
+def _give_own_piece(own: OnePerPiece, r: dict[str, str]) -> bool:
+    """Moves a plan row to a piece of its own when its piece has a file of that kind already. True when it did."""
+    pid = own.place(r["source"], r["piece_id"].strip(), r["variant"].strip())
+    if pid == r["piece_id"].strip():
+        return False
+    part = f"{r['variant']} part"
+    if r["variant"] in PART_NAMES and r.get("title") and part not in r["title"].lower():
+        r["title"] = f"{r['title']}, {part}"
+    r["note"] = "; ".join(filter(None, [r.get("note", ""), f"{r['piece_id'].strip()} has its {own._kind(r['source'])} already: a piece of its own"]))
+    r["piece_id"] = pid
+    return True
 
 
 def batch_of(parts: tuple[str, ...]) -> str:
@@ -796,6 +867,10 @@ def apply(lib: Library, batch: str, rebuild: bool = True, only: set[str] | None 
             problems.append(f"{r['source']}: not found")
         elif dest.exists() or dest in seen:
             problems.append(f"{r['source']}: {dest.relative_to(lib.root).as_posix()} would be taken twice")
+        elif (kind := KINDS.get(dest.suffix)) and (scores_in(dest.parent).get(kind)
+                                                  or any(d.parent == dest.parent and KINDS.get(d.suffix) == kind for d in seen)):
+            problems.append(f"{r['source']}: {pid} has a {kind} already, and a piece holds one PDF and one MusicXML: "
+                            "give this one its own piece_id")
         else:
             seen.add(dest)
             todo.append((r, src, dest))
@@ -835,6 +910,12 @@ def apply(lib: Library, batch: str, rebuild: bool = True, only: set[str] | None 
             folder.rmdir()
             folder = folder.parent
     lib.append_catalog(cat_rows)
+    for r, _, _ in todo:  # a cello and a piano part are two pieces, kept together in one work (Daniel, 2026-12-24)
+        pid, tail = r["piece_id"].strip(), f"-{r['variant'].strip()}-part"
+        if pid.endswith(tail) and (lib.pieces / pid[: -len(tail)]).is_dir():
+            from lento_library import one_each
+
+            one_each.keep_together(lib, pid[: -len(tail)], [pid], r.get("title", "").removesuffix(tail.replace("-", " ").strip()).rstrip(" ,"))
     if rebuild:
         lib.write_index()
     return moved, []
@@ -1059,26 +1140,22 @@ def is_inbox(batch: str) -> bool:
 
 def _resolve(lib: Library, rows: list[dict[str, str]]) -> list[str]:
     """Makes every inbox row fileable without anyone looking at it: a "check" row (a second download, an exact
-    name clash, a scan with no name) becomes "move", with a numbered variant if its name is taken. Returns a line
+    name clash, a scan with no name) becomes "move", as a piece of its own if its piece has one. Returns a line
     for each row changed, for the watcher's log."""
-    taken = {(r["piece_id"], r["variant"], Path(r["source"]).suffix.lower()) for r in rows
-             if r["action"].strip().lower() == "move" and not is_inbox(r["batch"])}
+    own = OnePerPiece(lib)
+    for r in rows:
+        if r["action"].strip().lower() == "move" and not is_inbox(r["batch"]):
+            own.keep(r["source"], r["piece_id"].strip())
     said = []
     for r in rows:
         if not is_inbox(r["batch"]) or r["action"].strip().lower() == "skip":
             continue
-        pid, base, ext = r["piece_id"].strip(), r["variant"].strip(), Path(r["source"]).suffix.lower()
-        variant, n = base, 2
-        root = re.sub(r"-\d+$", "", base) or base  # "score-2" taken: try score-3, not score-2-2
-        while (pid, variant, ext) in taken or (lib.pieces / pid / f"{pid}__{variant}{ext}").exists():
-            variant, n = f"{root}-{n}", n + 1
-        taken.add((pid, variant, ext))
-        was = r["action"].strip().lower()
-        if variant != base or was != "move":
-            why = r.get("note") or "name taken"
-            r["variant"], r["action"] = variant, "move"
-            r["note"] = "; ".join(filter(None, [r.get("note", ""), "filed automatically" + (f" as {variant}" if variant != base else "")]))
-            said.append(f"{r['source']}: {why}: filed as pieces/{pid}/{pid}__{variant}{ext}")
+        was, why = r["action"].strip().lower(), r.get("note") or "that piece has one already"
+        moved = _give_own_piece(own, r)
+        if moved or was != "move":
+            r["action"] = "move"
+            r["note"] = "; ".join(filter(None, [r.get("note", ""), "filed automatically"]))
+            said.append(f"{r['source']}: {why}: filed as pieces/{r['piece_id']}/{r['piece_id']}__{r['variant']}{Path(r['source']).suffix.lower()}")
     return said
 
 

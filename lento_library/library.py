@@ -209,6 +209,11 @@ class Library:
         dest = self.pieces / piece_id / f"{score_stem(piece_id, variant)}{src.suffix.lower()}"
         if dest.exists():
             raise FileExistsError(dest)
+        if kind != "musescore" and dest.parent.is_dir():
+            for p in dest.parent.iterdir():
+                if KINDS.get(p.suffix.lower()) == kind and p.stem != dest.stem:
+                    raise ValueError(f"{piece_id} has a {kind} already ({p.name}), and a piece holds one PDF and one "
+                                     "MusicXML: give this one a piece_id of its own")
         dest.parent.mkdir(parents=True, exist_ok=True)
         waiting = self._inbox_entry(src)
         shutil.move(str(src), dest)
