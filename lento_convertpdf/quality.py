@@ -52,6 +52,7 @@ class QualityReport:
     learned_fixes: list[dict[str, Any]] = field(default_factory=list)
     # read from a cropped copy ("Crop score area", crop.py): {"pages": the original page of each page read}
     crop: dict[str, Any] = field(default_factory=dict)
+    left_out: bool = False  # the engine read more music than this file holds (Audiveris keeps its first movement only)
 
     @property
     def summary(self) -> str:

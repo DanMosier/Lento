@@ -197,6 +197,7 @@ def run_audiveris(
             report.problems.append(f"page {', '.join(map(str, skipped))} had no staves and was left out")
         if len(exported) > 1:
             report.problems.append(f"Audiveris split this PDF into {len(exported)} movements; only the first was kept")
+            report.left_out = True
             report.level = "review" if report.level == "good" else report.level
 
         target_musicxml.parent.mkdir(parents=True, exist_ok=True)

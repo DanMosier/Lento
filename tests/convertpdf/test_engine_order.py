@@ -114,6 +114,13 @@ def test_better_level_wins_before_estimate():
     assert not better(report("unreliable", 0.60), report("unreliable", 0.60))  # a tie keeps the earlier engine
 
 
+def test_a_reading_with_music_left_out_never_beats_a_whole_one():
+    first_movement_only = report("review", 1.0)
+    first_movement_only.left_out = True
+    assert not better(first_movement_only, report("unreliable", 0.69))
+    assert better(report("unreliable", 0.69), first_movement_only)
+
+
 # --- converting -----------------------------------------------------------------------------------------------
 
 
