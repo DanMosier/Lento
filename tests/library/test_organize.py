@@ -116,7 +116,7 @@ def test_composer_families_get_initials(tmp_path: Path) -> None:
         (tmp_path / "inbox" / folder / file).write_bytes(b"%PDF")
     path, _ = org.plan(Library(tmp_path), guess=True)
     rows = {r["source"].split("/")[1]: (r["piece_id"], r["variant"]) for r in org.read_csv(path)}
-    assert {rows["Bach, Johann Sebastian"], rows["Bach, J.S"]} == {("bach-js_suite", "score"), ("bach-js_suite", "score-2")}
+    assert {rows["Bach, Johann Sebastian"], rows["Bach, J.S"]} == {("bach-js_suite", "score"), ("bach-js_suite-2", "score")}
     assert rows["Bach, CPE"][0] == "bach-cpe_concerto"
     assert rows["Popper, David"][0] == "popper_etude"
 
@@ -207,7 +207,7 @@ def test_only_an_exact_file_name_clash_is_flagged(tmp_path: Path) -> None:
     new.mkdir(parents=True)
     (new / "Faure - Elegie.pdf").write_bytes(b"%PDF")  # would be faure_elegie__score.pdf: taken
     (new / "Faure - Elegie.musicxml").write_text("<score-partwise/>")  # same piece, a new file type: fine
-    (new / "Faure - Elegie (cello part).pdf").write_bytes(b"%PDF")  # same piece, another variant: fine
+    (new / "Faure - Elegie cello.pdf").write_bytes(b"%PDF")  # the piece has a PDF: a piece of its own
     path, _ = org.plan(Library(tmp_path), guess=True)
     rows = {r["source"].split("/")[-1]: r for r in org.read_csv(path)}
     clash = rows["Faure - Elegie.pdf"]
@@ -219,14 +219,20 @@ def test_only_an_exact_file_name_clash_is_flagged(tmp_path: Path) -> None:
     moved, problems = org.apply(Library(tmp_path), "inbox/New downloads", rebuild=False)
     assert not problems and len(moved) == 2
     assert (new / "Faure - Elegie.pdf").exists()  # the clash stays where it is
-    # renaming the variant in the plan files it beside the other one
-    rows = org.read_csv(path)
-    for r in rows:
-        if r["source"].endswith("Faure - Elegie.pdf"):
-            r["variant"], r["action"] = "score-2", "move"
-    org.write_csv(path, org.PLAN_COLUMNS, rows)
-    moved, problems = org.apply(Library(tmp_path), "inbox/New downloads", rebuild=False)
-    assert not problems and moved == ["pieces/faure_elegie/faure_elegie__score-2.pdf"]
+    assert "pieces/faure_elegie-cello-part/faure_elegie-cello-part__cello.pdf" in moved
+    work = next(iter(json.loads((tmp_path / "lento-works.json").read_text(encoding="utf-8"))["works"].values()))
+    assert work["movements"] == ["faure_elegie", "faure_elegie-cello-part"]  # and the two are kept together
+    # a piece holds one PDF: another name in the same folder isn't enough, a piece_id of its own is
+    for pid, var in (("faure_elegie", "score-2"), ("faure_elegie-2", "score")):
+        rows = org.read_csv(path)
+        for r in rows:
+            if r["source"].endswith("Faure - Elegie.pdf"):
+                r["piece_id"], r["variant"], r["action"] = pid, var, "move"
+        org.write_csv(path, org.PLAN_COLUMNS, rows)
+        moved, problems = org.apply(Library(tmp_path), "inbox/New downloads", rebuild=False)
+        if var == "score-2":
+            assert not moved and "has a pdf already" in problems[0]
+    assert not problems and moved == ["pieces/faure_elegie-2/faure_elegie-2__score.pdf"]
 
 
 def test_composer_from_inside_the_file(tmp_path: Path) -> None:
@@ -607,13 +613,13 @@ def test_inbox_stays_when_emptied_and_a_file_dropped_in_again_is_filed(tmp_path:
     (folder / "Popper - Requiem.mxl").write_bytes(b"PK")
     assert org.unplanned_inbox(lib)
     res = org.auto_file(lib, now=later)
-    assert sorted(res["moved"]) == ["pieces/unknown_bach-cello-suite-no-1/unknown_bach-cello-suite-no-1__score-2.pdf",
+    assert sorted(res["moved"]) == ["pieces/unknown_bach-cello-suite-no-1-2/unknown_bach-cello-suite-no-1-2__score.pdf",
                                     "pieces/unknown_popper-requiem/unknown_popper-requiem__score.mxl"]
     assert (tmp_path / "pieces" / "unknown_bach-cello-suite-no-1" / "unknown_bach-cello-suite-no-1__score.pdf").read_bytes() == b"%PDF"
     assert not org.unplanned_inbox(lib) and org.auto_file(lib, now=later)["moved"] == []
 
 
-def test_inbox_name_clash_is_filed_beside_with_a_numbered_variant(tmp_path: Path) -> None:
+def test_inbox_name_clash_is_filed_as_a_piece_of_its_own(tmp_path: Path) -> None:
     import time as _time
 
     (tmp_path / "pieces" / "unknown_bach-cello-suite-no-1").mkdir(parents=True)
@@ -623,8 +629,8 @@ def test_inbox_name_clash_is_filed_beside_with_a_numbered_variant(tmp_path: Path
     (tmp_path / "inbox" / "Bach - Cello Suite No. 1 (1).pdf").write_bytes(b"%PDF again")
     lib = Library(tmp_path)
     res = org.auto_file(lib, now=_time.time() + 3600)
-    assert sorted(res["moved"]) == ["pieces/unknown_bach-cello-suite-no-1/unknown_bach-cello-suite-no-1__score-2.pdf",
-                                    "pieces/unknown_bach-cello-suite-no-1/unknown_bach-cello-suite-no-1__score-3.pdf"]
+    assert sorted(res["moved"]) == ["pieces/unknown_bach-cello-suite-no-1-2/unknown_bach-cello-suite-no-1-2__score.pdf",
+                                    "pieces/unknown_bach-cello-suite-no-1-3/unknown_bach-cello-suite-no-1-3__score.pdf"]
     assert res["notes"] and not res["problems"]
     assert (tmp_path / "pieces" / "unknown_bach-cello-suite-no-1" / "unknown_bach-cello-suite-no-1__score.pdf").read_bytes() == b"%PDF"
 

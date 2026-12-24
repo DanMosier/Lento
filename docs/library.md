@@ -32,6 +32,8 @@ Lento Library/                      the folder you connect in the app
   `Composer - Title` from catalog.csv, the score `Composer - Title.pdf` and other variants `Composer - Title [cello].pdf`.
   That name is then the piece's id everywhere (catalog, setlists, works, requests). Both kinds of folder work side by
   side. See "Readable names" below.
+- **One PDF and one MusicXML per piece.** A cello part and a piano part are two pieces, kept together in a work. The PC files
+  every new score that way; see "One PDF per piece" below for pieces that hold more.
 - **Files:** `<piece_id>__<variant>.pdf` (variant = edition or part, e.g. `imslp-grutzmacher`, `cello-part`).
   MusicXML sits right beside its PDF with the same name (`.musicxml` or `.mxl`). That pairing is how the library
   knows which PDFs have MusicXML: `library.json` marks each PDF with its MusicXML, and each piece with `"musicxml": true/false`.
@@ -548,6 +550,25 @@ practice settings; a work only says which pieces belong together and in what ord
 Works are saved in `lento-works.json` in the library folder (beside `lento-lists.json`), on each device first and in
 Drive a moment later, newest change winning. Movements still waiting in `inbox/` are kept as `inbox:<path>` until the
 PC files them; filing (and undo) swaps in the piece id, as it does for setlists.
+
+### One PDF per piece
+
+A piece holds one PDF and one MusicXML at most; a work is the only way to keep several together. When a new file's piece
+already has a PDF (or MusicXML), the file becomes a piece of its own: `..., piano part` for a named part, joined to the
+other in a work, else the same id with `-2`, `-3`.
+
+For pieces that held several scores before this rule (2026-12-24):
+
+```powershell
+lento-library one-each            # writes requests/one-each-plan.csv: every score, where it is and where it would go
+lento-library one-each --apply    # does what that plan listed; quit the watcher first
+lento-library one-each --undo     # puts the last clean-up back
+```
+
+One score keeps the piece's name (the cello part, else the first), so favorites and setlists stay right. The others move
+with their reviews, reports and catalog details, and all of them go into the work that has the piece, or a new one. With
+the watcher running, put a file `requests/one-each__1.json` holding `{"step": "plan"}`, `"apply"` or `"undo"` in the
+library folder instead, and the watcher does that step.
 
 **Batch edit:** in Select mode tick several pieces (ticking a work ticks all its movements) and press **Edit details**.
 Boxes show what the pieces share; change only what should be the same for all of them, and the rest keep their own.

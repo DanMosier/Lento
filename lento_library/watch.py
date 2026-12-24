@@ -1172,9 +1172,10 @@ def strays_requests(lib: Library) -> list[Path]:
 
 
 def rename_requests(lib: Library) -> list[Path]:
-    from lento_library import rename
+    """Asks that move piece folders or files about: Readable names, and one PDF per piece."""
+    from lento_library import one_each, rename
 
-    return rename.requests(lib)
+    return rename.requests(lib) + one_each.requests(lib)
 
 
 def reset_requests(lib: Library) -> list[Path]:
@@ -1400,12 +1401,18 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             except Exception as e:  # never let it stop the watcher
                 print(f"flat: {e}", flush=True)
             try:
-                from lento_library import rename
+                from lento_library import one_each, rename
 
                 if not mid:  # renaming piece folders under a running conversion would pull its folder away
                     for res in rename.handle_requests(lib):  # Settings > Readable names: plan, rename, undo
                         print(f"rename {res.get('step')}: {res.get('message')}", flush=True)
                         wrote = wrote or res.get("step") in ("apply", "undo")
+                    for res in one_each.handle_requests(lib):  # one PDF and one MusicXML per piece: plan, apply, undo
+                        print(f"one-each {res.get('step')}: {res.get('message')}", flush=True)
+                        wrote = wrote or res.get("step") in ("apply", "undo")
+                n = one_each.link_filed(lib)  # a work saved while its split PDFs were being filed
+                if n:
+                    print(f"works and setlists: {n} waiting PDF(s) now point at their filed pieces", flush=True)
                 # a device's saved copy of setlists, works or the split list can bring old ids back: rename them again
                 for name in rename.heal(lib):
                     print(f"rename: put the new names back into {name}", flush=True)
