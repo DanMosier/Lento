@@ -153,6 +153,13 @@ test("one measure can be fixed, and the timing is there next time, for that vide
   await page.click("#live-tap");
   await expect(page.locator("#live-fix-text")).toContainText("Measure 2 starts at 0:16");
   await page.evaluate(() => (window as unknown as { __yt: { p: { pauseVideo(): void } } }).__yt.p.pauseVideo()); // so the score holds still
+  // the page may still be gliding after the cursor: wait until it has stood still for a while
+  await page.evaluate(async () => {
+    for (let y = scrollY, still = 0; still < 20; still++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      if (scrollY !== y) [y, still] = [scrollY, 0];
+    }
+  });
   await expectNothingBlocking(page, "Play live, fixing a measure");
   await page.click("#live-fix-done");
 
