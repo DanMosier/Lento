@@ -7,6 +7,7 @@ import {
   emptyLists,
   favoriteIds,
   isFavorite,
+  markPiecePlayed,
   markPlayed,
   mergeLists,
   moveInSetlist,
@@ -92,6 +93,20 @@ describe("setlists", () => {
     expect(sameLists(parseLists(JSON.parse(JSON.stringify(l))), l)).toBe(true);
     expect(parseLists({ favorites: { a: "yes" }, setlists: { x: { name: 3 } } })).toEqual(emptyLists());
     expect(parseLists(null)).toEqual(emptyLists());
+  });
+});
+
+describe("pieces played", () => {
+  it("keeps each piece's latest time from either device, through a save and a rename", () => {
+    const phone = markPiecePlayed(markPiecePlayed(emptyLists(), "a", 100), "b", 900);
+    const pc = markPiecePlayed(emptyLists(), "a", 500);
+    const m = mergeLists(phone, pc);
+    expect(m.played).toEqual({ a: 500, b: 900 });
+    expect(sameLists(m, phone)).toBe(false); // so it is uploaded
+    expect(parseLists(JSON.parse(JSON.stringify(m)))).toEqual(m);
+    const renamed = mergeLists(m, { ...emptyLists(), renamed: [{ at: 1, pieces: { a: "Bach - Suite" } }] });
+    expect(renamed.played).toEqual({ "Bach - Suite": 500, b: 900 });
+    expect(parseLists({ played: { a: "yes" } })).toEqual(emptyLists());
   });
 });
 

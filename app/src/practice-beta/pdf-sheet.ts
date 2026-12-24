@@ -7,8 +7,8 @@ import { measureAt } from "../core/tap";
 import { openDoc, type PdfDoc } from "../core/pdf";
 import { PdfPages } from "../core/pdf-pages";
 import type { BarPlace } from "./pdf-follow/match";
+import type { PageNotes } from "./pdf-follow/match-all";
 import { followed } from "./pdf-follow/part-pages";
-import type { Spot } from "./pdf-follow/place-notes";
 import { readPdf } from "./pdf-follow/read-bars";
 import { scoreBars } from "./pdf-follow/score-bars";
 import { scoreNotes } from "./pdf-follow/score-notes";
@@ -51,7 +51,7 @@ export interface PdfSource {
   load: () => Promise<ArrayBuffer>;
   data?: ArrayBuffer;
   places?: (BarPlace | null)[];
-  notes?: Spot[][]; // by page
+  notes?: PageNotes[]; // by page
 }
 
 export interface PdfScore {
@@ -66,7 +66,7 @@ export class PdfSheet {
   private closed = false;
   private bar: BarPlace | null = null;
   private beat: number | null = null;
-  private notes: Spot[][] | null = null;
+  private notes: PageNotes[] | null = null;
   private withNotes = false;
 
   /** `say` tells the player how it's going; `covered` is how much of the top of the screen the controls take. */
@@ -109,7 +109,7 @@ export class PdfSheet {
     if (!places.length) return this.say("Couldn't match this PDF to the score, so it can't follow along. You can still play and read.");
     const unsure = places.some((p) => !p?.sure);
     if (this.withNotes && notes) {
-      const all = notes.flat();
+      const all = notes.flatMap((n) => n.spots);
       const missing = all.filter((s) => !s.onPage).length;
       this.say((missing ? `${missing} of ${all.length} notes are circled: the PDF seems to have something else there.` : `All ${all.length} notes are on the PDF.`) + (unsure ? " Bars that are hard to make out have no notes drawn." : ""));
     } else this.say(unsure ? "Ready. Where a bar is hard to make out on the PDF, the whole line is highlighted." : "Ready. Press Play, or tap a bar to play from it.");
@@ -140,10 +140,10 @@ export class PdfSheet {
 
   private drawNotes(): void {
     if (!this.box.querySelector(".pdf-notes"))
-      this.notes?.forEach((spots, i) => {
+      this.notes?.forEach((on, i) => {
         const page = this.box.children[i];
         const r = page.getBoundingClientRect();
-        if (spots.length) page.append(noteDrawing(spots, r.width / Math.max(1, r.height)));
+        if (on.spots.length) page.append(noteDrawing(on, r.width / Math.max(1, r.height)));
       });
     this.report();
   }
