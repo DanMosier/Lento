@@ -103,9 +103,11 @@ def write_crop(pdf: Path, dest: Path, sl: list[Slice]) -> Path:
     import pypdf
     from pypdf.generic import RectangleObject
 
+    from .pdf_splitter import open_pdf
+
     dest.parent.mkdir(parents=True, exist_ok=True)
     writer = pypdf.PdfWriter()
-    reader = pypdf.PdfReader(str(pdf))
+    reader = open_pdf(pdf)  # reads encrypted scores too
     for s in sl:
         # added afresh each time, so a page kept in two parts (skip a middle stretch) gets a page of its own per part
         writer.append(reader, pages=[s.page - 1], import_outline=False)
@@ -137,9 +139,9 @@ def prepare(pdf: Path, work: Path) -> Cropped | None:
     note = read_note(pdf)
     if note is None:
         return None
-    import pypdf
+    from .pdf_splitter import open_pdf
 
-    pages = len(pypdf.PdfReader(str(pdf)).pages)
+    pages = len(open_pdf(pdf).pages)
     sl = slices(note, pages)
     if not sl:
         raise RuntimeError(f"the crop note ({note_path(pdf).name}) keeps nothing of this PDF's {pages} pages: change or clear it in the app")

@@ -6,8 +6,10 @@ Run just these with:  python -m pytest tests/convertpdf/test_crop.py -v
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import zlib
 from pathlib import Path
 
 import pypdf
@@ -112,3 +114,39 @@ def test_conversion_reads_the_copy_and_reports_original_pages(tmp_path, monkeypa
     assert report["problems"][0].startswith("read only the cropped area: pages 4-5 of 6")
     assert "homr was unsure about staves on page 5" in report["problems"]
     assert len(pypdf.PdfReader(str(pdf)).pages) == 6
+
+
+# three blank pages, AES-encrypted with no password, as many downloaded scores are (making one needs `cryptography`)
+AES_PDF = (
+    "eNq1U81u2zAMvuspdMlxtX4oSgKCAF2aAMNWtEi2XoYdZP20GTq7cJyh3UvusDfYXmS026XBsuNqwYT4ifxI058ml2fLV/JEs8nP"
+    "X99/MMkFb+vPbDpl1WXXpl3MHZ8iSBC+BoUY0EKoowHnwHpZIhTvrUNlEXPtbUzJgYkyF5GN0T66GGHGZjOWmzQwq4MK7x/uMq8u"
+    "w3Xesmre7pqea1a93aQt/8iBAlfcjBZH++mARh/RzEMfbttr9sjHhzqrgwT4Z11WrfK23XWRMuiEwqvznDbhdXtPLYgTMb4oFbde"
+    "UQOU1GVq829286Ls+KLs9oD9igPRDuZdbq77Gy6Vo0QOyoNHq7xi1XJz25MqqnUfmhS6xKoLPjWIJTirc9Y62kEHuvYCSgqpOAmh"
+    "BA2p+KBdwZxA1t5BVhFTUCFgMdT8Bz6NvkYZQQUvnCJtyVo6Z7NJyoLPtVGuLpBNhmyNCyARhCAfSylBSOGIZb4chkHNpafd6a6/"
+    "WXwdPrw6a+PFXW6GoHNenS7WV+r5Q3EYyTDEdf9lyR8JBqfbO88ju+9yYYI7JvYPR5K74YXvMUmiGE+aPSalPsYcHGFKH8dpZY8w"
+    "UPIIM4d1+y5sbnM3/tv15lumlqtV29I9G0VQvWlKy+XT/oxkM9WIWjvtaSmUg4eGltY0bC0QaK80ajdidO+10JasGU8Nytn/oCCx"
+    "LprYPdz13P5R67YPXT8O3inFJpPFxZL9BkXNL98="
+)
+
+
+def test_encrypted_pdfs_are_cut_without_the_cryptography_package(tmp_path, monkeypatch):
+    import pypdf._encryption as enc
+    from pypdf.errors import DependencyError
+
+    def missing(*_a, **_k):
+        raise DependencyError("cryptography>=3.1 is required for AES algorithm")
+
+    monkeypatch.setattr(enc, "CryptAES", missing)
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(zlib.decompress(base64.b64decode(AES_PDF)))
+    before = pdf.read_bytes()
+    with pytest.raises(DependencyError):  # what the converter ran into
+        pypdf.PdfWriter().append(pypdf.PdfReader(str(pdf)))
+
+    out = crop.write_crop(pdf, tmp_path / "part.pdf", [crop.Slice(3, 0, 1)])
+    assert boxes(out) == [[0, 0, 612, 792]]
+    set_note(pdf, [{"start": 1, "startY": 0, "end": 2, "endY": 0.5}])
+    cut = crop.prepare(pdf, tmp_path / "work")
+    assert cut.pages == [1, 2]
+    assert boxes(cut.path) == [[0, 0, 612, 792], [0, 396, 612, 792]]
+    assert pdf.read_bytes() == before
