@@ -5,10 +5,10 @@ import { fileKey, openPieceFolder, type DriveLibrary } from "../core/library/lib
 import { store } from "../core/app";
 import { allTags, approvedWord, isImporting, pieceImporting, musicxmlOf, requestName, type LibraryFile, type LibraryIndex, type Piece } from "../core/library/model";
 import { timed } from "../core/perf";
-import { cell, choices, COLUMNS, libraryRows, longDate, rangeIds, rowIds, rowKey, shortDate, sizeOf, type ColumnId, type Filters, type Row, type Sort } from "./table";
+import { cell, choices, COLUMNS, DATES, libraryRows, longDate, rangeIds, rowIds, rowKey, shortDate, sizeOf, withWorks, type ColumnId, type Filters, type Played, type Row, type Sort } from "./table";
 import { scoreSize } from "../core/score-size";
 import { hearLabel, openYouTube, parseYouTube } from "../core/library/youtube";
-import { addToSetlist, createSetlist, favoriteIds, isFavorite, markPlayed, setFavorite, setlists } from "../core/library/lists";
+import { addToSetlist, createSetlist, favoriteIds, isFavorite, markPiecePlayed, markPlayed, setFavorite, setlists } from "../core/library/lists";
 import { changeLists, currentLists, onListsChanged, syncLists } from "../core/library/lists-store";
 import { closeSetlists, initSetlists, openSetlists } from "./sets-ui";
 import { addToWork, liveWorks, movementLabel, workChoiceLabel, suggestionFor, WORK_KEY, workOfPiece, workViews, type WorkView } from "../core/library/works";
@@ -192,6 +192,7 @@ let open: Piece | null = null; // the piece in the details window
 let openFrom: string | null = null; // the setlist it was opened from, if any
 let view: "all" | "fav" = store.get<"all" | "fav">("library.view") ?? "all";
 let byId = new Map<string, Piece>();
+let played: Played = {}; // when each piece and work was last played
 
 function fill(sel: HTMLSelectElement, all: string, values: string[]): void {
   const chosen = sel.value;
@@ -238,7 +239,7 @@ function header(): void {
 }
 
 function sortBy(id: ColumnId): void {
-  sort = sort.by === id ? { by: id, desc: !sort.desc } : { by: id, desc: id === "discovered" }; // newest first
+  sort = sort.by === id ? { by: id, desc: !sort.desc } : { by: id, desc: DATES.has(id) }; // newest first
   store.set("library.sort", sort);
   render();
 }
@@ -246,6 +247,7 @@ function sortBy(id: ColumnId): void {
 function render(): void {
   if (!index) return;
   void timed("library-render", renderNow);
+  if (open && ui.detail.open) showDetail(open, openFrom); // its buttons may have changed
 }
 
 function renderNow(): void {
@@ -253,7 +255,8 @@ function renderNow(): void {
   // read before anything is changed: asking for a size after a change makes the browser lay the page out there and then
   const at = { top: ui.table.scrollTop, h: ui.table.clientHeight || 600 };
   const f = filters();
-  const got = libraryRows(index.pieces, views, f, sort, { opened, favorites: view === "fav" ? favoriteIds(currentLists()) : undefined });
+  played = withWorks(currentLists().played ?? {}, views);
+  const got = libraryRows(index.pieces, views, f, sort, { opened, favorites: view === "fav" ? favoriteIds(currentLists()) : undefined, played });
   shown = got.rows;
   ui.clear.hidden = !(f.genre || f.instrumentation || f.level || f.tag || f.musicxml);
   const when = index.generated ? ` · updated ${new Date(index.generated).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "";
@@ -278,7 +281,6 @@ function renderNow(): void {
     if (!live.size) ui.body.replaceChildren(); // the "nothing here" message
     draw({ top: Math.min(at.top, Math.max(0, shown.length * ROW - at.h)), h: at.h }, true); // a shorter list can't be scrolled as far
   }
-  if (open && ui.detail.open) showDetail(open, openFrom); // its buttons may have changed
 }
 
 function tabs(): void {
@@ -373,7 +375,7 @@ function newRow(): HTMLElement {
   r.tabIndex = 0;
   COLUMNS.forEach((c, k) => {
     // plain text cells (fewer elements to lay out while scrolling); only the title has a span, for two lines
-    const d = el("div", undefined, `lib-c${c.numeric ? " num" : ""}${c.id === "composer" || c.id === "year" || c.id === "discovered" ? " muted" : ""}`);
+    const d = el("div", undefined, `lib-c${c.numeric ? " num" : ""}${c.id === "composer" || c.id === "year" || DATES.has(c.id) ? " muted" : ""}`);
     d.setAttribute("role", "cell");
     if (k === 0) {
       const s = el("button", "☆", "lib-star");
@@ -397,7 +399,7 @@ function fillRow(r: HTMLElement, row: Row, i: number): void {
   r.style.transform = `translateY(${i * ROW}px)`;
   r.dataset.i = String(i);
   COLUMNS.forEach((c, k) => {
-    const v = k === 0 && row.label ? row.label : k === 0 && row.work ? `${p.title} · ${row.work.movements.length} movements` : cell(p, c.id);
+    const v = k === 0 && row.label ? row.label : k === 0 && row.work ? `${p.title} · ${row.work.movements.length} movements` : cell(p, c.id, played);
     const d = (k === 0 ? r.children[0].lastElementChild : r.children[k]) as HTMLElement;
     if (d.textContent !== v) d.textContent = v;
     if (c.id === "musicxml") d.dataset.xml = v;
@@ -419,7 +421,7 @@ function showDetail(p: Piece, from: string | null = null): void {
   openFrom = from;
   const facts = el("dl", undefined, "lib-facts");
   for (const c of COLUMNS) {
-    if (c.id === "title" || c.id === "composer" || c.id === "musicxml" || c.id === "editions" || c.id === "instruments" || c.id === "bars" || c.id === "discovered") continue;
+    if (c.id === "title" || c.id === "composer" || c.id === "musicxml" || c.id === "editions" || c.id === "instruments" || c.id === "bars" || DATES.has(c.id)) continue;
     const v = cell(p, c.id);
     if (v) facts.append(el("dt", c.label), el("dd", v));
   }
@@ -427,11 +429,23 @@ function showDetail(p: Piece, from: string | null = null): void {
   const size = sizeOf(p);
   if (size.bars || size.instruments) facts.append(el("dt", "Size"), el("dd", scoreSize(size.instruments, size.bars)));
   if (p.notes) facts.append(el("dt", "Notes"), el("dd", p.notes));
-  if (p.discovered) facts.append(el("dt", "Found"), el("dd", longDate(p.discovered) + (pieceImporting(p) ? " · importing" : "")));
+  facts.append(el("dt", "Last played"), el("dd", playedText(p), "lib-played"));
+  if (p.discovered) facts.append(el("dt", "Imported"), el("dd", longDate(p.discovered) + (pieceImporting(p) ? " · importing" : "")));
   const it = item(p);
   it.querySelector(".piece-head")?.after(listActions(p), workLine(p), facts);
   ui.detailBody.replaceChildren(it);
   if (!ui.detail.open) ui.detail.showModal();
+}
+
+/** The date and time a piece was last played, for its window. */
+function playedText(p: Piece): string {
+  const at = currentLists().played?.[p.id];
+  return at ? longDate(new Date(at).toISOString()) : "Not yet";
+}
+
+/** A piece opened to play: in Practice, or its PDF to read. It counts for the setlist it was opened from too. */
+function notePlayed(p: Piece): void {
+  changeLists((l) => markPiecePlayed(openFrom ? markPlayed(l, openFrom) : l, p.id));
 }
 
 /** The star and "Add to setlist" in a piece's window. */
@@ -704,8 +718,8 @@ function item(p: Piece): HTMLLIElement {
       if (!f.rendered) row.append(...intake(p, f));
     }
     if (p.files.length > 1 && f.discovered) {
-      const d = el("span", `found ${shortDate(f.discovered)}`, "edition-size");
-      d.title = [`Found ${longDate(f.discovered)}`, f.musicxml_discovered && `MusicXML ${longDate(f.musicxml_discovered)}`].filter(Boolean).join(" · ");
+      const d = el("span", `imported ${shortDate(f.discovered)}`, "edition-size");
+      d.title = [`Imported ${longDate(f.discovered)}`, f.musicxml_discovered && `MusicXML ${longDate(f.musicxml_discovered)}`].filter(Boolean).join(" · ");
       row.append(d);
     }
     if (needsXml(f)) {
@@ -785,7 +799,7 @@ async function openFile(p: Piece, f: LibraryFile, button: HTMLButtonElement, pdf
   try {
     const got = await lib.open(p, f);
     offlineKeys.add(fileKey(p, f));
-    if (openFrom) changeLists((l) => markPlayed(l, openFrom!));
+    notePlayed(p);
     closeDetail(); // before render() below, which would otherwise show it again (hidden behind Practice, blocking every tap)
     closeSetlists(); // the Setlists button reopens it on the same setlist
     requestOpenScore({ name: f.name, data: got.data!, pieceId: p.id, youtube: p.youtube, pdf: pdf?.kind === "pdf" ? async () => (await pdfData(lib, p, pdf)).data : undefined });
@@ -810,7 +824,7 @@ async function openPdf(lib: DriveLibrary, p: Piece, f: LibraryFile, button: HTML
   button.disabled = true;
   try {
     const { showPdf } = await import("../core/pdf-window");
-    if (openFrom) changeLists((l) => markPlayed(l, openFrom!));
+    notePlayed(p);
     await showPdf({ title: p.title, name: f.name, load: () => pdfData(lib, p, f) });
   } catch (e) {
     status(`Couldn't open the PDF: ${(e as Error).message}`, "error");
@@ -958,7 +972,21 @@ initSetlists({
   byId: (id) => byId.get(id),
   openPiece: (p, setId) => showDetail(p, setId),
 });
+let listsSeen = currentLists();
 onListsChanged(() => {
+  const was = listsSeen;
+  listsSeen = currentLists();
+  if (index && was.played !== listsSeen.played) {
+    if (sort.by === "played") renderNow(); // the order changes
+    else {
+      played = withWorks(listsSeen.played ?? {}, views);
+      for (const [i, r] of live) fillRow(r, shown[i], i);
+    }
+    const line = ui.detailBody.querySelector(".lib-played");
+    if (open && line) line.textContent = playedText(open);
+  }
+  // only a play noted: the piece's window stays as it is, with whatever is being edited in it
+  if (was.favorites === listsSeen.favorites && was.setlists === listsSeen.setlists) return;
   tabs();
   if (!index) return;
   if (view === "fav") return render(); // the rows themselves change
