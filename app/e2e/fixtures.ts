@@ -201,6 +201,35 @@ export async function expectOpensDriveFolder(page: Page, selector: string, piece
   await tab.close();
 }
 
+// ---- sound ----
+
+/** Hears what the page plays: the strongest pitch, in Hz, or null when it is quiet. */
+export async function listenToPage(page: Page): Promise<() => Promise<number | null>> {
+  await page.evaluate(() => {
+    const connect = AudioNode.prototype.connect as (this: AudioNode, ...a: unknown[]) => unknown;
+    const w = window as unknown as { tap?: AnalyserNode };
+    AudioNode.prototype.connect = function (this: AudioNode, ...a: unknown[]) {
+      if (a[0] === this.context.destination) {
+        w.tap ??= new AnalyserNode(this.context, { fftSize: 32768, smoothingTimeConstant: 0 });
+        connect.call(this, w.tap);
+      }
+      return connect.apply(this, a);
+    } as typeof AudioNode.prototype.connect;
+  });
+  return () =>
+    page.evaluate(() => {
+      const { tap } = window as unknown as { tap?: AnalyserNode };
+      if (!tap) return null;
+      const x = new Float32Array(tap.frequencyBinCount);
+      tap.getFloatFrequencyData(x);
+      let k = 1;
+      for (let i = 2; i < x.length - 1; i++) if (x[i] > x[k]) k = i;
+      if (x[k] < -60) return null;
+      const [a, b, c] = [x[k - 1], x[k], x[k + 1]];
+      return ((k + (0.5 * (a - c)) / (a - 2 * b + c)) * tap.context.sampleRate) / tap.fftSize;
+    });
+}
+
 // ---- moving around ----
 
 export const SCREENS = ["practice", "library", "convert", "exercises", "tuner", "settings"] as const;

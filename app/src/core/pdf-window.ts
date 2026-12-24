@@ -1,8 +1,9 @@
-/** The PDF window: reads a PDF inside Lento, over the whole screen (library pieces and example pieces). */
+/** The PDF window: reads a PDF inside Lento, over the whole screen, with a metronome and a drone in the corner. */
 import { $ } from "./app";
 import { awakeWhileOpen } from "./keep-awake";
 import { openDoc, pdfjs } from "./pdf";
 import { PdfPages } from "./pdf-pages";
+import { closePdfTools, openPdfTools } from "./pdf-tools";
 
 export interface PdfToShow {
   title: string;
@@ -33,6 +34,7 @@ export async function showPdf(p: PdfToShow): Promise<void> {
   zoomButtons();
   if (!d.open) d.showModal();
   awakeWhileOpen(d);
+  openPdfTools(p.name);
   d.onclose = close;
   try {
     const [, got] = await Promise.all([pdfjs(), p.load()]); // load pdf.js while the file downloads
@@ -66,6 +68,7 @@ function zoomButtons(): void {
 
 function close(): void {
   shown++;
+  closePdfTools();
   pages?.close();
   pages = null;
   if (url) URL.revokeObjectURL(url);
