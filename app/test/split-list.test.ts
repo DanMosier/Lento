@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptySplit, flagged, isFlagged, maySplit, mergeSplit, parseSplit, recentlyDone, sameSplit, setSplit } from "../src/convert/split-list";
+import { emptySplit, flagged, isFlagged, isSingle, maySplit, mergeSplit, parseSplit, recentlyDone, sameSplit, setSplit } from "../src/convert/split-list";
 
 describe("flag for splitting", () => {
   it("flags, marks done and unflags a PDF", () => {
@@ -61,5 +61,15 @@ describe("possible splits (Review's Hide possible splits)", () => {
     l = setSplit(l, "a", "a.pdf", "A", "done", 30);
     expect(maySplit(l, "b", "b.pdf", 3)).toBe(false); // "not one to split"
     expect(maySplit(l, "a", "a.pdf", 2)).toBe(false); // already split
+  });
+
+  it("knows one piece only once the PC has checked it, or you said so", () => {
+    let l = setSplit(emptySplit(), "a", "a.pdf", "A", "flagged", 10);
+    expect(isSingle(l, "a", "a.pdf", true)).toBe(false); // flagged by hand
+    expect(isSingle(l, "b", "b.pdf", true, 3)).toBe(false);
+    expect(isSingle(l, "c", "c.pdf", true)).toBe(true);
+    expect(isSingle(l, "c", "c.pdf")).toBe(false); // not checked yet
+    l = setSplit(l, "a", "a.pdf", "A", "off", 20);
+    expect(isSingle(l, "a", "a.pdf")).toBe(true); // "not one to split"
   });
 });

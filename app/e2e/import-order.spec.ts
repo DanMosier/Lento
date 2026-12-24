@@ -77,3 +77,36 @@ test("Convert › Review: a saved Hide possible splits is ticked when Convert op
   await page.click("#cv-tab-review");
   await expect(page.locator("#cv-rv-nosplit")).toBeChecked();
 });
+
+test("Convert › To convert: Hide possible splits leaves only PDFs checked as one piece for Select all, and is kept", async ({ page }, info) => {
+  const pdf = (id: string, title: string, extra: object) => ({ id, title, composer: "X", files: [{ name: `${id}__x.pdf`, kind: "pdf", variant: "x", ...extra }] });
+  const lib = {
+    ...LIBRARY,
+    pieces: [
+      pdf("one", "One piece", { split_checked: true }),
+      pdf("book", "Book of three", { split_checked: true, split_pieces: 3 }),
+      pdf("new", "Not checked", {}),
+      pdf("failed_book", "Failed book", { split_checked: true, split_pieces: 2, convert_failed: true }),
+      pdf("failed_one", "Failed single", { split_checked: true, convert_failed: true }),
+    ],
+  };
+  await useFakeLibrary(page, lib);
+  await openImport(page, "convert");
+  const list = page.locator("#cv-todo");
+  await expect(list.locator("li")).toHaveCount(3);
+  await page.click("#cv-all");
+  await expect(page.locator("#cv-go")).toHaveText("Queue 3 for my PC");
+  await page.check("#cv-nosplit"); // the hidden ones lose their tick
+  await expect(list.locator("li")).toHaveCount(1);
+  await expect(page.locator("#cv-go")).toHaveText("Queue 1 for my PC");
+  await page.click("#cv-none");
+  await page.click("#cv-all");
+  await expect(page.locator("#cv-go")).toHaveText("Queue 1 for my PC");
+  await expect(list).toContainText("One piece");
+  await expect(page.locator("#cv-failed li")).toHaveCount(1);
+  await expect(page.locator("#cv-counts")).toContainText("2 possible splits hidden · 1 not checked for splits yet, hidden");
+  if (SHOTS) await page.screenshot({ path: shot("3-to-convert-hidden", info.project.name) });
+  expect(await page.evaluate(() => localStorage.getItem("lento.import.nosplit.convert"))).toBe("true");
+  await page.uncheck("#cv-nosplit");
+  await expect(list.locator("li")).toHaveCount(3);
+});
