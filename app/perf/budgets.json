@@ -1,9 +1,10 @@
 {
   "startup-js-kb": 20,
-  "all-js-kb": 726,
+  "all-js-kb": 730,
   "soundfont-js-kb": 350,
   "claude-js-kb": 100,
-  "practice-beta-js-kb": 67,
+  "practice-beta-js-kb": 42,
+  "pdf-overlay-js-kb": 30,
   "play-live-js-kb": 48,
   "startup-ms": 600,
   "tab-switch-ms": 100,

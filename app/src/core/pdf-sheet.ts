@@ -1,14 +1,14 @@
 /**
- * Practice's PDF view: the piece's own PDF in place of the drawn notes, with the bar that is playing highlighted on it.
- * The sound, tempo, loops and recording all still come from the MusicXML; this only shows where they are on the page.
- * Loaded the first time a PDF is shown.
+ * A score's own PDF in place of its drawn notes, with the bar that is playing highlighted on it and, if wanted, the
+ * MusicXML's notes over the print. The sound and everything else still come from the MusicXML; this only shows where it is
+ * on the page. Used by the alpha practice screen and by Both in the Review window; loaded the first time either shows a PDF.
  */
-import { measureAt } from "../core/tap";
-import { openDoc, type PdfDoc } from "../core/pdf";
-import { PdfPages } from "../core/pdf-pages";
+import { measureAt } from "./tap";
+import { openDoc, type PdfDoc } from "./pdf";
+import { PdfPages } from "./pdf-pages";
 import type { BarPlace } from "./pdf-follow/match";
 import type { PageNotes } from "./pdf-follow/match-all";
-import { readPdf } from "./pdf-follow/read-bars";
+import { PageReader, type Stretch } from "./pdf-follow/read-bars";
 import { scoreBars } from "./pdf-follow/score-bars";
 import { scoreNotes } from "./pdf-follow/score-notes";
 import { noteDrawing } from "./note-overlay";
@@ -51,6 +51,7 @@ export interface PdfSource {
   data?: ArrayBuffer;
   places?: (BarPlace | null)[];
   notes?: PageNotes[]; // by page
+  kept?: (page: number) => Stretch[]; // where the music is, when only a part of the PDF was converted
 }
 
 export interface PdfScore {
@@ -67,39 +68,74 @@ export class PdfSheet {
   private beat: number | null = null;
   private notes: PageNotes[] | null = null;
   private withNotes = false;
+  private reader: PageReader | null = null;
+  private from: PdfSource | null = null;
+  private turn = 0; // bumped by each new version of the score, so a match of an earlier one can't replace it
 
-  /** `say` tells the player how it's going; `covered` is how much of the top of the screen the controls take. */
-  constructor(private box: HTMLElement, private score: PdfScore, private say: (text: string) => void, private covered: () => number) {}
+  /**
+   * `say` tells the player how it's going; `covered` is how much of the top of the screen the controls take. With `scrolls`,
+   * the box scrolls by itself instead of being part of the page. With `changes`, the score may change (see rescore), so
+   * what was read of the pages is kept in memory until close().
+   */
+  constructor(private box: HTMLElement, private score: PdfScore, private say: (text: string) => void, private covered: () => number, private how: { scrolls?: boolean; changes?: boolean } = {}) {}
 
   async open(from: PdfSource): Promise<void> {
     from.data ??= await from.load();
     if (this.closed) return;
     const doc = await openDoc(new Uint8Array(from.data.slice(0))); // pdf.js takes over what it is given
     if (this.closed) return void doc.loadingTask.destroy();
-    this.pages = new PdfPages(this.box, doc, null, this.covered);
+    this.pages = new PdfPages(this.box, doc, this.how.scrolls ? this.box : null, this.covered);
     await this.pages.show();
-    if (!this.closed) void this.find(doc, from);
+    if (this.closed) return;
+    this.from = from;
+    if (from.places && from.notes) {
+      this.gotBars(from.places);
+      this.gotNotes(from.notes);
+    } else {
+      this.reader = new PageReader(doc, from.kept);
+      void this.find();
+    }
   }
 
-  private async find(doc: PdfDoc, from: PdfSource): Promise<void> {
-    const onBars = (places: (BarPlace | null)[]) => {
-      this.places = from.places = places;
-      this.box.dataset.bars = String(places.filter(Boolean).length);
-      this.report();
-      if (this.beat !== null) this.show(this.beat);
-    };
+  /** The score has changed: its bars and notes are matched to the pages again, which needn't be read again. */
+  rescore(score: PdfScore): void {
+    this.score = score;
+    if (!this.reader) return; // not open yet: it starts with this one
+    this.turn++;
+    void this.find();
+  }
+
+  private async find(): Promise<void> {
+    const { reader, turn, from } = this;
+    if (!reader || !from) return;
+    const old = () => this.closed || turn !== this.turn;
     try {
-      if (from.places && from.notes) onBars(from.places);
-      else {
-        this.say("Finding the bars on the PDF…");
-        from.notes = (await readPdf(doc, scoreBars(this.score.doc), await scoreNotes(this.score.doc), () => this.closed, onBars)) ?? undefined;
+      this.say(`Finding the bars on the PDF…${this.box.children.length > 15 ? " A long full score can take a minute." : ""}`);
+      const { doc } = this.score;
+      const notes = await reader.match(scoreBars(doc), await scoreNotes(doc), old, (places) => this.gotBars((from.places = places)));
+      if (old() || !notes) return;
+      this.gotNotes((from.notes = notes));
+      if (!this.how.changes) {
+        reader.close();
+        this.reader = null;
       }
-      if (this.closed || !from.notes) return;
-      this.notes = from.notes;
-      if (this.withNotes) this.drawNotes();
     } catch (e) {
-      if (!this.closed) this.say(`Couldn't find the bars on the PDF: ${(e as Error).message}`);
+      if (!old()) this.say(`Couldn't find the bars on the PDF: ${(e as Error).message}`);
     }
+  }
+
+  private gotBars(places: (BarPlace | null)[]): void {
+    this.places = places;
+    this.notes = null;
+    this.box.dataset.bars = String(places.filter(Boolean).length);
+    this.report();
+    if (this.beat !== null) this.show(this.beat);
+  }
+
+  private gotNotes(notes: PageNotes[]): void {
+    this.notes = notes;
+    this.box.querySelectorAll(".pdf-notes").forEach((n) => n.remove());
+    if (this.withNotes) this.drawNotes();
   }
 
   private report(): void {
@@ -139,9 +175,9 @@ export class PdfSheet {
   private drawNotes(): void {
     if (!this.box.querySelector(".pdf-notes"))
       this.notes?.forEach((on, i) => {
-        const page = this.box.children[i];
-        const r = page.getBoundingClientRect();
-        if (on.spots.length) page.append(noteDrawing(on, r.width / Math.max(1, r.height)));
+        const page = this.box.children[i] as HTMLElement;
+        const [w, h] = page.style.aspectRatio.split("/").map(Number); // not measured: the pages may be out of sight just now
+        if (on.spots.length) page.append(noteDrawing(on, w / h));
       });
     this.report();
   }
@@ -178,6 +214,7 @@ export class PdfSheet {
 
   close(): void {
     this.closed = true;
+    this.reader?.close();
     this.pages?.close();
     this.box.classList.remove("with-notes");
     delete this.box.dataset.bars;

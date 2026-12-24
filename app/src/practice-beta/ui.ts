@@ -36,7 +36,7 @@ import { setUpFloatPlay } from "./float-play";
 import { guardRenderer, skippedNote } from "../core/osmd-safety";
 import { beatAt, beatPlaces, measureAt, tapPlay, type BeatPlace, type TapPlay } from "../core/tap";
 import { restCounts } from "./rests";
-import type { PdfSheet, PdfSource } from "./pdf-sheet";
+import type { PdfSheet, PdfSource } from "../core/pdf-sheet";
 import { applyView, CLEF_LABELS, cleanView, isPlain, MAX_TRANSPOSE, PLAIN_VIEW, transposeLabel, type ClefChoice, type ScoreView } from "./view";
 
 const ui = {
@@ -691,7 +691,7 @@ async function openPdfView(): Promise<void> {
   let mine: PdfSheet | null = null;
   pdfNote.textContent = "Loading the PDF…";
   try {
-    const { PdfSheet } = await import("./pdf-sheet");
+    const { PdfSheet } = await import("../core/pdf-sheet");
     if (from !== pdfFrom || s !== score || pdfSheet) return;
     mine = pdfSheet = new PdfSheet($("pdf-pages"), { doc, starts: s.measureStarts, end: s.totalBeats }, (text) => (pdfNote.textContent = text), controlsCover);
     ui.view.classList.add("pdf-mode");

@@ -104,3 +104,12 @@ export function describeCrop(spans: CropSpan[], pages: number): string {
     (part.length ? ` (part of page${part.length > 1 ? "s" : ""} ${ranges(part)})` : "")
   );
 }
+
+/** The stretches of a page that are kept, from the top down, in fractions of its height. */
+export function keptOn(spans: CropSpan[], page: number): [top: number, bottom: number][] {
+  return spans
+    .filter((s) => page >= s.start && page <= s.end)
+    .map((s): [number, number] => [page === s.start ? s.startY : 0, page === s.end ? s.endY : 1])
+    .filter(([top, bottom]) => bottom > top)
+    .sort((a, b) => a[0] - b[0]);
+}

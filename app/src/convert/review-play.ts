@@ -75,6 +75,11 @@ export function stop(): void {
   player?.stop();
 }
 
+/** The beat being heard now, counted from the start of the score, or null when not playing. */
+export function nowBeat(): number | null {
+  return player?.playing ? player.currentBeat() : null;
+}
+
 /** The measure being heard now (its number as printed), or null when not playing. */
 export function nowMeasure(): string | null {
   const beat = player?.currentBeat() ?? null;
