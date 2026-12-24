@@ -8,16 +8,6 @@ const logs = (page: Page) => page.evaluate(() => (window as unknown as { __logs?
 
 async function openLibraryPiece(page: Page): Promise<void> {
   await openScreen(page, "practice");
-  // the stand-in library was replaced by the reload: put its log back
-  await page.evaluate(async () => {
-    const path = "/src/core/library/library.ts";
-    const { DriveLibrary } = await import(/* @vite-ignore */ path);
-    DriveLibrary.prototype.writeLog = async (id: string | null, name: (p: boolean) => string, merge: (o: string) => string) => {
-      const w = window as unknown as { __logs?: Record<string, string> };
-      const key = `${id ?? ""}/${name(!!id)}`;
-      w.__logs = { ...w.__logs, [key]: merge(w.__logs?.[key] ?? "") };
-    };
-  });
   await page.evaluate(async (xml) => {
     const path = "/src/core/app.ts";
     const { requestOpenScore } = await import(/* @vite-ignore */ path);
@@ -27,10 +17,16 @@ async function openLibraryPiece(page: Page): Promise<void> {
   await expect(page.locator("#loading")).toBeHidden();
 }
 
+const asked: string[] = []; // calls to the real Google: there should be none
+test.afterEach(() => expect(asked.splice(0)).toEqual([]));
 test.beforeEach(async ({ page }) => {
-  // signed in to the library, as after opening it
-  await page.addInitScript(() => localStorage.setItem("lento.library.auth", JSON.stringify({ clientId: "x", token: "t", expires: Date.now() + 3_000_000 })));
-  await page.reload();
+  // signed in to the library, as after opening it. No reload: that would drop the stand-in library, and the app would
+  // ask the real Google, whose sign-in window puts this page in the background, where nothing is drawn
+  await page.evaluate(() => localStorage.setItem("lento.library.auth", JSON.stringify({ clientId: "x", token: "t", expires: Date.now() + 3_000_000 })));
+  await page.route(/googleapis\.com|accounts\.google\.com/, (r) => {
+    asked.push(r.request().url());
+    return r.abort();
+  });
 });
 
 test("a checked recording goes in the open score's practice log, with its percent and feedback", async ({ page }) => {
