@@ -304,3 +304,19 @@ test("tapping a note while it plays pauses there, and the floating button carrie
   await expect(page.locator("#play")).toHaveText("Play");
   await expect(float).toBeHidden();
 });
+
+test("the cursor waits in an empty bar whose rest the file hides, not on the next note", async ({ page }) => {
+  const notes = ["C", "D", "E", "F"].map((s) => `<note><pitch><step>${s}</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>`).join("");
+  const hidden = '<note print-object="no"><rest/><duration>4</duration><voice>1</voice></note>';
+  const start = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>";
+  const bars = [start + notes, hidden, notes].map((b, i) => `<measure number="${i + 1}">${b}</measure>`).join("");
+  await openScoreFile(page, `<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Cello</part-name></score-part></part-list><part id="P1">${bars}</part></score-partwise>`);
+  await scoreReady(page);
+  const left = (e: Element) => e.getBoundingClientRect().left;
+  const [before, after] = await page.locator("#sheet .vf-stavenote").evaluateAll((all) => [3, 4].map((i) => all.filter((n) => n.querySelector(".vf-stem"))[i].getBoundingClientRect().left));
+  await page.selectOption("#from", { index: 1 });
+  await page.click("#play");
+  const cursor = page.locator('#sheet img[id^="cursorImg"]');
+  await expect.poll(() => cursor.evaluate(left)).toBeGreaterThan(before);
+  expect(await cursor.evaluate(left)).toBeLessThan(after - 15); // the cursor is a little wider than a note
+});

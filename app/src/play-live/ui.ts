@@ -188,6 +188,7 @@ function fitPage(sheet: OpenSheetMusicDisplay): void {
 function layOut(sheet: OpenSheetMusicDisplay, name: string): void {
   const t = performance.now();
   timed(name, () => sheet.render());
+  sheet.cursor.SkipInvisibleNotes = false; // some files hide the rest in an empty bar: the cursor waits there, not on the next note
   layoutMs = performance.now() - t;
   showFitOffer();
 }
