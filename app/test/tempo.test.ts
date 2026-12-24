@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scaleTempos } from "../src/core/tempo";
+import { bpmLimits, scaleTempos, speedFor } from "../src/core/tempo";
 import { parseScore, partXml } from "../src/core/score";
 
 const n = `<note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><type>whole</type></note>`;
@@ -100,5 +100,22 @@ describe("tempo marks from every part", () => {
     const d = doc(`${head}${p1}</score-partwise>`);
     scaleTempos(d, 2, 60);
     expect(parseScore(d, "P1").tempos).toEqual([[0, 120]]);
+  });
+});
+
+describe("choosing a speed in beats a minute", () => {
+  it("is the share of the written tempo", () => {
+    expect(speedFor("54", 90)).toBeCloseTo(0.6);
+    expect(speedFor(90, 90)).toBe(1);
+  });
+  it("counts the written tempo as shown, rounded, as exactly as written", () => expect(speedFor(73, 72.6)).toBe(1));
+  it("stays within 10% to 200%, on whole beats", () => {
+    expect(bpmLimits(72)).toEqual({ min: 8, max: 144 });
+    expect(speedFor(500, 72)).toBe(2);
+    expect(speedFor(1, 72)).toBeCloseTo(8 / 72);
+  });
+  it("is null for something that isn't a number", () => {
+    expect(speedFor("", 72)).toBeNull();
+    expect(speedFor("fast", 72)).toBeNull();
   });
 });

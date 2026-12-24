@@ -13,8 +13,9 @@ test.beforeEach(async ({ page }) => {
 
 test("follows along on the original PDF, and Practice is as it was when you come back", async ({ page }) => {
   await page.selectOption("#from", { index: 4 });
-  await expect(page.locator("#tempo")).toHaveValue("100"); // every piece opens at its own speed
-  await page.locator("#tempo").fill("80");
+  await expect(page.locator("#tempo-out")).toHaveText("as written"); // every piece opens at its own speed
+  await page.click("#tempo-slower");
+  await expect(page.locator("#tempo-out")).toContainText("% of ");
   const before = await settings(page);
   await page.click("#beta-btn");
   await expect(page.locator("#view-practice-beta")).toBeVisible();
@@ -54,7 +55,7 @@ test("follows along on the original PDF, and Practice is as it was when you come
   await expect(page.locator("#view-practice")).toBeVisible();
   await expect(page.locator("#sheet svg").first()).toBeVisible();
   await expect(page.locator("#from")).toHaveValue("4");
-  await expect(page.locator("#tempo")).toHaveValue("100"); // and again coming back
+  await expect(page.locator("#tempo-out")).toHaveText("as written"); // and again coming back
   await expect(page.locator("#transpose")).toHaveValue("0");
   expect(await settings(page)).toEqual(before); // nothing the beta did changed Practice's settings
 });

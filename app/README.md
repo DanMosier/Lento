@@ -11,6 +11,8 @@ the PC and Drive, read [How Lento works](../docs/how-it-works.md) first.
 count-in and a metronome (whole notes down to 16ths) and a moving cursor that can allow for headphone delay, record yourself, and see every note colored by intonation and
 timing, judged as strictly as you choose (pitch and timing separately: a preset, or Custom for your own windows set in
 Settings, such as ±15 cents and ±80 ms).
+**Tempo** is in quarter notes a minute where the chosen measures start: type it, or step it with − and +. Beside it is
+how that compares with the written tempo (10% to 200%); tempo changes later in the piece keep their proportions.
 **Fermatas and caesuras** have no length in MusicXML, so playback holds a fermata 2× as long and pauses 1 beat at a
 caesura (half that at a breath mark) by default; both are set in Settings. The cursor and the check of a recording
 follow the same timing, and a score that writes its own slower tempo for a fermata plays as written.
@@ -33,7 +35,7 @@ tune and on time, without falling behind) raises the tempo a step toward the tar
 row step it back. After each pass a results card shows the percent right, the kinds of mistakes and the measures that
 need work, for 10 seconds or as long as you choose, and the notes on the score take the color of their result. The score
 is right notes ÷ notes checked, where right means in tune or slightly off, and on time. **Times at each speed** asks for that many clean passes before the
-tempo goes up (they needn't be in a row). Every piece opens at 100% tempo. It remembers the fastest clean pass for each passage. Untick **Listen and
+tempo goes up (they needn't be in a row). Every piece opens at its written tempo. It remembers the fastest clean pass for each passage. Untick **Listen and
 score each pass** to just play along: the microphone stays off and the tempo goes up every time.
 **Marks** add fingerings, bowings (down and up bow), string numbers, lifts, circles and short notes on top of the
 score: pick a mark and tap notes (tap again to take it off). Marks belong to notes, not page positions, so they
