@@ -1,5 +1,5 @@
 /** Library: search, filters, a piece's window, favorites, setlists. */
-import { expectOpensDriveFolder, openScreen, scoreReady, test, expect } from "./fixtures";
+import { expectNothingBlocking, listenToPage, expectOpensDriveFolder, openScreen, scoreReady, test, expect } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await openScreen(page, "library");
@@ -293,6 +293,49 @@ test("a piece's PDF opens inside Lento, with or without MusicXML", async ({ page
   await pdf.getByRole("button", { name: "Close the PDF" }).click();
   await expect(pdf).toBeHidden();
   await expect(page.locator("#lib-detail")).toBeVisible(); // back where it was opened
+});
+
+test("a PDF has a metronome and a drone in the corner, which stop when it closes", async ({ page }) => {
+  const heard = await listenToPage(page);
+  const pdf = page.locator("#pdf-window");
+  const open = async () => {
+    await page.locator("#lib-detail").getByRole("button", { name: "PDF", exact: true }).click();
+    await expect(pdf.locator(".pdf-page")).toHaveCount(3, { timeout: 15_000 });
+  };
+  await page.locator(".lib-body .lib-row", { hasText: "Elgar Salut" }).click();
+  await open();
+  const metronome = pdf.getByRole("button", { name: /^Metronome, / });
+  const drone = pdf.getByRole("button", { name: /^Drone, / });
+  const settings = pdf.getByRole("button", { name: "Metronome and drone settings" });
+  await expect(drone).toHaveAccessibleName("Drone, A4");
+
+  await settings.click();
+  await pdf.getByLabel("Beats a minute", { exact: true }).fill("96");
+  await pdf.getByLabel("Beats in a bar").selectOption("3");
+  await pdf.getByRole("button", { name: "Faster" }).click();
+  await expect(metronome).toHaveAccessibleName("Metronome, 97 beats a minute");
+  await pdf.getByLabel("Instrument").selectOption("clarinet");
+  await expectNothingBlocking(page, "PDF window with the metronome and drone settings open");
+  await settings.click();
+  await expect(pdf.locator("#pdf-tools-panel")).toBeHidden();
+
+  await drone.click();
+  await expect(drone).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => Math.abs(1200 * Math.log2(((await heard()) ?? 1) / 440)), { timeout: 15_000 }).toBeLessThan(12);
+  await drone.click();
+  await expect.poll(heard).toBeNull();
+  await metronome.click();
+  await expect(metronome).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await heard()) ?? 0).toBeGreaterThan(2500); // clicks are far above the drone
+  await drone.click(); // both at once
+
+  await pdf.getByRole("button", { name: "Close the PDF" }).click();
+  await expect.poll(heard).toBeNull();
+  await open();
+  await expect(metronome).toHaveAttribute("aria-pressed", "false");
+  await expect(drone).toHaveAttribute("aria-pressed", "false");
+  await expect(metronome).toHaveAccessibleName("Metronome, 97 beats a minute"); // this PDF's own tempo is kept
+  await expect(pdf.getByRole("combobox", { name: "Beats in a bar", includeHidden: true })).toHaveValue("3");
 });
 
 test("a PDF that doesn't fit the score still shows in the beta practice screen, and says it can't follow", async ({ page }) => {

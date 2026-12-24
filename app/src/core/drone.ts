@@ -2,9 +2,9 @@
  * The drone: one steady note to play against, from any symphonic instrument. It uses the same sounds as playback:
  * your own SoundFont or MIDI output when Settings has one chosen, otherwise the app's recorded instruments.
  */
-import type { SoundBank } from "../core/sounds";
-import { soundQuality } from "../core/sounds";
-import { midiSupported, soundFontInfo } from "../core/user-sounds";
+import type { SoundBank } from "./sounds";
+import { soundQuality } from "./sounds";
+import { midiSupported, soundFontInfo } from "./user-sounds";
 
 export interface DroneInstrument {
   id: string;

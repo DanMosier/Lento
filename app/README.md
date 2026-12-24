@@ -87,6 +87,10 @@ to start with), and a drone in its own box: pick an instrument, a note and an oc
 (numbered as on a piano) and it holds that note, in tune with the tuner's A, until you stop it. It plays the app's recorded
 instruments, or every symphonic instrument in your own SoundFont when Settings uses one.
 
+**PDFs without a MusicXML:** the PDF window (Library, a piece's **PDF** button) has a metronome and a drone at the bottom
+right. Tap one to start or stop it; the small button beside them sets the tempo (typed, − and +, or tapped), the beats in a
+bar and the drone's note. Each PDF keeps its own tempo and beats on the device; the drone is the Tuner's.
+
 It installs as an app (PWA), works offline, and keeps everything on the device.
 
 ```bash
@@ -134,6 +138,8 @@ screen. Features never import each other.
   `library/` (the Google Drive library: `model.ts`, `drive.ts`, `library.ts`, `auth.ts`, and `connection.ts`, the one
   connection Library, Convert and Settings share).
 - `src/core/pdf-pages.ts` and `pdf-window.ts` show a PDF inside Lento (each page drawn as it comes near the screen).
+  `pdf-tools.ts` is the metronome and drone in its corner, built on `metronome.ts`, `click.ts` (the click Practice uses too),
+  `drone.ts` (the drone and its instruments) and `drone-menu.ts` (its menus and button, shared with the Tuner).
 - `src/practice-beta/` the alpha practice screen (called beta at first, so its code and saved settings say that), opened by **Open in new practice screen (alpha)** on a score open in
   Practice. It is a copy of `src/practice/`, on purpose: the two share nothing but `core/`, so work on one can't break
   the other. Its markup is `view.html` and its settings are kept apart (`dom.ts`); it never writes to the library. It
@@ -165,7 +171,7 @@ screen. Features never import each other.
   patterns; add one to `PATTERNS` and `planned()`), `catalog.ts` (the menu of types and
   keys), `ui.ts`. Ported from the Python generators (`lento_library/exercises.py` writes the same Galamian days on the PC);
   unit tests in `test/exercises.test.ts` make every exercise in every key and check every bar adds up.
-- `src/tuner/` Tuner: `tuner.ts` (listening), `drone.ts` (the drone and its instruments). `src/settings/` Settings (library connection, tuning, headphone delay, judging windows, sounds).
+- `src/tuner/` Tuner: `tuner.ts` (listening) and its screen; the drone is in `core/`. `src/settings/` Settings (library connection, tuning, headphone delay, judging windows, sounds).
 - `src/main.ts` the shell. Each feature's code loads the first time its screen opens (or, for Practice, when the
   Library sends it a score), so the app starts with about 2 KB of script however many features there are. To add a
   feature, add a folder, a home card, a view in `index.html` and a line in `LOAD` in `main.ts`.
