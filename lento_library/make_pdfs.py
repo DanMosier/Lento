@@ -5,7 +5,8 @@ Which program draws the PDF, best first:
    --musescore, or set LENTO_MUSESCORE).
 2. Verovio (a free music engraver, installed with Lento) draws the pages, and Microsoft Edge or Google Chrome,
    run hidden, prints them to PDF (set LENTO_BROWSER to use another Chromium-based browser).
-If neither works, nothing is made, and the log says what to install.
+If neither works, nothing is made, and the log says what to install. A score MuseScore can't draw is tried once more on
+its own (one that crashes MuseScore takes the rest of its batch with it), then with Verovio.
 
 Rules it keeps:
 - It never overwrites a PDF it didn't make. A new PDF is written beside the MusicXML as <same name>.pdf only if no
@@ -18,7 +19,8 @@ Rules it keeps:
 - When the MusicXML changes later (a fix from the Review window, a new exercise), the PDF is made again, but only if
   the PDF is still exactly the one it made. A PDF replaced by hand is left alone.
 - Pieces with a MuseScore file (.mscz/.mscx) are skipped: MuseScore's own export makes their PDF.
-- A MusicXML that fails is noted in requests/_make_pdfs.json and not tried again until it changes.
+- A MusicXML that fails is noted in requests/_make_pdfs.json and not tried again until it changes, or until Lento gets
+  better at drawing them (RECIPE).
 
 The PC watcher does this on its own while idle, a few files at a time (see watch.py). By hand:
 
@@ -48,6 +50,7 @@ from lento_library.library import (COLUMNS, KINDS, MUSESCORE, RENDERED_SUFFIX, R
                                    is_piece_name, read_rendered, variant_of)
 
 STATE_FILE = "_make_pdfs.json"  # in requests/: MusicXML that failed, so it isn't tried again until it changes
+RECIPE = 2  # raised when the way PDFs are made improves: scores that failed before are tried again
 BUDGET = 20.0  # seconds of work per look, like the watcher's other background jobs
 MUSESCORE_BATCH = 4  # files per MuseScore run: it is slow to start, but one run shouldn't hold the watcher long
 XML_ORDER = (".musicxml", ".mxl", ".xml")  # when a piece has two MusicXML files of the same name, the first is used
@@ -122,7 +125,7 @@ def todo(lib: Library, only: list[str] | None = None, state: dict | None = None)
             if xs[0] == 0:
                 continue  # Google Drive still downloading it
             f = failed.get(key(xml))
-            if isinstance(f, dict) and f.get("musicxml") == xs:
+            if isinstance(f, dict) and f.get("musicxml") == xs and f.get("recipe") == RECIPE:
                 continue  # failed last time and hasn't changed
             pdf = folder / f"{xml.stem}.pdf"
             if f"{stem}.pdf" not in names:
@@ -180,9 +183,11 @@ def musescore_pdfs(exe: str, jobs: list[tuple[Path, Path]], timeout: float | Non
     """Runs MuseScore once for several (MusicXML, PDF to write) pairs. Returns the MusicXML that failed, with why."""
     with tempfile.TemporaryDirectory(prefix="lento_pdf_ms_") as tmp:
         jf = Path(tmp) / "job.json"
-        jf.write_text(json.dumps([{"in": str(x.resolve()), "out": [str(out)]} for x, out in jobs]), encoding="utf-8")
+        jf.write_text(json.dumps([{"in": str(_readable(x, Path(tmp) / str(i))), "out": [str(out)]} for i, (x, out) in enumerate(jobs)]),
+                      encoding="utf-8")
         try:
-            subprocess.run([exe, "-j", str(jf)], check=False, timeout=timeout or 90 + 60 * len(jobs),
+            # -f: draw a score even when a bar's notes don't add up to its time signature (common in downloaded scores)
+            subprocess.run([exe, "-f", "-j", str(jf)], check=False, timeout=timeout or 90 + 60 * len(jobs),
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
                            creationflags=NO_WINDOW)
         except subprocess.TimeoutExpired:
@@ -190,6 +195,22 @@ def musescore_pdfs(exe: str, jobs: list[tuple[Path, Path]], timeout: float | Non
         except OSError as e:
             return {x: f"couldn't start MuseScore: {e}" for x, _ in jobs}
     return {x: "MuseScore made no PDF" for x, out in jobs if not _pdf_ok(out)}
+
+
+def _readable(xml: Path, folder: Path) -> Path:
+    """The MusicXML, or a copy in `folder` whose name says what it is: MuseScore goes by the extension, and stops to
+    ask a question nobody sees when a .mxl isn't zipped (or a .musicxml is)."""
+    try:
+        with xml.open("rb") as f:
+            zipped = f.read(2) == b"PK"
+        if zipped == (xml.suffix.lower() == ".mxl"):
+            return xml.resolve()
+        folder.mkdir()
+        copy = folder / f"{xml.stem}{'.mxl' if zipped else '.musicxml'}"
+        shutil.copyfile(xml, copy)
+        return copy
+    except OSError:
+        return xml.resolve()
 
 
 def _pdf_ok(path: Path) -> bool:
@@ -433,6 +454,11 @@ def run(lib: Library, budget_s: float | None = BUDGET, stop: Callable[[], bool] 
         n["why"], n["left"] = how, len(items)
         return n
 
+    second = None  # the browser Verovio prints with, for scores MuseScore can't draw
+    if maker == "musescore" and engine == "auto":
+        other, browser = find_maker(engine="verovio")
+        second = browser if other else None
+
     def out_of_time() -> bool:
         return (stop is not None and stop()) or (budget_s is not None and time.monotonic() - started >= budget_s)
 
@@ -445,6 +471,10 @@ def run(lib: Library, budget_s: float | None = BUDGET, stop: Callable[[], bool] 
             outs = {xml: work / f"{i - len(batch) + j}_{xml.stem}.pdf" for j, (xml, _, _) in enumerate(batch)}
             if maker == "musescore":
                 errors = musescore_pdfs(how, [(x, outs[x]) for x, _, _ in batch])
+                if len(batch) > 1:
+                    for x in list(errors):
+                        del errors[x]
+                        errors.update(musescore_pdfs(how, [(x, outs[x])]))
             else:
                 errors = {}
                 for x, _, _ in batch:
@@ -454,7 +484,13 @@ def run(lib: Library, budget_s: float | None = BUDGET, stop: Callable[[], bool] 
                         errors[x] = str(e) or type(e).__name__
             for xml, pdf, refresh in batch:
                 k = key(xml)
-                err = errors.get(xml)
+                err, by = errors.get(xml), maker
+                if err and second:
+                    try:
+                        verovio_pdf(second, xml, outs[xml])
+                        err, by = None, "verovio"
+                    except Exception as e:
+                        err = f"{err}; Verovio: {e or type(e).__name__}"
                 if not err:
                     try:
                         rec = read_rendered(pdf) if refresh else None
@@ -463,14 +499,14 @@ def run(lib: Library, budget_s: float | None = BUDGET, stop: Callable[[], bool] 
                         if not ok:
                             say(f"made PDF: {k}: left alone, a PDF of that name is there that Lento didn't make")
                             continue
-                        write_record(pdf, xml, maker)
-                        catalog_row(lib, pdf, maker)
+                        write_record(pdf, xml, by)
+                        catalog_row(lib, pdf, by)
                     except OSError as e:
                         err = f"couldn't save the PDF: {e}"
                 if err:
                     n["failed"] += 1
                     try:
-                        state["files"][k] = {"musicxml": stamp(xml), "error": err[:300], "by": maker,
+                        state["files"][k] = {"musicxml": stamp(xml), "error": err[:300], "by": maker, "recipe": RECIPE,
                                              "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
                     except OSError:
                         pass
@@ -479,7 +515,7 @@ def run(lib: Library, budget_s: float | None = BUDGET, stop: Callable[[], bool] 
                     state["files"].pop(k, None)
                     n["refreshed" if refresh else "made"] += 1
                     say(f"made PDF: {pdf.parent.name}/{pdf.name}" + (" again (its MusicXML changed)" if refresh else "")
-                        + f" with {'MuseScore' if maker == 'musescore' else 'Verovio'}")
+                        + f" with {'MuseScore' if by == 'musescore' else 'Verovio'}")
     n["left"] = len(items) - i
     state["at"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     state["maker"] = maker
