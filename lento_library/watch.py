@@ -1709,7 +1709,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                     from lento_library import rejected
 
                     with locked("moving rejected MusicXML to Deleted"):
-                        res = rejected.apply(lib)  # MusicXML rejected in Review: to Deleted (recoverable), the PDF stays
+                        res = rejected.apply(lib)  # MusicXML rejected in Review: to Deleted (recoverable), a scanned PDF stays
                     if res["moved"] or res["problems"]:
                         print(f"rejected: {res['message']}", flush=True)
                     if res["moved"]:

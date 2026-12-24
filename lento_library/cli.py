@@ -44,7 +44,7 @@
       --apply moves what that list holds to "Deleted (recoverable)"; --undo puts it back.
 
   lento-library rejected [--apply | --undo] [--root FOLDER]
-      MusicXML rejected in Import › Convert › Review. Lists what goes to "Deleted (recoverable)" (the PDF stays);
+      MusicXML rejected in Import › Convert › Review. Lists what goes to "Deleted (recoverable)" (the PDF stays, unless Lento made it from that MusicXML);
       the watcher moves them by itself; --apply moves them now; --undo puts back all it moved.
 
   lento-library organize plan | status | apply BATCH | undo BATCH [--root FOLDER]

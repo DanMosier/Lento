@@ -116,6 +116,8 @@ Windows PC) or Chrome prints them to PDF, hidden. Nothing to set up.
 - If the MusicXML changes later (a fix from the Review window, an exercise written again), the PDF is made again, but
   only if it is still exactly the PDF Lento made. Replace it with your own PDF and Lento leaves it alone from then on
   (delete the `.rendered.json` too if you like).
+- Deleting or rejecting the MusicXML takes the PDF Lento made from it along to "Deleted (recoverable)", and undo brings
+  both back. A scan, or a PDF you put in its place, stays.
 - Pieces with a MuseScore file are skipped: MuseScore's export makes their PDF.
 - A MusicXML that can't be drawn is listed in `requests/_make_pdfs.json` with the reason, and tried again only once it
   changes. The watcher log (Settings) shows a `made PDF:` line for each PDF.

@@ -4,10 +4,11 @@ A rejected MusicXML is one with a Review verdict {"status": "rejected"} beside i
 the app, see app/src/convert/verdict.ts). The PC watcher moves each one, with the files that describe it (its
 fixes, earlier copies, quality report, verdict and source record: originals.musicxml_files), into
 "Deleted (recoverable)/<piece_id>/", the same place and the same way as Library › piece › Edit's "Delete MusicXML".
-Nothing is erased, and the PDF always stays where it is, so the piece can be converted again.
+Nothing is erased, and the PDF stays where it is, so the piece can be converted again. Only a PDF that Lento made from
+that MusicXML goes with it: there is nothing in it to convert.
 
 Never moved:
-    - a PDF, or a PDF's own records (x.import.json, x.rendered.json, x.crop.json);
+    - a scanned PDF, or its own records (x.import.json, x.crop.json);
     - anything outside pieces/ (corrections/, "Originals (pre-split)", "Deleted (recoverable)", _cleaned/...);
     - a MusicXML exported from a MuseScore file beside it (the export would come straight back; it is listed instead);
     - a MusicXML rejected less than GRACE ago, or one with a convert request waiting (Reconvert in the Review tab
@@ -83,14 +84,14 @@ def plan(lib: Library, now: datetime.datetime | None = None, grace: float = GRAC
             base = {"piece_id": folder.name, "pdf_stays": pdf.name if pdf.is_file() else "",
                     "rejected_at": at.isoformat(timespec="seconds") if at else ""}
             notes = []
-            if pdf.is_file() and (folder / f"{stem}.rendered.json").is_file():
-                notes.append("the PDF was made from this MusicXML; it stays")
             if not pdf.is_file() and not any(p.suffix.lower() == ".pdf" for p in folder.iterdir()):
                 notes.append("no PDF in this piece: the piece leaves the library with it")
             for i, xml in enumerate(xmls):
                 files = [p.name for p in originals.musicxml_files(xml)] if i == len(xmls) - 1 else \
                     [p.name for p in originals.own_files(xml)]
                 entry = {**base, "musicxml": xml.name, "files": files, "action": "move", "note": "; ".join(notes)}
+                if pdf.name in files:
+                    entry.update(pdf_stays="", note="the PDF was made from this MusicXML and goes with it")
                 if keep.get(f"{folder.name}/{xml.name}") == base["rejected_at"]:
                     entry.update(action="skip", note="put back by undo; stays until it is rejected again")
                 elif any((folder / f"{stem}{e}").is_file() for e in MUSESCORE):

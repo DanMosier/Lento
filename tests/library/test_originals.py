@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from lento_library import cli, organize, originals, split_scan
+from lento_library import cli, make_pdfs, organize, originals, split_scan
 from lento_library.library import REQUESTS, Library
 from test_library import make_library
 
@@ -165,6 +165,40 @@ def test_deleting_a_musicxml_from_the_library_leaves_its_pdf(tmp_path: Path) -> 
     (tmp_path / REQUESTS / "original__x2.json").write_text(json.dumps({"id": "x2", "step": "undelete", "piece": PID, "pdf": xml}))
     [res] = originals.handle_requests(lib)
     assert res["ok"] and (here / xml).is_file() and (here / f"{xml}.review.json").is_file()
+
+
+def test_deleting_a_musicxml_takes_the_pdf_made_from_it_and_undo_brings_both_back(tmp_path: Path) -> None:
+    lib = setup(tmp_path)
+    here = tmp_path / "pieces" / PID
+    xml, pdf = here / f"{PID}__score.mxl", here / f"{PID}__score.pdf"
+    xml.write_bytes(b"music")
+    pdf.write_bytes(b"%PDF-drawn")
+    make_pdfs.write_record(pdf, xml, "musescore")
+    make_pdfs.catalog_row(lib, pdf, "musescore")
+    before = sorted(p.name for p in here.iterdir())
+    res = originals.move(lib, PID, xml.name, originals.DELETED)
+    assert res["ok"] and sorted(Path(m).name for m in res["moved"]) == [xml.name, pdf.name, f"{PID}__score.rendered.json"]
+    assert (here / PDF).is_file()  # the piece's scan is another score
+    assert not any(r["file"] == pdf.name for r in lib.catalog())
+    res = originals.put_back(lib, PID, xml.name, originals.DELETED)
+    assert res["ok"] and sorted(p.name for p in here.iterdir()) == before
+    assert any(r["file"] == pdf.name for r in lib.catalog())
+    assert all(x != xml for x, _, _ in make_pdfs.todo(lib, [PID], {}))  # still up to date: not drawn again
+
+
+def test_a_made_pdf_stays_when_it_was_replaced_or_another_musicxml_still_has_its_name(tmp_path: Path) -> None:
+    lib = setup(tmp_path)
+    here = tmp_path / "pieces" / PID
+    xml, pdf = here / f"{PID}__score.mxl", here / f"{PID}__score.pdf"
+    xml.write_bytes(b"music")
+    pdf.write_bytes(b"%PDF-drawn")
+    make_pdfs.write_record(pdf, xml, "musescore")
+    twin = xml.with_suffix(".musicxml")
+    twin.write_bytes(b"music")
+    assert originals.musicxml_files(twin) == [twin]
+    twin.unlink()
+    pdf.write_bytes(b"%PDF-my own scan")
+    assert originals.musicxml_files(xml) == [xml]
 
 
 def test_deleting_a_whole_piece_moves_its_folder_and_catalog_rows_and_comes_back(tmp_path: Path) -> None:
