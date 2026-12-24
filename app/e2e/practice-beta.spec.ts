@@ -59,6 +59,50 @@ test("follows along on the original PDF, and Practice is as it was when you come
   expect(await settings(page)).toEqual(before); // nothing the beta did changed Practice's settings
 });
 
+test("draws the MusicXML notes over the PDF, in a chosen color, with the PDF fainter", async ({ page }) => {
+  await page.click("#beta-btn");
+  await expect(page.locator("#beta-pdf-pages")).toHaveAttribute("data-bars", "32", { timeout: 20_000 });
+  const notes = page.locator("#beta-pdf-pages .pdf-notes");
+  await expect(notes).toHaveCount(0); // nothing is drawn until it's asked for
+  await page.check("#beta-pdf-notes");
+  await expect(notes).toBeVisible({ timeout: 15_000 });
+  const [all, missing] = await notes.evaluate((e) => [Number((e as SVGElement).dataset.notes), Number((e as SVGElement).dataset.missing)]);
+  expect(all).toBeGreaterThan(100);
+  expect(missing).toBeLessThan(all * 0.05);
+  await expect(page.locator("#beta-pdf-note")).toContainText("notes");
+
+  await page.fill("#beta-pdf-color", "#0055ff");
+  await expect(notes).toHaveCSS("color", "rgb(0, 85, 255)");
+  await page.fill("#beta-pdf-fade", "30");
+  await expect(page.locator("#beta-pdf-pages canvas").first()).toHaveCSS("opacity", "0.3");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  // away and back: the notes and the look are as they were left
+  await page.click("#beta-pdf-btn");
+  await page.click("#beta-pdf-btn");
+  await expect(notes).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#beta-pdf-pages canvas").first()).toHaveCSS("opacity", "0.3");
+  await page.uncheck("#beta-pdf-notes");
+  await expect(notes).toBeHidden();
+});
+
+test("counts through full-measure rests, above the notes and on the PDF", async ({ page }) => {
+  await page.click("#examples-btn");
+  await page.locator("#examples-dialog .ex-card", { hasText: "Elgar" }).getByRole("button", { name: "Practice" }).click();
+  await scoreReady(page);
+  await page.click("#beta-btn");
+  await expect(page.locator("#beta-pdf-pages")).toHaveAttribute("data-bars", /\d/, { timeout: 40_000 });
+  await page.selectOption("#beta-from", { index: 10 });
+  await page.click("#beta-play");
+  await expect(page.locator("#beta-pdf-pages .pdf-bar")).toHaveAttribute("data-count", "2/5");
+  await page.click("#beta-play"); // Stop
+  await page.click("#beta-pdf-btn");
+  await page.click("#beta-play");
+  await expect(page.locator("#beta-sheet .rest-count")).toHaveText("2/5");
+  await page.click("#beta-play");
+  await expect(page.locator("#beta-sheet .rest-count")).toHaveCount(0);
+});
+
 test("Back returns to Practice, and Home asks first and closes both", async ({ page }) => {
   await page.click("#beta-btn");
   await expect(page.locator("#beta-pdf-pages .pdf-page")).toHaveCount(1, { timeout: 15_000 });

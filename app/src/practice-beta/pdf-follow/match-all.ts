@@ -1,0 +1,37 @@
+/** Bars and notes together: the bars are matched to the lines of music, checked against the notes the page has there. */
+import type { Line, Strip } from "./barlines";
+import { matchBars, type Bar, type BarPlace } from "./match";
+import { placeNotes, type Spot } from "./place-notes";
+import type { BarNotes, Onset } from "./score-notes";
+
+export interface Found {
+  places: (BarPlace | null)[];
+  notes: BarNotes;
+  strips: Strip[]; // one for each line of music
+}
+
+export function matchAll(bars: Bar[], notes: BarNotes, lines: Line[], strips: Strip[]): (BarPlace | null)[] {
+  return matchBars(bars, lines, (bar, place) => {
+    const spots = placeNotes(strips[place.line], [{ place, onsets: few(notes.bars[bar] ?? []) }], notes.staves);
+    return { found: spots.filter((s) => s.onPage).length, heads: spots.length };
+  });
+}
+
+/** In a full score, the notes of three staves are enough to know a bar by, and much quicker. */
+function few(onsets: Onset[]): Onset[] {
+  const count = new Map<number, number>();
+  for (const o of onsets) for (const n of o.heads) count.set(n.staff, (count.get(n.staff) ?? 0) + 1);
+  if (count.size <= 3) return onsets;
+  const busy = new Set([...count].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([staff]) => staff));
+  return onsets.map((o) => ({ ...o, heads: o.heads.filter((n) => busy.has(n.staff)) }));
+}
+
+/** The notes to draw on a page: those of the bars that are surely placed. */
+export function spotsOn({ places, notes, strips }: Found, page: number): Spot[] {
+  const lines = new Map<number, { place: BarPlace; onsets: Onset[] }[]>();
+  places.forEach((place, i) => {
+    if (!place?.sure || place.count > 1 || place.page !== page) return;
+    lines.set(place.line, [...(lines.get(place.line) ?? []), { place, onsets: notes.bars[i] ?? [] }]);
+  });
+  return [...lines].flatMap(([line, bars]) => placeNotes(strips[line], bars, notes.staves));
+}

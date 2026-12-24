@@ -1,16 +1,35 @@
-/** Finds the lines and barlines on page pictures, and matches them to the score's bars, off the page. */
+/** Finds the lines and barlines on page pictures, matches them to the score's bars, and finds its notes there, off the page. */
 import { toGray } from "./staves";
-import { pageLines, type Line } from "./barlines";
-import { matchBars, type Bar } from "./match";
+import { readPage, type Line, type Strip } from "./barlines";
+import { matchAll, spotsOn, type Found } from "./match-all";
+import type { Bar, BarPlace } from "./match";
+import type { BarNotes } from "./score-notes";
 
-export type Job = { id: number; page: number; rgba: ArrayBuffer; w: number; h: number } | { id: number; bars: Bar[]; lines: Line[] };
+/** First every page in order, then the bars, then the notes of a page at a time. */
+export type Job = { page: number; rgba: ArrayBuffer; w: number; h: number } | { bars: Bar[]; notes: BarNotes } | { spots: number };
+
+const lines: Line[] = [];
+const strips: Strip[] = [];
+let found: Found | null = null;
+
+function work(job: Job): unknown {
+  if ("rgba" in job) {
+    for (const r of readPage(toGray(new Uint8ClampedArray(job.rgba), job.w, job.h), job.w, job.h, job.page)) {
+      lines.push(r.line);
+      strips.push(r.strip);
+    }
+    return null;
+  }
+  if ("spots" in job) return found ? spotsOn(found, job.spots) : [];
+  const places: (BarPlace | null)[] = matchAll(job.bars, job.notes, lines, strips);
+  found = { places, notes: job.notes, strips };
+  return places;
+}
 
 self.onmessage = (e: MessageEvent<Job>) => {
-  const job = e.data;
   try {
-    const out = "rgba" in job ? pageLines(toGray(new Uint8ClampedArray(job.rgba), job.w, job.h), job.w, job.h, job.page) : matchBars(job.bars, job.lines);
-    self.postMessage({ id: job.id, out });
+    self.postMessage({ out: work(e.data) });
   } catch (err) {
-    self.postMessage({ id: job.id, error: (err as Error).message });
+    self.postMessage({ error: (err as Error).message });
   }
 };

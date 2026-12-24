@@ -134,14 +134,17 @@ screen. Features never import each other.
   `library/` (the Google Drive library: `model.ts`, `drive.ts`, `library.ts`, `auth.ts`, and `connection.ts`, the one
   connection Library, Convert and Settings share).
 - `src/core/pdf-pages.ts` and `pdf-window.ts` show a PDF inside Lento (each page drawn as it comes near the screen).
-- `src/practice-beta/` the beta practice screen, opened by **Open in new practice screen (beta)** on a score open in
+- `src/practice-beta/` the alpha practice screen (called beta at first, so its code and saved settings say that), opened by **Open in new practice screen (alpha)** on a score open in
   Practice. It is a copy of `src/practice/`, on purpose: the two share nothing but `core/`, so work on one can't break
   the other. Its markup is `view.html` and its settings are kept apart (`dom.ts`); it never writes to the library. It
   can play along on the piece's original PDF (`pdf-sheet.ts`): `pdf-follow/barlines.ts` finds the lines of music and
   their barlines in a page's picture, and `match.ts` fits the MusicXML's bars to them, on the device, in a worker.
-  Where a line can't be read surely, the whole line is highlighted. Once it has proved itself, it replaces
+  `match-all.ts`
+  checks each bar against the notes printed there, so the highlight can't slip a bar. Where a line can't be read surely, the whole line is highlighted. `score-notes.ts` and
+  `place-notes.ts` find where the MusicXML's notes are on the page, and `note-overlay.ts` draws them over it (only when
+  **MusicXML notes** is ticked). Once it has proved itself, it replaces
   `src/practice/` and the copy goes.
-- `src/play-live/` Play live (alpha), opened by **Play live (alpha)** on a score open in Practice. Like the beta it is a
+- `src/play-live/` Play live (alpha), opened by **Play live (alpha)** on a score open in Practice. Like that one it is a
   copy of `src/practice/` on purpose, sharing only `core/`, with its own markup (`view.html`) and settings (`dom.ts`).
   What it adds: `video.ts` (the video panel: watching, tapping along, fixing a measure), `sync.ts` (the sums: the order
   the measures are played in, taps, and video time to score place and back), `youtube-player.ts` (YouTube's IFrame

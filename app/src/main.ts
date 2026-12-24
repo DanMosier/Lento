@@ -74,7 +74,7 @@ const feature = (name: string): Promise<Feature> | null => {
 };
 const loadedFeatures = new Map<string, Feature>(); // the ones that have finished loading
 
-const NAMES: Record<string, string> = { home: "", practice: "Practice", "practice-beta": "Practice (beta)", "play-live": "Play live (alpha)", library: "Library", convert: "Convert", exercises: "Exercises", tuner: "Tuner", settings: "Settings" };
+const NAMES: Record<string, string> = { home: "", practice: "Practice", "practice-beta": "Practice (alpha)", "play-live": "Play live (alpha)", library: "Library", convert: "Convert", exercises: "Exercises", tuner: "Tuner", settings: "Settings" };
 const SCREENS = Object.keys(NAMES);
 
 let current = "";
