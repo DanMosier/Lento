@@ -101,6 +101,22 @@ function fakeDrive(files: Record<string, { id: string; body?: string; modifiedTi
   return { fetcher, calls, files, setOnline: (v: boolean) => (online = v) };
 }
 
+describe("practice logs", () => {
+  it("adds to the day's file in the piece's folder, or in the library folder without one", async () => {
+    const d = fakeDrive({ pieces: { id: "P" }, "pieces/swan": { id: "S" } });
+    const lib = new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache());
+    const name = (inPiece: boolean) => (inPiece ? "day.md" : "day - Swan.md");
+    await lib.writeLog("swan", name, (old) => `${old}one`);
+    await lib.writeLog("swan", name, (old) => `${old} two`);
+    expect(d.files["pieces/swan/Practice log/day.md"].body).toBe("one two");
+    await lib.writeLog(null, name, () => "scale");
+    await lib.writeLog("gone", name, (old) => `${old} gone`); // its folder was split or deleted
+    expect(d.files["Practice log/day - Swan.md"].body).toBe("scale gone");
+    d.setOnline(false);
+    await expect(new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache()).writeLog("swan", name, () => "")).rejects.toThrow();
+  });
+});
+
 describe("PC status and restart requests", () => {
   it("reads the PC's status past the browser cache, newest copy first, and asks for a restart", async () => {
     const d = fakeDrive({ requests: { id: "R" }, "requests/_status.json": { id: "ST", body: JSON.stringify({ pc: "PC", state: "idle", heartbeat: "x" }) } });

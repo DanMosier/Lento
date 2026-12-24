@@ -185,6 +185,27 @@ def test_deleting_a_whole_piece_moves_its_folder_and_catalog_rows_and_comes_back
     assert any(r["piece_id"] == PID for r in lib.catalog())
 
 
+def test_practice_logs_go_with_a_deleted_piece_and_come_back_and_stay_while_a_file_does(tmp_path: Path) -> None:
+    lib = setup(tmp_path)
+    here = tmp_path / "pieces" / PID
+    log = here / originals.LOG_FOLDER / "Practice log 2026-12-24.md"
+    log.parent.mkdir()
+    log.write_text("# Practice log", encoding="utf-8")
+    assert originals.move(lib, PID, originals.WHOLE, originals.DELETED)["ok"]
+    assert not here.exists()  # an empty folder left behind would show as a piece with no files
+    assert (tmp_path / originals.DELETED / PID / originals.LOG_FOLDER / log.name).is_file()
+    assert originals.put_back(lib, PID, originals.WHOLE, originals.DELETED)["ok"]
+    assert log.read_text(encoding="utf-8") == "# Practice log"
+    assert not (tmp_path / originals.DELETED / PID).exists()
+    before = lib.fingerprint()
+    log.write_text("# Practice log, longer", encoding="utf-8")
+    assert lib.fingerprint() == before  # a new log doesn't make the PC rebuild library.json
+    (here / "other.pdf").write_bytes(b"%PDF")
+    [pdf, *_] = [p.name for p in here.glob("*.pdf") if p.name != "other.pdf"]
+    assert originals.move(lib, PID, pdf)["ok"]
+    assert log.is_file()
+
+
 def test_delete_piece_refuses_a_path(tmp_path: Path) -> None:
     lib = setup(tmp_path)
     assert not originals.handle_request(lib, {"id": "z", "step": "delete-piece", "piece": "../x"})["ok"]

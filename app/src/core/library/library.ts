@@ -5,6 +5,8 @@ import { LIVE_POINTER, LIVE_STATUS_POINTER, PC_PAUSE, PC_REBUILD, PC_RESTART, ca
 export const INDEX_KEY = "library.json";
 /** The PC watcher's log, in requests/ (written by lento_library/watch.py). */
 export const WATCH_LOG = "_watch.log";
+/** Where practice logs go, inside each piece's folder (lento_library/originals.py moves it with a deleted piece). */
+export const LOG_FOLDER = "Practice log";
 
 export function fileKey(piece: Piece, file: LibraryFile): string {
   return `pieces/${piece.id}/${file.name}`;
@@ -353,6 +355,27 @@ export class DriveLibrary {
     const f = await this.drive.child(folderId, name);
     const saved = f ? await this.drive.update(f.id, content) : await this.drive.create(folderId, name, content);
     await this.cache.put(`pieces/${pieceId}/${name}`, { data: new TextEncoder().encode(JSON.stringify(content)).buffer as ArrayBuffer, modifiedTime: saved.modifiedTime });
+  }
+
+  /**
+   * Adds to a practice log: a text file in the "Practice log" folder inside a piece's folder, or inside the library
+   * folder when there is no piece (or its folder is gone). `merge` gets the file as it is in Drive now ("" if new),
+   * since another device may have added to it. Nothing here is kept offline.
+   */
+  async writeLog(pieceId: string | null, name: (inPiece: boolean) => string, merge: (old: string) => string): Promise<void> {
+    let parent: string | null = null;
+    if (pieceId)
+      try {
+        parent = await this.folder(["pieces", pieceId]);
+      } catch (e) {
+        if (!/is missing from Drive/.test((e as Error).message)) throw e;
+      }
+    const file = name(parent !== null);
+    parent ??= this.rootId;
+    const dir = (await this.drive.child(parent, LOG_FOLDER)) ?? (await this.drive.create(parent, LOG_FOLDER));
+    const f = await this.drive.child(dir.id, file, true);
+    const old = f ? new TextDecoder().decode(await this.drive.download(f.id, true)) : "";
+    await this.drive.putText(dir.id, file, merge(old), "text/markdown", f?.id);
   }
 
   /**
