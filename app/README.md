@@ -129,7 +129,7 @@ Arrows into `core/` are imports. Features never import each other: the Library a
 Practice, which listens for that request, opens it.
 
 The app opens on a home screen with a button per feature; the Home button in the header is always there (leaving
-Practice with a score open asks first, then closes the score). Each feature is one folder with a `ui.ts` for its
+Practice with a score open asks first, then closes the score; swiping down to refresh asks the same way). Each feature is one folder with a `ui.ts` for its
 screen. Features never import each other.
 
 - `src/core/` code every feature may use: `score.ts` (MusicXML reading), `app.ts` (saved settings, one shared

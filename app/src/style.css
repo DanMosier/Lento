@@ -40,6 +40,7 @@
 * { box-sizing: border-box; }
 html { scrollbar-gutter: stable; } /* the score's width doesn't change (and re-layout) when a scrollbar appears */
 [hidden] { display: none !important; }
+html.ask-refresh, html.ask-refresh body { overscroll-behavior-y: contain; } /* no browser pull-to-refresh: core/pull-refresh.ts asks first */
 body {
   margin: 0;
   background: var(--bg);
