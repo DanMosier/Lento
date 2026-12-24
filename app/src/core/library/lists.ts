@@ -26,6 +26,7 @@ export interface Lists {
   version: 1;
   favorites: Record<string, Favorite>; // piece id -> state
   setlists: Record<string, Setlist>; // setlist id -> setlist
+  played?: Record<string, number>; // piece id -> the last time it was opened to play (ms since 1970)
   renamed?: RenameBatch[]; // pieces the PC renamed (renames.ts), applied to both copies before merging
 }
 
@@ -57,6 +58,8 @@ export function parseLists(raw: unknown): Lists {
       ...(s.deleted ? { deleted: true } : {}),
     };
   }
+  const played = Object.entries(r.played ?? {}).filter(([, at]) => typeof at === "number" && at > 0);
+  if (played.length) out.played = Object.fromEntries(played);
   const renamed = parseRenames(r.renamed);
   if (renamed.length) out.renamed = renamed;
   return out;
@@ -72,6 +75,14 @@ export function applyRenames(l: Lists, renamed: RenameBatch[]): Lists {
     if (!had || f.at > had.at) out.favorites[now] = f;
   }
   for (const [id, s] of Object.entries(l.setlists)) out.setlists[id] = { ...s, pieces: renameIds(renamed, s.pieces) };
+  if (l.played) out.played = latest(Object.entries(l.played).map(([id, at]) => [renamePiece(renamed, id), at]));
+  return out;
+}
+
+/** Each piece's latest time. */
+function latest(times: [string, number][]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [id, at] of times) out[id] = Math.max(out[id] ?? 0, at);
   return out;
 }
 
@@ -98,6 +109,7 @@ export function mergeLists(a: Lists, b: Lists): Lists {
     const played = Math.max(x.played ?? 0, y.played ?? 0);
     out.setlists[id] = { ...win, ...(played ? { played } : {}) };
   }
+  if (a.played || b.played) out.played = latest([...Object.entries(a.played ?? {}), ...Object.entries(b.played ?? {})]);
   return out;
 }
 
@@ -108,7 +120,7 @@ export function sameLists(a: Lists, b: Lists): boolean {
 
 function sorted(l: Lists): unknown {
   const keys = (o: object) => Object.keys(o).sort();
-  return [keys(l.favorites).map((k) => [k, l.favorites[k]]), keys(l.setlists).map((k) => [k, l.setlists[k]])];
+  return [keys(l.favorites).map((k) => [k, l.favorites[k]]), keys(l.setlists).map((k) => [k, l.setlists[k]]), keys(l.played ?? {}).map((k) => [k, l.played![k]])];
 }
 
 // ---- favorites ----
@@ -208,4 +220,11 @@ export function markPlayed(l: Lists, id: string, now = Date.now()): Lists {
   const s = l.setlists[id];
   if (!s || s.deleted) return l;
   return { ...l, setlists: { ...l.setlists, [id]: { ...s, played: now } } };
+}
+
+// ---- pieces played ----
+
+/** Marks a piece as played now: it was opened in Practice, or its PDF was opened to read. */
+export function markPiecePlayed(l: Lists, pieceId: string, now = Date.now()): Lists {
+  return { ...l, played: { ...l.played, [pieceId]: now } };
 }

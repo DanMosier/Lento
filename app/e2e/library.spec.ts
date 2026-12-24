@@ -1,5 +1,5 @@
 /** Library: search, filters, a piece's window, favorites, setlists. */
-import { expectNothingBlocking, listenToPage, expectOpensDriveFolder, openScreen, scoreReady, test, expect } from "./fixtures";
+import { expectNothingBlocking, expectOpensDriveFolder, goHome, listenToPage, openScreen, scoreReady, test, expect } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await openScreen(page, "library");
@@ -27,14 +27,38 @@ test("shows how many instruments and bars a piece has, in the list and its windo
   await expect(page.locator("#lib-detail .lib-facts")).toContainText("1 instrument · 42 bars");
 });
 
-test("the Found column sorts newest first, and a piece's window says when the library found it", async ({ page }) => {
-  await page.locator(".lib-head button", { hasText: "Found" }).click();
+test("the Imported column sorts newest first, and a piece's window says when it was imported", async ({ page }) => {
+  await page.locator(".lib-head button", { hasText: "Imported" }).click();
   const titles = page.locator(".lib-body .lib-row");
   await expect(titles.nth(0)).toContainText("Elgar Salut");
   await expect(titles.nth(1)).toContainText("Bach Suite");
   await expect(titles.nth(0)).toContainText("2026");
   await titles.nth(1).click();
-  await expect(page.locator("#lib-detail .lib-facts")).toContainText(/Found.*2025/);
+  await expect(page.locator("#lib-detail .lib-facts")).toContainText(/Imported.*2025/);
+});
+
+test("Last played, just before Imported, fills in when a piece's PDF or score is opened, and sorts newest first", async ({ page }) => {
+  await expect(page.locator(".lib-head [role=columnheader]").nth(-2)).toHaveText("Last played");
+  const rows = page.locator(".lib-body .lib-row");
+  const played = (title: string) => rows.filter({ hasText: title }).locator(".lib-c").nth(-2);
+  await expect(played("Elgar Salut")).toHaveText("");
+  await rows.filter({ hasText: "Elgar Salut" }).click();
+  await expect(page.locator("#lib-detail .lib-played")).toHaveText("Not yet");
+  await page.locator("#lib-detail").getByRole("button", { name: "PDF", exact: true }).click();
+  await expect(page.locator("#pdf-window")).toBeVisible();
+  await page.locator("#pdf-window").getByRole("button", { name: "Close" }).click();
+  const year = String(new Date().getFullYear());
+  await expect(page.locator("#lib-detail .lib-played")).toContainText(year);
+  await page.click("#lib-detail-close");
+  await expect(played("Elgar Salut")).toContainText(year);
+  await page.locator(".lib-head button", { hasText: "Last played" }).click();
+  await expect(rows.first()).toContainText("Elgar Salut");
+  await rows.filter({ hasText: "Bach Suite" }).click();
+  await page.locator("#lib-detail").getByRole("button", { name: "Practice", exact: true }).click();
+  await scoreReady(page);
+  await goHome(page);
+  await openScreen(page, "library");
+  await expect(rows.first()).toContainText("Bach Suite");
 });
 
 test("a piece's window opens and closes (✕, and a tap outside it)", async ({ page }) => {
