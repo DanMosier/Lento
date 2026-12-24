@@ -8,6 +8,7 @@ import { WIDE } from "../src/core/pdf-follow/draw-notes";
 import { scoreNotes } from "../src/core/pdf-follow/score-notes";
 import { parseScore } from "../src/core/score";
 import { restCounts } from "../src/practice-beta/rests";
+import { followed } from "../src/core/pdf-follow/part-pages";
 import { barAt, spotAt } from "../src/core/pdf-sheet";
 
 const W = 1400;
@@ -270,5 +271,25 @@ describe("counting rests", () => {
     const whole = (tie = "") => `<note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration>${tie}</note>`;
     const s = parseScore(xml([rest, whole('<tie type="start"/>'), whole('<tie type="stop"/>'), rest, rest, rest, whole(), rest]));
     expect(restCounts(s)).toEqual(["1/1", "", "", "1/3", "2/3", "3/3", "", "1/1"]);
+  });
+});
+
+describe("a PDF with a score and the player's own part", () => {
+  const xml = (field: string) =>
+    `<score-partwise><identification><miscellaneous>${field}</miscellaneous></identification><part-list><score-part id="P1"/><score-part id="P2"/></part-list>` +
+    `<part id="P1"><measure number="1"><note><rest/><duration>4</duration></note></measure></part><part id="P2"><measure number="1"/></part></score-partwise>`;
+  const read = (field: string) => followed(new DOMParser().parseFromString(xml(field), "text/xml"));
+
+  it("follows the part's line on the part's pages", () => {
+    const { doc, pages } = read('<miscellaneous-field name="lento-part-pages">1-3, 5</miscellaneous-field>');
+    expect(pages).toEqual([1, 2, 3, 5]);
+    expect(Array.from(doc.getElementsByTagName("part")).map((p) => p.getAttribute("id"))).toEqual(["P1"]);
+    expect(scoreBars(doc)).toHaveLength(1);
+  });
+
+  it("follows every page of any other PDF", () => {
+    const { doc, pages } = read("");
+    expect(pages).toBeNull();
+    expect(doc.getElementsByTagName("part")).toHaveLength(2);
   });
 });

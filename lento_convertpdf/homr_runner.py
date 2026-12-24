@@ -86,6 +86,10 @@ class OMRConfig:
     flat_token: str = ""  # Flat's API token; blank = FLAT_API_TOKEN (see flat_runner)
     # "auto": a crooked, faint, blurred or small-print PDF is cleaned before it is read (cleanup.py); "off": never
     cleanup: str = "auto"
+    # "auto": a PDF holding a full score and a separate part has the two read on their own and joined
+    # (score_and_part.py); "off": every PDF is read from start to end
+    score_and_part: str = "auto"
+    part_apart: bool = False  # set while reading such a score: its small solo line may be missing, the part has it
     # after the reading is kept, read it again with a second engine and flag the bars they disagree on (agreement.py)
     crosscheck: bool = False
     # fixes for mistakes homr keeps making (learned_fixes.py): "" = the built-in ones, "off", or the rules file the
@@ -452,7 +456,7 @@ def run_homr(
         if fixed:
             report.learned_fixes = fixed
             report.problems.append("fixed homr's usual mistakes: " + "; ".join(f["text"] for f in fixed))
-        missing = layout_check.check(source, trace)  # a whole line of music left out shows nowhere else
+        missing = layout_check.check(source, trace, config.part_apart)  # a whole line of music left out shows nowhere else
         if missing:
             report.problems.append(missing)
             if report.level == "good":

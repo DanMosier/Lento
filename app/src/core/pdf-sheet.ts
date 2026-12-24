@@ -8,6 +8,7 @@ import { openDoc, type PdfDoc } from "./pdf";
 import { PdfPages } from "./pdf-pages";
 import type { BarPlace } from "./pdf-follow/match";
 import type { PageNotes } from "./pdf-follow/match-all";
+import { followed } from "./pdf-follow/part-pages";
 import { PageReader, type Stretch } from "./pdf-follow/read-bars";
 import { scoreBars } from "./pdf-follow/score-bars";
 import { scoreNotes } from "./pdf-follow/score-notes";
@@ -92,7 +93,7 @@ export class PdfSheet {
       this.gotBars(from.places);
       this.gotNotes(from.notes);
     } else {
-      this.reader = new PageReader(doc, from.kept);
+      this.reader = new PageReader(doc, followed(this.score.doc).pages, from.kept);
       void this.find();
     }
   }
@@ -111,7 +112,7 @@ export class PdfSheet {
     const old = () => this.closed || turn !== this.turn;
     try {
       this.say(`Finding the bars on the PDF…${this.box.children.length > 15 ? " A long full score can take a minute." : ""}`);
-      const { doc } = this.score;
+      const { doc } = followed(this.score.doc);
       const notes = await reader.match(scoreBars(doc), await scoreNotes(doc), old, (places) => this.gotBars((from.places = places)));
       if (old() || !notes) return;
       this.gotNotes((from.notes = notes));

@@ -138,6 +138,8 @@ def observe() -> None:
             except Exception as exc:  # a nicety: homr's own reading stands
                 trace["pair_labels_error"] = repr(exc)
         page["systems"] = [len(system.staffs) for system in staffs]
+        # as printed: a piano's pair is one of homr's staffs, but two on the page (layout_check.py)
+        page["staves"] = sum(2 if s.is_grandstaff else 1 for system in staffs for s in system.staffs)
         page["parts"] = len(voices)
         page["flattened"] = flattened(staffs)
         return voices

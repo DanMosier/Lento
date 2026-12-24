@@ -37,22 +37,24 @@ def staves_on_pages(pdf_path: Path) -> list[int]:
     return counts
 
 
-def missing_staves(page_staves: list[int], trace: dict | None) -> list[tuple[int, int, int]]:
+def missing_staves(page_staves: list[int], trace: dict | None, part_apart: bool = False) -> list[tuple[int, int, int]]:
     """(page, staves homr read, staves the page shows) for each page where homr read fewer than the page has.
     Pages are matched in order among the pages with music (homr leaves out pages with no staves). Nothing is said
-    when the two can't be matched page for page."""
+    when the two can't be matched page for page. part_apart: one staff in each line of music may be missing, the
+    instrument's own line, which is read from its separate part instead (score_and_part.py)."""
     pages = (trace or {}).get("pages") or []
     if not pages or trace.get("by_system") is not None:  # read system by system: its own checks cover lost staves
         return []
     music = [(n, c) for n, c in enumerate(page_staves, start=1) if c]
-    read = [sum(p.get("systems") or []) for p in pages]
+    read = [p.get("staves", sum(p.get("systems") or [])) for p in pages]
+    spare = [len(p.get("systems") or []) if part_apart else 0 for p in pages]
     if len(read) == len(page_staves):  # homr had every page
-        pairs = [(n, read[n - 1], c) for n, c in music]
+        pairs = [(n, read[n - 1], c, spare[n - 1]) for n, c in music]
     elif len(read) == len(music):
-        pairs = [(n, r, c) for (n, c), r in zip(music, read)]
+        pairs = [(n, r, c, s) for (n, c), r, s in zip(music, read, spare)]
     else:
         return []
-    return [(n, r, c) for n, r, c in pairs if r < c]
+    return [(n, r, c) for n, r, c, s in pairs if r + s < c]
 
 
 def describe(missing: list[tuple[int, int, int]]) -> str:
@@ -61,12 +63,12 @@ def describe(missing: list[tuple[int, int, int]]) -> str:
     return f"homr read fewer staves than the page shows ({', '.join(parts)}{more}); a line of music may be missing"
 
 
-def check(pdf_path: Path, trace: dict | None) -> str | None:
+def check(pdf_path: Path, trace: dict | None, part_apart: bool = False) -> str | None:
     """A problem to report, or None. Never fails a conversion: a page that won't draw just isn't checked."""
     if not trace or pdf_path.suffix.lower() != ".pdf":
         return None
     try:
-        missing = missing_staves(staves_on_pages(pdf_path), trace)
+        missing = missing_staves(staves_on_pages(pdf_path), trace, part_apart)
     except Exception:
         return None
     return describe(missing) if missing else None

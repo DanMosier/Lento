@@ -26,8 +26,8 @@ export class PageReader {
   private last: Promise<unknown> = Promise.resolve();
   private closed = false;
 
-  /** `kept` says which stretches of a page (from 1) hold the music, for a PDF of which only a part was converted. */
-  constructor(private doc: PdfDoc, private kept: ((page: number) => Stretch[]) | null = null) {
+  /** `only`: the pages to look at (null: all). `kept` says which stretches of a page (from 1) hold the music, for a PDF of which only a part was converted. */
+  constructor(private doc: PdfDoc, private only: number[] | null, private kept: ((page: number) => Stretch[]) | null = null) {
     this.worker.onmessage = (e: MessageEvent<{ out?: unknown; error?: string }>) => (e.data.error ? this.fail(new Error(e.data.error)) : this.done(e.data.out));
     this.worker.onerror = () => this.fail(new Error("couldn't start reading the pages"));
   }
@@ -71,6 +71,7 @@ export class PageReader {
     try {
       for (let n = 1; n <= this.doc.numPages; n++) {
         if (this.closed) return;
+        if (this.only && !this.only.includes(n)) continue;
         const page = await this.doc.getPage(n);
         const vp = page.getViewport({ scale: WIDTH / page.getViewport({ scale: 1 }).width });
         canvas.width = Math.round(vp.width);

@@ -13,7 +13,9 @@ To install it, follow the [PC setup guide](pc-setup.md).
 
 ```mermaid
 flowchart LR
-    PDF[PDF] --> Start["Start homr in its own Python environment, on the GPU"]
+    PDF[PDF] --> Two{"A full score and a separate part?"}
+    Two -- "yes: each on its own, joined at the end" --> Start
+    Two -- no --> Start["Start homr in its own Python environment, on the GPU"]
     Start --> Read["homr reads the pages; homr_bridge.py records how sure it was"]
     Read --> Same{"Same instruments in every system?"}
     Same -- yes --> Keep["Use homr's score as it is"]
@@ -247,6 +249,23 @@ the splitter cuts a page (smaller page boxes, so nothing is redrawn). The PDF in
 numbers in the quality report are put back to the original PDF's, and the report starts with "read only the cropped
 area: pages ...". Clear crop (or ticking every section) reads the whole PDF again. A crop on a PDF that already has
 MusicXML applies when you Reconvert it.
+
+## A full score and a separate part in one PDF
+
+Many cello and piano PDFs hold the full score (the piano with the cello line printed small above it) and then, or first,
+the cello part on pages of its own. Read from start to end, the music would come out twice. So the converter
+(`score_and_part.py`) counts the staves on each page and, when all the score's pages are together and all the part's
+pages are together, reads the two on their own and joins them into one MusicXML: the cello line from its own part, the
+piano from the full score.
+
+- They are lined up bar by bar (`lento_library/join.py`), by the score's own cello line when it was read (the same notes,
+  even if printed for an instrument in another key), else by the shape of the bars.
+- A bar only one of them has gets a bar of rest in the other, a check mark, and puts the score up for review.
+- When more than a quarter of the bars don't line up, the two are probably not the same music: the PDF is read whole, as
+  is any other mix of pages (several pieces, each with its part: split those first).
+- The quality report says which pages were which. The MusicXML keeps them too (`lento-part-pages`,
+  `lento-score-pages`), so the alpha practice screen follows along on the part's pages.
+- `--score-and-part off` reads every PDF from start to end.
 
 ## Flat, the paid online engine
 
