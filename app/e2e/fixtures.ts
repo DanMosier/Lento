@@ -363,7 +363,7 @@ export async function findLeftovers(page: Page): Promise<string[]> {
  * Waits until the page has stopped scrolling by itself (following a playing score, or a smooth scroll). While it
  * moves, a button can slide away between being scrolled to and being looked at, and seem covered when it isn't.
  */
-async function scrollSettled(page: Page): Promise<void> {
+export async function scrollSettled(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const giveUp = performance.now() + 3000; // still moving: check anyway
     let last = scrollY;

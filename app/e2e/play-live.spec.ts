@@ -1,5 +1,5 @@
 /** Play live (alpha): a copy of Practice whose score follows a performance on YouTube, once you've tapped along. */
-import { expect, expectNothingBlocking, openScreen, scoreReady, SOLO_XML, test } from "./fixtures";
+import { expect, expectNothingBlocking, openScreen, scoreReady, scrollSettled, SOLO_XML, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 /**
@@ -72,9 +72,12 @@ const cursorX = (page: Page) => page.evaluate(() => {
 
 /**
  * Gives the app time to see the video arrive where it sent it. Until then it takes a jump made here for a seek still
- * on its way, and ignores taps.
+ * on its way, and ignores taps. The page also scrolls after the score, and a click can miss a button that is moving.
  */
-const arrived = (page: Page) => page.waitForTimeout(300);
+async function arrived(page: Page): Promise<void> {
+  await page.waitForTimeout(300);
+  await scrollSettled(page);
+}
 
 /** Taps the start of measures one after another, `every` seconds apart in the video. */
 async function tapAlong(page: Page, count: number, first = 10, every = 4): Promise<void> {
@@ -83,6 +86,7 @@ async function tapAlong(page: Page, count: number, first = 10, every = 4): Promi
   await expect.poll(() => page.evaluate(() => (window as unknown as { __yt: { p: { state: number } } }).__yt.p.state)).toBe(1);
   await arrived(page);
   for (let i = 0; i < count; i++) {
+    await scrollSettled(page); // the last tap moved the score on
     await at(page, first + i * every);
     await page.click("#live-tap");
   }
@@ -100,6 +104,7 @@ test("tap along once, and the score follows the video, jumps it and loops it", a
   await at(page, 18);
   await page.click("#live-tap");
   await page.click("#live-undo");
+  await arrived(page); // undoing a tap takes the video back a little
   await expect(page.locator("#live-next")).toHaveText("Next tap: measure 3");
   await at(page, 18);
   await page.click("#live-tap");
@@ -144,6 +149,7 @@ test("one measure can be fixed, and the timing is there next time, for that vide
   await tapAlong(page, 4);
   await page.click("#live-done");
   await at(page, 15);
+  await scrollSettled(page);
   await page.click("#live-fix");
   await expect(page.locator("#live-fix-text")).toContainText("Measure 2 starts at 0:1");
   await page.click("#live-fix-late");
