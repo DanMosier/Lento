@@ -1,6 +1,7 @@
 /** Bars and notes together: the bars are matched to the lines of music, checked against the notes the page has there. */
 import type { Line, Strip } from "./barlines";
 import { matchBars, type Bar, type BarPlace } from "./match";
+import { drawLine } from "./draw-notes";
 import { placeNotes, type Spot } from "./place-notes";
 import type { BarNotes, Onset } from "./score-notes";
 
@@ -12,7 +13,7 @@ export interface Found {
 
 export function matchAll(bars: Bar[], notes: BarNotes, lines: Line[], strips: Strip[]): (BarPlace | null)[] {
   return matchBars(bars, lines, (bar, place) => {
-    const spots = placeNotes(strips[place.line], [{ place, onsets: few(notes.bars[bar] ?? []) }], notes.staves);
+    const { spots } = placeNotes(strips[place.line], [{ place, onsets: few(notes.bars[bar] ?? []) }], notes.staves);
     return { found: spots.filter((s) => s.onPage).length, heads: spots.length };
   });
 }
@@ -26,12 +27,29 @@ function few(onsets: Onset[]): Onset[] {
   return onsets.map((o) => ({ ...o, heads: o.heads.filter((n) => busy.has(n.staff)) }));
 }
 
+/** What to draw on a page. */
+export interface PageNotes {
+  spots: Spot[];
+  /** All the rest (stems, beams, signs, slurs), as SVG paths in WIDE units across the page: symbols, and lines and curves. */
+  signs: string;
+  lines: string;
+}
+
 /** The notes to draw on a page: those of the bars that are surely placed. */
-export function spotsOn({ places, notes, strips }: Found, page: number): Spot[] {
-  const lines = new Map<number, { place: BarPlace; onsets: Onset[] }[]>();
+export function spotsOn({ places, notes, strips }: Found, page: number): PageNotes {
+  const lines = new Map<number, { place: BarPlace; onsets: Onset[]; bar: number }[]>();
   places.forEach((place, i) => {
     if (!place?.sure || place.count > 1 || place.page !== page) return;
-    lines.set(place.line, [...(lines.get(place.line) ?? []), { place, onsets: notes.bars[i] ?? [] }]);
+    lines.set(place.line, [...(lines.get(place.line) ?? []), { place, onsets: notes.bars[i] ?? [], bar: i }]);
   });
-  return [...lines].flatMap(([line, bars]) => placeNotes(strips[line], bars, notes.staves));
+  const out: PageNotes = { spots: [], signs: "", lines: "" };
+  for (const [line, bars] of lines) {
+    const placed = placeNotes(strips[line], bars, notes.staves);
+    const on = places.flatMap((p, i) => (p?.line === line ? [i] : []));
+    const drawn = drawLine(strips[line], placed, notes, new Map(bars.map((b) => [b.place, b.bar])), [on[0], on[on.length - 1]]);
+    out.spots.push(...placed.spots);
+    out.signs += drawn.signs;
+    out.lines += drawn.lines;
+  }
+  return out;
 }

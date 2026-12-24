@@ -7,7 +7,7 @@
 import { lineY, type Staff } from "./staves";
 import type { Strip } from "./barlines";
 import type { BarPlace } from "./match";
-import type { Onset } from "./score-notes";
+import type { Head, Onset } from "./score-notes";
 
 /** A note head to draw. Fractions of the page's width, and of its height for `y`. */
 export interface Spot {
@@ -16,8 +16,19 @@ export interface Spot {
   size: number; // between two staff lines
   hollow: boolean;
   small: boolean;
-  sign: string;
   onPage: boolean; // the page has a note head there too
+}
+
+/** The same, with what the other signs are drawn from. Counted in the strip's pixels. */
+export interface PlacedBar {
+  place: BarPlace;
+  onsets: { onset: Onset; x: number; heads: { head: Head; x: number; y: number }[] }[];
+}
+
+export interface Placed {
+  spots: Spot[];
+  staves: Map<number, Staff>; // by the score's own count
+  bars: PlacedBar[];
 }
 
 const SEEN = 0.5; // a head on the page scores more than this
@@ -36,23 +47,24 @@ function stavings(strip: Strip, onsets: Onset[], staves: number): Map<number, St
 }
 
 /** The notes of the bars given, all on one line of music. */
-export function placeNotes(strip: Strip, bars: { place: BarPlace; onsets: Onset[] }[], staves: number): Spot[] {
-  let best: { score: number; spots: Spot[] } | null = null;
+export function placeNotes(strip: Strip, bars: { place: BarPlace; onsets: Onset[] }[], staves: number): Placed {
+  let best: (Placed & { score: number }) | null = null;
   for (const way of stavings(strip, bars.flatMap((b) => b.onsets), staves)) {
     const got = bars.map((b) => placeBar(strip, way, b.place, b.onsets));
     const score = got.reduce((n, g) => n + g.score, 0);
-    if (!best || score > best.score) best = { score, spots: got.flatMap((g) => g.spots) };
+    if (!best || score > best.score) best = { score, spots: got.flatMap((g) => g.spots), staves: way, bars: got.flatMap((g) => g.bar ?? []) };
   }
-  return best?.spots ?? [];
+  return best ?? { spots: [], staves: new Map(), bars: [] };
 }
 
-function placeBar({ mask, w, h, y: cutAt, pageH }: Strip, staves: Map<number, Staff>, place: BarPlace, onsets: Onset[]): { score: number; spots: Spot[] } {
+function placeBar({ mask, w, h, y: cutAt, pageH }: Strip, staves: Map<number, Staff>, place: BarPlace, onsets: Onset[]): { score: number; spots: Spot[]; bar?: PlacedBar } {
   const on = onsets.map((o) => ({ ...o, heads: o.heads.filter((n) => staves.has(n.staff)) }));
   const sp = [...staves.values()][0]?.space ?? 0;
   const left = Math.round((place.left + place.lead * 0.6) * w + sp * 0.8);
   const right = Math.round(place.right * w - sp * 0.6);
   const n = right - left;
-  if (!sp || n < sp || !on.some((o) => o.heads.length)) return { score: 0, spots: [] };
+  if (!sp || n < sp) return { score: 0, spots: [] };
+  if (!on.some((o) => o.heads.length)) return { score: 0, spots: [], bar: { place, onsets: on.map((onset, k) => ({ onset, x: left + ((k + 0.5) * n) / on.length, heads: [] })) } };
   // where each would be if the bar were evenly engraved
   const start = Math.max(0, (place.left + place.lead) * w + sp * 1.3 - left);
   const total = on.reduce((t, o) => t + o.room, 0);
@@ -102,7 +114,10 @@ function placeBar({ mask, w, h, y: cutAt, pageH }: Strip, staves: Map<number, St
   }
   let score = 0;
   const spots: Spot[] = [];
+  const bar: PlacedBar = { place, onsets: [] };
   on.forEach((o, k) => {
+    const heads: PlacedBar["onsets"][number]["heads"] = [];
+    bar.onsets.push({ onset: o, x: left + xs[k], heads });
     const size = sp * (o.small ? 0.65 : 1);
     for (const head of o.heads) {
       // notes that sound together aren't always quite above each other in print
@@ -113,14 +128,20 @@ function placeBar({ mask, w, h, y: cutAt, pageH }: Strip, staves: Map<number, St
           const v = headAt(mask, w, h, c, y(head, c), size, head.hollow) - (0.1 * d) / sp;
           if (v > seen + 0.02) [seen, x] = [v, c];
         }
+      // as good a little further on: the middle of all that is
+      let [sum, count] = [0, 0];
+      for (let c = x - Math.round(size * 0.35); c <= x + Math.round(size * 0.35); c++)
+        if (headAt(mask, w, h, c, y(head, c), size, head.hollow) > seen - 0.08) [sum, count] = [sum + c, count + 1];
+      if (count) x = sum / count;
       const at = y(head, x);
       score += seen;
       // a head one step higher or lower fills much of this one's place too, but looks better there
       const beside = Math.max(...[-0.5, 0.5].map((d) => headAt(mask, w, h, x, at + d * sp, size, head.hollow)));
-      spots.push({ x: x / w, y: (at + cutAt) / pageH, size: sp / w, hollow: head.hollow, small: o.small, sign: head.sign, onPage: seen >= SEEN && seen > beside - CLOSE });
+      spots.push({ x: (x + 0.5) / w, y: (at + 0.5 + cutAt) / pageH, size: sp / w, hollow: head.hollow, small: o.small, onPage: seen >= SEEN && seen > beside - CLOSE });
+      heads.push({ head, x, y: at });
     }
   });
-  return { score, spots };
+  return { score, spots, bar };
 }
 
 /** The sample points of a head as steps through the strip's pixels, for one size of head. Worked out once: this is the inner loop. */

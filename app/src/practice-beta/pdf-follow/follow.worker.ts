@@ -20,7 +20,7 @@ function work(job: Job): unknown {
     }
     return null;
   }
-  if ("spots" in job) return found ? spotsOn(found, job.spots) : [];
+  if ("spots" in job) return found ? spotsOn(found, job.spots) : { spots: [], signs: "", lines: "" };
   const places: (BarPlace | null)[] = matchAll(job.bars, job.notes, lines, strips);
   found = { places, notes: job.notes, strips };
   return places;
