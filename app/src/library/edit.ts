@@ -275,9 +275,10 @@ export function editPanel(p: Piece, host: EditHost, found?: Check): HTMLElement 
       say(`Couldn't undo: ${(e as Error).message}`, true);
     }
   }
+  const madeFrom = (x: string): boolean => p.files.some((f) => f.rendered && f.musicxml === x); // its PDF was drawn from it on the PC
   for (const x of xmls)
     del.append(btn(xmls.length > 1 ? `Delete ${x}…` : "Delete MusicXML…", () =>
-      confirm(`Are you sure you want to delete the MusicXML${xmls.length > 1 ? ` ${x}` : ""} of "${p.title}"? The PDF stays. Your PC moves the MusicXML (with its review files) to "Deleted (recoverable)" in your library folder, so you can still get it back.`,
+      confirm(`Are you sure you want to delete the MusicXML${xmls.length > 1 ? ` ${x}` : ""} of "${p.title}"? ${madeFrom(x) ? "The PDF was made from it, so it goes too" : "The PDF stays"}. Your PC moves the MusicXML (with ${madeFrom(x) ? "that PDF and " : ""}its review files) to "Deleted (recoverable)" in your library folder, so you can still get it back.`,
         "Yes, delete", () => move("delete", xmls.length > 1 ? x : "the MusicXML", x)), "danger"));
   del.append(btn("Delete whole piece…", () =>
     confirm(`Are you sure you want to delete "${p.title}", with ${p.files.length === 1 ? "its file" : `all ${p.files.length} of its files`}? Your PC moves the whole folder to "Deleted (recoverable)" in your library folder, so you can still get it back.`,

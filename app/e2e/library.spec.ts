@@ -275,6 +275,7 @@ test("Edit can delete the MusicXML or the whole piece (recoverable, asks first, 
   const edit = page.locator("#lib-detail .lib-edit");
   await edit.getByRole("button", { name: "Delete MusicXML…" }).click();
   await expect(edit.locator(".lib-edit-ask")).toContainText("Are you sure");
+  await expect(edit.locator(".lib-edit-ask")).toContainText("The PDF stays.");
   await edit.getByRole("button", { name: "Cancel" }).click();
   expect(await sent(page)).toHaveLength(0);
   await edit.getByRole("button", { name: "Delete MusicXML…" }).click();

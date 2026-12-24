@@ -20,7 +20,8 @@ The app asks with requests/original__<id>.json:
                                                                     "Deleted (recoverable)" instead, and its undo.
                                                                     "pdf" may name a MusicXML: then only it and its
                                                                     own files go (x.musicxml.review.json...), not
-                                                                    the PDF beside it (Library › piece › Edit)
+                                                                    the PDF beside it, unless Lento made that PDF
+                                                                    from it (Library › piece › Edit)
     {"step": "delete-piece" | "undelete-piece", "piece": "<id>"}    the whole piece folder, the same way
 and the answers go to requests/_originals.json: {"recent": [{"id", "ok", "at", "step", "message", "moved": [...]}]}.
 From a terminal: `lento-library originals [list | move PIECE/PDF | move-split [--yes] | put-back PIECE/PDF]`.
@@ -30,12 +31,13 @@ from __future__ import annotations
 
 import csv
 import datetime
+import hashlib
 import json
 import shutil
 from collections.abc import Callable
 from pathlib import Path
 
-from lento_library.library import COLUMNS, REQUESTS, Library
+from lento_library.library import COLUMNS, REQUESTS, Library, read_rendered
 
 FOLDER = "Originals (pre-split)"
 MOVED = "moved.csv"
@@ -87,11 +89,23 @@ XML_EXT = (".musicxml", ".mxl", ".xml")
 XML_SIDECARS = (".quality.json", ".review.json", ".source.json")  # named by the score's stem: x.review.json for x.musicxml
 
 
+def _made_pdf_files(xml: Path) -> list[Path]:
+    """The PDF that Lento made from this MusicXML (make_pdfs.py), with the PDF's own records. Without the MusicXML it
+    would be left as a piece of its own that can't be converted. [] for a scan, or a PDF put in its place since."""
+    pdf = xml.with_name(f"{xml.stem}.pdf")
+    try:
+        made = pdf.is_file() and read_rendered(pdf).get("sha256") == hashlib.sha256(pdf.read_bytes()).hexdigest()
+    except OSError:  # Google Drive couldn't open it: it stays
+        return []
+    return [p for p in companions(pdf) if p == pdf or p.suffix.lower() == ".json"] if made else []
+
+
 def musicxml_files(xml: Path) -> list[Path]:
     """A MusicXML, the files made from it (own_files), and the records named by its stem that describe it: its
     quality report, Review verdict and source record (x.quality.json, x.review.json, x.source.json, and their .prev
-    copies). Those records go only with the stem's last MusicXML: x.mxl beside x.musicxml keeps them. Never the PDF
-    beside it, nor the PDF's own records (x.import.json, x.rendered.json, x.crop.json...)."""
+    copies). Those records go only with the stem's last MusicXML: x.mxl beside x.musicxml keeps them. The PDF
+    beside it and the PDF's own records (x.import.json, x.crop.json...) stay, unless Lento made that PDF from the
+    MusicXML: then they go too, and come back with it."""
     files = own_files(xml)
     stem = xml.name[: -len(xml.suffix)]
     if any(xml.with_name(stem + e).is_file() for e in XML_EXT if xml.with_name(stem + e) != xml):
@@ -101,7 +115,7 @@ def musicxml_files(xml: Path) -> list[Path]:
             p = xml.with_name(n)
             if p.is_file() and p not in files:
                 files.append(p)
-    return files
+    return files + [p for p in _made_pdf_files(xml) if p not in files]
 
 
 def _dest_dir(lib: Library, pid: str, names: list[str], where: str = FOLDER) -> Path:

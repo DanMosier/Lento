@@ -6,7 +6,7 @@ import datetime
 import json
 from pathlib import Path
 
-from lento_library import originals, rejected
+from lento_library import make_pdfs, originals, rejected
 from lento_library.library import Library
 
 PID = "bach-js_cello-suite-no-1"
@@ -48,6 +48,16 @@ def test_apply_moves_only_the_musicxml_and_its_records(tmp_path: Path) -> None:
     bin_ = lib.root / originals.DELETED / PID
     assert (bin_ / f"{STEM}.musicxml").is_file() and (bin_ / f"{STEM}.review.json").is_file()
     assert rejected.apply(lib, LATER)["moved"] == []  # nothing left to do
+
+
+def test_a_pdf_made_from_the_rejected_musicxml_goes_and_comes_back_with_it(tmp_path: Path) -> None:
+    lib, folder = make(tmp_path)
+    make_pdfs.write_record(folder / f"{STEM}.pdf", folder / f"{STEM}.musicxml", "musescore")
+    before = sorted(p.name for p in folder.iterdir())
+    [e] = rejected.plan(lib, LATER)
+    assert e["pdf_stays"] == "" and f"{STEM}.pdf" in e["files"] and "goes with it" in e["note"]
+    assert rejected.apply(lib, LATER)["ok"] and not folder.exists()
+    assert rejected.undo(lib)["ok"] and sorted(p.name for p in folder.iterdir()) == before
 
 
 def test_approved_recent_musescore_and_waiting_ones_stay(tmp_path: Path) -> None:
