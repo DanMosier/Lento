@@ -65,6 +65,24 @@ export class PageReader {
     return mine;
   }
 
+  /** The notes on a few pages after some were edited: the bars stay where they were found, so this is quick. By page, from 1. */
+  renote(notes: BarNotes, pages: number[], stopped: () => boolean): Promise<Map<number, PageNotes> | null> {
+    const run = async (): Promise<Map<number, PageNotes> | null> => {
+      const off = () => this.closed || stopped();
+      if (off()) return null;
+      await this.ask<null>({ renote: notes });
+      const out = new Map<number, PageNotes>();
+      for (const n of pages) {
+        if (off()) return null;
+        out.set(n, await this.ask<PageNotes>({ spots: n }));
+      }
+      return off() ? null : out;
+    };
+    const mine = this.last.then(run);
+    this.last = mine.catch(() => {});
+    return mine;
+  }
+
   private async read(): Promise<void> {
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;

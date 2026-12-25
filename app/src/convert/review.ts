@@ -1,7 +1,7 @@
 /**
  * The Review window: a converted score's PDF, its MusicXML, or both: the MusicXML's notes drawn over the PDF
  * (core/pdf-sheet.ts, as in the alpha practice screen), to see where the two differ. With quick
- * fixes for the clef, key, time signature and instrument, a Play button to listen to it (see review-play.ts), then
+ * fixes for the clef, key, time signature and instrument, and in Both for single notes (note-edit.ts), a Play button to listen to it (see review-play.ts), then
  * Approve or Reject.
  *
  * Loaded only when a review is opened, with the score renderer, so it costs nothing at startup. On its own the PDF is
@@ -23,6 +23,8 @@ import { DEFAULT_TEMPO, listParts, parseScore, scoreText } from "../core/score";
 import { cropOf, openCrop } from "../import/crop";
 import { cropName, keptOn, spansOf } from "../split/crop-note";
 import { REJECT_NOTE, saveVerdict } from "./verdict";
+import { noteCount, noteInfo } from "./note-edit";
+import { openPanel, showNote, tell, type Edit } from "./note-panel";
 import { barPage, CLEFS, hasTwoStaves, INSTRUMENTS, KEYS, measureCount, measureNumber, pageXml, serialize, setClef, setInstrument, setKey, setTempo, setTime, splitPart, staves, tempoAt, unknownParts, warnings, type Clef } from "./fixes";
 
 export interface ReviewItem {
@@ -90,6 +92,8 @@ const ui = {
   fullPdf: $<HTMLButtonElement>("rv-full-pdf"),
   zoomIn: $<HTMLButtonElement>("rv-zoom-in"),
   zoomOut: $<HTMLButtonElement>("rv-zoom-out"),
+  edNotes: $<HTMLButtonElement>("rv-ed-go"),
+  fullEdit: $<HTMLButtonElement>("rv-full-edit"),
   more: $<HTMLButtonElement>("rv-more"),
   bottom: document.querySelector<HTMLElement>("#rv .rv-bottom")!,
 };
@@ -97,7 +101,12 @@ const ui = {
 let items: ReviewItem[] = [];
 let at = 0;
 let doc: Document | null = null; // the MusicXML being reviewed, with any fixes made so far
-let history: string[] = []; // the score before each fix, for Undo
+/** The score before a fix, for Undo. `at`: where a single note was edited, so only its page is drawn again. */
+interface Before {
+  xml: string;
+  at?: { note: number; page: number };
+}
+let history: Before[] = [];
 let changes: string[] = [];
 let discardArmed = false; // a second press of Close/Next/Previous throws unsaved fixes away
 let onDone: (name: string, status: string) => void = () => {};
@@ -135,9 +144,11 @@ const pageBars = () => (phone() ? 12 : 24);
 function status(text: string, kind: "info" | "error" = "info"): void {
   ui.status.textContent = text;
   ui.status.dataset.kind = kind;
+  if (editing) tell(text);
 }
 
 function show(mode: string, remember = false): void {
+  if (mode !== "both") setEditing(false);
   ui.panes.dataset.show = mode;
   if (remember) store.set("reviewShow", mode);
   for (const b of ui.dialog.querySelectorAll<HTMLButtonElement>(".rv-show button")) b.setAttribute("aria-pressed", String(b.dataset.show === mode));
@@ -230,6 +241,7 @@ async function drawOver(): Promise<void> {
     sheetHas = version; // a fix made while the code loaded is in it
     opened = sheet = new PdfSheet(ui.over, overScore(doc), (text) => (ui.overNote.textContent = text), () => 0, { scrolls: true, changes: true });
     opened.showNotes(true);
+    overButtons();
     const from: PdfSource = { load: () => lib.downloadPdf(piece, pdf) };
     if (cropOf(pdf)) {
       const spans = spansOf(await lib.readSidecar(piece.id, cropName(pdf.name)).catch(() => null));
@@ -245,6 +257,7 @@ async function drawOver(): Promise<void> {
 }
 
 function closeOver(): void {
+  setEditing(false);
   sheet?.close();
   sheet = null;
   sheetHas = -1;
@@ -253,6 +266,7 @@ function closeOver(): void {
 }
 
 function overButtons(): void {
+  ui.edNotes.disabled = ui.fullEdit.disabled = !sheet || !items[at] || !canFix(items[at]);
   ui.overIn.disabled = !sheet?.canZoomIn;
   ui.overOut.disabled = !sheet?.canZoomOut;
 }
@@ -260,6 +274,64 @@ function overButtons(): void {
 function zoomOver(step: 1 | -1): void {
   sheet?.zoom(step);
   overButtons();
+}
+
+// ---- editing notes on the PDF ----
+
+let editing = false;
+let chosen: { note: number; page: number } | null = null;
+let edited = false; // since Edit notes was pressed
+let steppedIn = 0; // how many zoom steps editing took in, to step out again after it
+
+function setEditing(on: boolean): void {
+  if (on === editing) return;
+  if (on && !sheet?.hasNotes) return status("The notes aren't on the PDF yet. Wait until they are drawn, then press Edit notes again.", "error");
+  editing = on;
+  if (on) edited = false;
+  ui.dialog.toggleAttribute("data-edit", on);
+  for (const b of [ui.edNotes, ui.fullEdit]) b.setAttribute("aria-pressed", String(on));
+  openPanel(on ? { edit: editNote, beside: (step) => choose(sheet?.noteBeside(chosen?.note ?? null, step) ?? chosen, true), undo } : null);
+  tell("");
+  choose(null);
+  if (on) {
+    // on a phone the notes are too small for a finger at first
+    for (steppedIn = 0; sheet!.lineGap < 6 && sheet!.canZoomIn; steppedIn++) sheet!.zoom(1);
+  } else for (; steppedIn > 0; steppedIn--) sheet?.zoom(-1);
+  overButtons();
+}
+
+/** Done: with notes put right, bars that couldn't be found on the PDF may be now, so those are looked for again. */
+function doneEditing(): void {
+  setEditing(false);
+  if (!edited || !sheet?.unsure) return;
+  sheetHas = -1;
+  void draw();
+}
+
+/** Chooses the note to edit. Play then starts from its bar. */
+function choose(to: typeof chosen, show = false): void {
+  chosen = to;
+  sheet?.pick(to?.note ?? null, show);
+  const info = to && doc ? noteInfo(doc, to.note) : null;
+  if (info) {
+    ui.playFrom.value = String(info.bar);
+    showTempo();
+  }
+  if (editing) showNote(info, history.length > 0);
+}
+
+function editNote(what: Edit): void {
+  if (!doc || !chosen) return status("Tap a note on the PDF first.");
+  const { note, page } = chosen;
+  const had = noteCount(doc);
+  const before = changes.length;
+  fix((d) => what(d, note), chosen);
+  if (!doc || changes.length === before) return; // refused: the reason is in the status line
+  edited = true;
+  const now = noteCount(doc);
+  void sheet?.renote(overScore(doc), page, note, now - had);
+  choose({ note: Math.min(note, now - 1), page }); // after Delete, the one that took its place
+  status(`${changes[changes.length - 1]}.`);
 }
 
 /** Keeps the bar that is playing highlighted on the PDF. */
@@ -388,19 +460,20 @@ function changeTempo(): void {
 }
 
 /** Applies one fix to the score, keeping the previous version for Undo, and redraws. */
-function fix(what: (d: Document, from: number) => string): void {
+function fix(what: (d: Document, from: number) => string, note?: Before["at"]): void {
   if (!doc) return;
   const from = Math.max(1, Math.min(measureCount(doc), Math.round(Number(ui.from.value) || 1)));
   const saved = serialize(doc);
   try {
     changes.push(what(doc, from));
     version++;
-    history.push(saved);
+    history.push({ xml: saved, at: note });
     discardArmed = false;
     stopPlay();
     fillStaffs();
     status("");
-    void draw();
+    if (note) sheetHas = version; // the caller draws the one page
+    else void draw();
   } catch (e) {
     doc = new DOMParser().parseFromString(saved, "application/xml");
     status((e as Error).message, "error");
@@ -490,16 +563,25 @@ $("rv-time-go").addEventListener("click", () =>
     return `${beats}/${ui.beatType.value} time in measures ${measureNumber(d, from)}–${measureNumber(d, to)}`;
   }),
 );
-ui.undo.addEventListener("click", () => {
+function undo(): void {
   const last = history.pop();
-  if (last == null) return;
-  doc = new DOMParser().parseFromString(last, "application/xml");
+  if (last == null || !doc) return;
+  const had = noteCount(doc);
+  doc = new DOMParser().parseFromString(last.xml, "application/xml");
   changes.pop();
   version++;
   stopPlay();
   fillStaffs();
-  void draw();
-});
+  if (last.at && sheet && ui.panes.dataset.show === "both" && sheetHas === version - 1) {
+    sheetHas = version;
+    void sheet.renote(overScore(doc), last.at.page, last.at.note, noteCount(doc) - had);
+  } else void draw();
+  if (editing) {
+    choose(last.at ?? chosen, true);
+    status("Took back the last fix.");
+  }
+}
+ui.undo.addEventListener("click", undo);
 
 /** The PDF-only buttons (Send to Flat, Soundslice, Crop) for the score on screen. */
 function showPdfTools(): void {
@@ -763,6 +845,10 @@ ui.dialog.addEventListener("cancel", (e) => {
     e.preventDefault(); // the phone's Back button leaves full screen first
     return setFull(false);
   }
+  if (editing) {
+    e.preventDefault();
+    return doneEditing();
+  }
   if (!mayLeave()) e.preventDefault();
 });
 ui.dialog.addEventListener("close", () => {
@@ -790,6 +876,8 @@ ui.fullExit.addEventListener("click", () => setFull(false));
 ui.fullPlay.addEventListener("click", () => void togglePlay());
 ui.zoomIn.addEventListener("click", () => zoom(1.2));
 ui.zoomOut.addEventListener("click", () => zoom(1 / 1.2));
+for (const b of [ui.edNotes, ui.fullEdit]) b.addEventListener("click", () => (editing ? doneEditing() : setEditing(true)));
+$("rv-ed-done").addEventListener("click", doneEditing);
 ui.found.addEventListener("click", () => ui.found.toggleAttribute("data-open"));
 ui.more.addEventListener("click", () => {
   const open = !ui.bottom.hasAttribute("data-more");
@@ -825,8 +913,13 @@ ui.xml.addEventListener("click", (e) => {
   void togglePlay({ pageFirst, beat });
 });
 
-// Tap a bar on the PDF (Both) to listen from there
+// Tap a bar on the PDF (Both) to listen from there; while editing, tap a note to choose it
 ui.over.addEventListener("click", (e) => {
+  if (editing) {
+    const note = sheet?.noteUnder(e.clientX, e.clientY) ?? null;
+    if (note) tell("");
+    return note ? choose(note) : tell("There's no note there to choose. Bars without red notes can't be edited here yet.");
+  }
   const beat = sheet?.beatUnder(e.clientX, e.clientY) ?? null;
   if (beat !== null) void togglePlay({ pageFirst: 0, beat });
 });

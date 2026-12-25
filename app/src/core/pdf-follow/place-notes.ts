@@ -17,6 +17,7 @@ export interface Spot {
   hollow: boolean;
   small: boolean;
   onPage: boolean; // the page has a note head there too
+  note: number; // which <note> of the file it is, counted from 0
 }
 
 /** The same, with what the other signs are drawn from. Counted in the strip's pixels. */
@@ -137,7 +138,7 @@ function placeBar({ mask, w, h, y: cutAt, pageH }: Strip, staves: Map<number, St
       score += seen;
       // a head one step higher or lower fills much of this one's place too, but looks better there
       const beside = Math.max(...[-0.5, 0.5].map((d) => headAt(mask, w, h, x, at + d * sp, size, head.hollow)));
-      spots.push({ x: (x + 0.5) / w, y: (at + 0.5 + cutAt) / pageH, size: sp / w, hollow: head.hollow, small: o.small, onPage: seen >= SEEN && seen > beside - CLOSE });
+      spots.push({ x: (x + 0.5) / w, y: (at + 0.5 + cutAt) / pageH, size: sp / w, hollow: head.hollow, small: o.small, onPage: seen >= SEEN && seen > beside - CLOSE, note: head.note });
       heads.push({ head, x, y: at });
     }
   });

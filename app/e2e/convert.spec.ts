@@ -1,6 +1,6 @@
 /** Convert: choose PDFs and queue them, the Review window (play, fix), and the splitter. */
 import type { Page } from "@playwright/test";
-import { expectOpensDriveFolder, openImport, pdfBytes, showReviewMore, test, expect } from "./fixtures";
+import { expectNothingBlocking, expectOpensDriveFolder, openImport, pdfBytes, showReviewMore, test, expect } from "./fixtures";
 import { sheetPdf } from "../perf/fixtures.mjs";
 import { readFileSync } from "node:fs";
 
@@ -109,6 +109,87 @@ test("in Both, a tap on a bar plays from it, with the bar highlighted", async ({
   await expect.poll(wide).toBeGreaterThan(before);
   await page.click("#rv-full-exit");
   await page.click("#rv-close");
+});
+
+/** Where the n-th note of the page is, on the screen. */
+async function notePoint(page: Page, n: number) {
+  return page.locator("#rv-over-pages .pdf-notes").evaluate((svg, n) => {
+    const full = svg.querySelector("path.signs, path.full")!.ownerSVGElement!;
+    const ovals = [...svg.querySelectorAll("path.full")].flatMap((p) => [...p.getAttribute("d")!.matchAll(/M(-?\d+) (-?\d+)A(\d+) \d+ -?\d+ 0 1 (-?\d+) (-?\d+)A/g)]); // note heads are the only ovals of two arcs drawn this way
+    const heads = ovals.filter((m) => Number(m[2]) !== Number(m[5])).map((m) => ({ x: (Number(m[1]) + Number(m[4])) / 2, y: (Number(m[2]) + Number(m[5])) / 2 }));
+    const at = new DOMPoint(heads[n].x, heads[n].y).matrixTransform(full.getScreenCTM()!);
+    return { x: at.x, y: at.y };
+  }, n);
+}
+
+test("Edit notes: a note is chosen on the PDF, moved, made longer, taken out, and Approve saves it", async ({ page }) => {
+  await openBoth(page);
+  const notes = page.locator("#rv-over-pages .pdf-notes");
+  const missing = () => notes.evaluate((e) => Number((e as SVGElement).dataset.missing));
+  const count = () => notes.evaluate((e) => Number((e as SVGElement).dataset.notes));
+  const [all, off] = [await count(), await missing()];
+  await page.click("#rv-ed-go");
+  await expect(page.locator("#rv-ed-title")).toHaveText("Tap a note on the PDF");
+  await expect(page.locator("#rv-ed-up")).toBeDisabled();
+  await expectNothingBlocking(page, "Review, editing notes");
+  const p = await notePoint(page, 2);
+  if (test.info().project.use.hasTouch) await page.touchscreen.tap(p.x, p.y);
+  else await page.mouse.click(p.x, p.y);
+  await expect(page.locator(".pdf-pick")).toBeVisible();
+  const title = page.locator("#rv-ed-title");
+  await expect(title).toHaveText(/^Measure \d+ · [A-G]/);
+  await expect(page.locator("#rv-play")).toHaveAttribute("aria-pressed", "false"); // a tap no longer plays
+  const was = await title.textContent();
+
+  // up two lines: it isn't on the print there; back down, and it is
+  for (let i = 0; i < 2; i++) await page.click("#rv-ed-up");
+  await expect(title).not.toHaveText(was!);
+  await expect(page.locator("#rv-ed-say")).toContainText("is now");
+  await expect.poll(missing).toBe(off + 1);
+  if (process.env.LENTO_SHOTS) await page.screenshot({ path: `${process.env.LENTO_SHOTS}/edit-moved-${test.info().project.name}.png` });
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(title).toHaveText(was!);
+  await expect.poll(missing).toBe(off);
+
+  await page.click('#rv-ed-lengths [aria-label="half"]');
+  await expect(title).toContainText("half");
+  await expect(page.locator("#rv-ed-beats")).toHaveAttribute("data-off", "");
+  await page.click("#rv-ed-undo");
+  await expect(title).toHaveText(was!);
+  await expect(page.locator("#rv-ed-beats")).not.toHaveAttribute("data-off", "");
+
+  await page.click("#rv-ed-delete");
+  await expect.poll(count).toBe(all - 1);
+  await page.keyboard.press("Control+z");
+  await expect.poll(count).toBe(all);
+  await page.click("#rv-ed-rest");
+  await expect(title).toContainText("rest");
+  await expect.poll(count).toBe(all - 1);
+  await expect(page.locator(".pdf-pick")).toBeVisible(); // a rest can be chosen too
+  await page.click("#rv-ed-next");
+  await expect(title).not.toContainText("rest");
+  await page.keyboard.press("ArrowLeft");
+  await expect(title).toContainText("rest");
+
+  // full screen keeps the buttons
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#rv-ed")).toBeHidden();
+  await expect(page.locator("#rv")).toBeVisible();
+  await page.click("#rv-full");
+  await page.click("#rv-full-edit");
+  await expect(page.locator("#rv-ed-done")).toBeVisible();
+  await expect(page.locator("#rv-play")).toBeHidden();
+  await page.click("#rv-ed-done");
+  await page.click("#rv-full-exit");
+
+  await page.evaluate(async () => {
+    const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");
+    (DriveLibrary.prototype as unknown as Record<string, unknown>).writeFixedScore = async (_piece: string, _name: string, xml: string) => void Object.assign(window, { __fixed: xml });
+  });
+  await page.click("#rv-approve");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __fixed?: string }).__fixed?.match(/<rest\b/g)?.length ?? 0)).toBeGreaterThan(0);
+  await page.locator("#rv-close").click();
 });
 
 test("Both looks for the notes only in the part of the PDF that was converted", async ({ page }) => {

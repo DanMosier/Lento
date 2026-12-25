@@ -6,6 +6,7 @@ export interface Head {
   hollow: boolean; // a half note or longer
   sign: string; // the accidental before it (a name in glyphs.ts), or ""
   chord: Chord;
+  note: number; // which <note> of the file it is, counted from 0
 }
 
 /** The notes of one voice that share a stem. */
@@ -24,6 +25,7 @@ export interface Rest {
   dots: number;
   step: number | null; // the staff step the file puts it on
   whole: boolean; // the whole bar: printed in the middle of it
+  note: number; // as for a head
 }
 
 /** A slur or tie. */
@@ -126,6 +128,7 @@ export async function scoreNotes(doc: Document): Promise<BarNotes> {
   const signs: Signs[][] = [];
   const bars: Map<number, Onset>[] = []; // by when in the bar they start; parts that play together share one
   let staves = 0;
+  let nth = -1;
   for (const part of kids(doc.documentElement, "part")) {
     if (staves) await new Promise((r) => setTimeout(r, 0));
     const measures = kids(part, "measure");
@@ -179,6 +182,7 @@ export async function scoreNotes(doc: Document): Promise<BarNotes> {
         } else if (el.localName === "backup") pos -= dur;
         else if (el.localName === "forward") pos += dur;
         else if (el.localName === "note") {
+          nth++;
           const small = kids(el, "grace").length > 0;
           if (!kids(el, "chord").length || !last) {
             grace = small ? grace + 1 : 0;
@@ -201,7 +205,7 @@ export async function scoreNotes(doc: Document): Promise<BarNotes> {
             const letter = "CDEFGAB".indexOf(text(rest, "display-step"));
             const whole = rest.getAttribute("measure") === "yes" || (!type && pos - began >= 2);
             const size = whole ? 0 : Math.max(0, type ? TYPES.indexOf(type) : 2 - Math.round(Math.log2(Math.max(dur, 0.125))));
-            last.rests.push({ staff: staves + k, glyph: `rest${2 ** Math.min(5, size)}`, dots, step: letter < 0 ? null : letter + 7 * num(rest, "display-octave", 4) - bottoms[k], whole });
+            last.rests.push({ staff: staves + k, glyph: `rest${2 ** Math.min(5, size)}`, dots, step: letter < 0 ? null : letter + 7 * num(rest, "display-octave", 4) - bottoms[k], whole, note: nth });
           }
           if (!pitch || el.getAttribute("print-object") === "no") continue;
           const letter = "CDEFGAB".indexOf((text(pitch, "step") || text(pitch, "display-step")).toUpperCase());
@@ -221,7 +225,7 @@ export async function scoreNotes(doc: Document): Promise<BarNotes> {
           const was = altered.get(where) ?? inKey(fifths[k], letter);
           const sign = SIGNS[text(el, "accidental")] ?? (pitch.localName === "pitch" && alter !== was && !tied.has("stop") ? (BY_ALTER[alter] ?? "") : "");
           if (sign || !tied.has("stop")) altered.set(where, alter);
-          const head: Head = { staff: staves + k, step: note - bottom, hollow: /^(half|whole|breve|long)$/.test(type), sign, chord };
+          const head: Head = { staff: staves + k, step: note - bottom, hollow: /^(half|whole|breve|long)$/.test(type), sign, chord, note: nth };
           last.heads.push(head);
           // ends before starts: a note can end one slur and start the next
           const ends = kids(el, "notations").flatMap((x) => kids(x, "slur")).map((s) => ({ key: `slur ${s.getAttribute("number") ?? 1}`, type: s.getAttribute("type"), above: side(s) }));

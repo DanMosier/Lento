@@ -528,6 +528,7 @@
         <div class="rv-pane rv-pdf"><iframe id="rv-pdf" title="The PDF" loading="lazy" referrerpolicy="no-referrer"></iframe><p id="rv-pdf-msg" class="hint" hidden></p></div>
         <div class="rv-pane rv-over">
           <div class="pdf-look">
+            <button id="rv-ed-go" type="button" class="rv-ed-go" aria-pressed="false" title="Change notes right on the PDF: tap one, then move it, change its length or take it out">✎ Edit notes</button>
             <span id="rv-over-note" class="hint" role="status" aria-live="polite"></span>
             <label title="The color of the MusicXML notes">Color <input id="rv-over-color" type="color" value="#e0002a" /></label>
             <label title="How strongly the PDF shows">PDF <input id="rv-over-fade" type="range" min="0" max="100" step="5" value="100" /></label>
@@ -541,10 +542,18 @@
           <button id="rv-full-play" type="button" aria-pressed="false" aria-label="Play">▶</button>
           <button id="rv-zoom-out" type="button" aria-label="Smaller notes">−</button>
           <button id="rv-zoom-in" type="button" aria-label="Bigger notes">+</button>
+          <button id="rv-full-edit" type="button" aria-pressed="false" aria-label="Edit notes">✎</button>
           <button id="rv-full-pdf" type="button" aria-label="Open the PDF in a new tab">PDF ↗</button>
         </div>
       </div>
       <div class="rv-side">
+      <div id="rv-ed" class="rv-ed" role="group" aria-label="Edit notes" hidden>
+        <div class="rv-ed-head"><div><span id="rv-ed-title" class="rv-ed-title" role="status" aria-live="polite"></span><span id="rv-ed-beats" class="rv-ed-beats"></span></div><button id="rv-ed-done" type="button" class="primary">Done</button></div>
+        <div class="rv-ed-row"><button id="rv-ed-prev" type="button" aria-label="Previous note" title="Previous note (←)">‹</button><button id="rv-ed-next" type="button" aria-label="Next note" title="Next note (→)">›</button><button id="rv-ed-up" type="button" aria-label="Up a step" title="Up one line or space (↑; with Shift an octave)">▲</button><button id="rv-ed-down" type="button" aria-label="Down a step" title="Down one line or space (↓; with Shift an octave)">▼</button><button type="button" data-alter="-1" aria-label="Flat" title="Flat (-)">♭</button><button type="button" data-alter="0" aria-label="Natural" title="Natural (=)">♮</button><button type="button" data-alter="1" aria-label="Sharp" title="Sharp (+)">♯</button></div>
+        <div id="rv-ed-lengths" class="rv-ed-row"><button id="rv-ed-dot" type="button" aria-label="Dotted" title="Dotted (.)">•</button></div>
+        <div class="rv-ed-row"><button id="rv-ed-rest" type="button">Rest</button><button id="rv-ed-delete" type="button" title="Take the note out: what follows in the bar moves up (Delete)">Delete</button><button id="rv-ed-undo" type="button" title="Take back the last fix (Ctrl+Z)">Undo</button></div>
+        <p id="rv-ed-say" class="hint" role="status" aria-live="polite"></p>
+      </div>
       <div class="rv-play" role="group" aria-label="Listen">
         <button id="rv-play" type="button" aria-pressed="false" title="Listen to the MusicXML, with any fixes made so far">▶ Play</button>
         <label><span class="rv-wide">From</span> m. <input id="rv-play-from" aria-label="From measure" type="number" min="1" value="1" inputmode="numeric" /></label>

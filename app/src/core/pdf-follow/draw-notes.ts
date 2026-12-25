@@ -14,6 +14,14 @@ import { lineY, median } from "./staves";
 /** The drawing's own units across the page. */
 export const WIDE = 10000;
 
+/** The middle of a rest, in fractions of the page. */
+export interface RestSpot {
+  x: number;
+  y: number;
+  size: number; // between two staff lines, of the page's width
+  note: number; // which <note> of the file it is, counted from 0
+}
+
 type Point = [x: number, y: number];
 /** A chord on the page, in the strip's pixels. */
 interface Stemmed {
@@ -30,11 +38,13 @@ const HALF_HEAD = 0.58; // of a note head's width, in staff spaces
 const UPS = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.5, 4].flatMap((v) => (v ? [v, -v] : [0])); // where a rest beside another voice can be
 const FOUND = 0.45; // a sign the page has scores more than this
 
-export function drawLine(strip: Strip, placed: Placed, notes: BarNotes, barOf: Map<BarPlace, number>, [firstBar, lastBar]: [number, number]): { signs: string; lines: string } {
+export function drawLine(strip: Strip, placed: Placed, notes: BarNotes, barOf: Map<BarPlace, number>, [firstBar, lastBar]: [number, number]): { signs: string; lines: string; rests: RestSpot[] } {
   const { mask, w, h } = strip;
   const sp = [...placed.staves.values()][0]?.space ?? 0;
   const pen = new Pen(WIDE / w, strip.y);
-  if (!sp) return pen;
+  const rests: RestSpot[] = [];
+  const drawn = () => ({ signs: pen.signs, lines: pen.lines, rests });
+  if (!sp) return drawn();
   const ink = (x: number, y: number): number => {
     const i = Math.round(x);
     const j = Math.round(y);
@@ -189,6 +199,7 @@ export function drawLine(strip: Strip, placed: Placed, notes: BarNotes, barOf: M
         const seen = look(rest.glyph, sp, from, Math.min(until - wide, middle + reach), (x) => row(rest.staff, base, x), taken ? UPS : [0, 1, -1]);
         const at = seen?.x ?? middle;
         pen.glyph(rest.glyph, at, seen?.y ?? row(rest.staff, step, middle), sp);
+        rests.push({ x: (at + wide / 2) / w, y: (row(rest.staff, 4, at) + strip.y) / strip.pageH, size: sp / w, note: rest.note });
         dots(rest.dots, at + wide, [row(rest.staff, 5, at)], sp);
         end = Math.max(end, at + wide);
       }
@@ -211,7 +222,7 @@ export function drawLine(strip: Strip, placed: Placed, notes: BarNotes, barOf: M
       if (barOf.get(start) === firstBar) curve((start.left + start.lead) * w, to, arc.tie, arc.above);
     }
   }
-  return pen;
+  return drawn();
 
   /** The clef and key at the start of a line, and a time or key that is given in this bar. */
   function front(staff: number, now: Signs, place: BarPlace, end: number, starts: boolean): void {
