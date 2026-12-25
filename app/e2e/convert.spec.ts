@@ -192,6 +192,53 @@ test("Edit notes: a note is chosen on the PDF, moved, made longer, taken out, an
   await page.locator("#rv-close").click();
 });
 
+test("Edit notes: a missing note is added by tapping where it is printed, and bars are added and deleted", async ({ page }) => {
+  await openBoth(page);
+  const notes = page.locator("#rv-over-pages .pdf-notes");
+  const missing = () => notes.evaluate((e) => Number((e as SVGElement).dataset.missing));
+  const count = () => notes.evaluate((e) => Number((e as SVGElement).dataset.notes));
+  const tap = (p: { x: number; y: number }) => (test.info().project.use.hasTouch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
+  const [all, off] = [await count(), await missing()];
+  const title = page.locator("#rv-ed-title");
+  await page.click("#rv-ed-go");
+  const p = await notePoint(page, 3);
+  await tap(p);
+  await expect(title).toHaveText(/^Measure 1 · /);
+  const was = await title.textContent();
+  await page.click("#rv-ed-delete");
+  await expect.poll(count).toBe(all - 1);
+
+  await page.click("#rv-ed-add");
+  await expect(page.locator("#rv-ed-say")).toContainText("Tap each missing note");
+  await tap({ x: p.x + 2, y: p.y + 2 }); // not quite on it: the printed head is found
+  await expect.poll(count).toBe(all);
+  await expect(title).toHaveText(was!);
+  await expect.poll(missing).toBe(off);
+  await expect(page.locator(".pdf-pick")).toBeVisible();
+  await tap(p); // it is there now
+  await expect(page.locator("#rv-ed-say")).toContainText("already there");
+  await page.click("#rv-ed-add");
+  await expect(page.locator("#rv-ed-add")).toHaveAttribute("aria-pressed", "false");
+
+  await page.click("#rv-ed-bars");
+  await expectNothingBlocking(page, "Review, editing bars");
+  for (const id of ["#rv-ed-undo", "#rv-ed-bar-delete"]) await expect(page.locator(id)).toBeInViewport({ ratio: 1 }); // nothing runs off the side
+  if (process.env.LENTO_SHOTS) await page.screenshot({ path: `${process.env.LENTO_SHOTS}/edit-bars-${test.info().project.name}.png` });
+  await page.click("#rv-ed-bar-after");
+  await expect(title).toHaveText("Measure 2 · whole-bar rest");
+  await expect(page.locator("#rv-over-pages")).toHaveAttribute("data-bars", /3[23]/, { timeout: 15_000 });
+  await expect(page.locator("#rv-ed-say")).toHaveText("Empty measure 2 added.");
+  await page.click("#rv-ed-bar-delete");
+  await expect(page.locator("#rv-ed-say")).toHaveText("Measure 2 taken out.");
+  await expect.poll(async () => [await count(), await missing()], { timeout: 15_000 }).toEqual([all, off]);
+  for (let i = 0; i < 4; i++) await page.click("#rv-ed-undo"); // both bars, the added note, the deleted one
+  await expect(page.locator("#rv-ed-undo")).toBeDisabled();
+  await expect.poll(async () => [await count(), await missing()], { timeout: 15_000 }).toEqual([all, off]);
+  await expect(title).toHaveText(was!);
+  await page.keyboard.press("Escape");
+  await page.click("#rv-close");
+});
+
 test("Both looks for the notes only in the part of the PDF that was converted", async ({ page }) => {
   await page.evaluate(async () => {
     const { DriveLibrary } = await import(/* @vite-ignore */ "/src/core/library/library.ts");

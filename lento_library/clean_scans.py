@@ -1,7 +1,7 @@
 """Cleaned copies of poor scans, made while a PDF waits in the app's Import, so PDF review can show the original
 and the cleaned version side by side before you approve it.
 
-The cleaning is lento_convertpdf.cleanup's (straighten, black on white, sharpen, enlarge small print). The library's
+The cleaning is lento_convertpdf.cleanup's (turn upright, whiten, crop the margins, sharpen, enlarge small print). The library's
 PDF is never changed: the copy goes to <library>/_cleaned/<piece_id>/<pdf name>, a folder the index, the To file
 plan and the checks don't read. What was done is noted in requests/_cleaned.json, by <piece_id>/<pdf name>:
 

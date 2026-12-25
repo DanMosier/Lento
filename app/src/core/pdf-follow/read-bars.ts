@@ -7,6 +7,7 @@ import type { PdfDoc } from "../pdf";
 import type { Job } from "./follow.worker";
 import type { Bar, BarPlace } from "./match";
 import type { PageNotes } from "./match-all";
+import type { TapPlace } from "./place-notes";
 import type { BarNotes } from "./score-notes";
 
 const WIDTH = 1400; // pixels across: a barline on a scan needs this much to be told from a stem
@@ -79,6 +80,13 @@ export class PageReader {
       return off() ? null : out;
     };
     const mine = this.last.then(run);
+    this.last = mine.catch(() => {});
+    return mine;
+  }
+
+  /** What is printed at a point of a page: which staff and step, and whether it is a note head. */
+  tap(page: number, x: number, y: number): Promise<TapPlace | null> {
+    const mine = this.last.then(() => (this.closed ? null : this.ask<TapPlace | null>({ tap: page, x, y })));
     this.last = mine.catch(() => {});
     return mine;
   }

@@ -236,10 +236,10 @@ Adding an engine later: its runner here, its name in `VALID_ENGINES` (`models.py
 ## Cleanup, cross-check and the missing-line check
 
 - **Cleanup** (on by default; Settings › Clean poor scans first, or `--cleanup off`): before a poor scan is read, a
-  cleaned copy is made in a temporary folder: enlarged when the print is small, straightened when it is crooked,
-  darkened when it is faint, sharpened when it is blurry. The original PDF is never changed. Review says what was done.
-  A page whose lines slant by different amounts (a copy from a thick book) isn't straightened: one turn for the whole
-  page would tilt the lines that were level.
+  cleaned copy is made in a temporary folder. Pages lying sideways are turned upright (told by the clefs, which stand
+  at the left), grey, shadowed or crooked pages get white paper, empty side margins are cropped so the music is drawn
+  larger, small print is enlarged and blurry print sharpened. The original PDF is never changed. Review says what was
+  done. Crooked pages are not straightened: homr follows each line's own slant.
 - **Lines kept apart**: when no two staves anywhere in the PDF are joined by a line at the left, it is a part for one
   instrument, and homr isn't allowed to read two of its lines as instruments playing together. Review says when it
   tried to.
@@ -271,13 +271,24 @@ page zooms in on a phone, and **‹ ›** step from note to note. Then:
 | ♭ ♮ ♯ | - = + | Makes it flat, natural or sharp, also for later notes in the bar that follow it |
 | Note pictures, • | 7 to 2 (whole to 32nd), . | Changes its length, with its whole chord. What follows in the bar moves along |
 | Rest / Note | 0 | Makes the note a rest, or a rest a note |
+| Add note | N | Then tap each missing note where it is printed. Press it again to stop |
 | Delete | Delete | Takes the note out. What follows in the bar moves up, so no gap is left |
+| Bar | | Shows **+ Bar before**, **+ Bar after** and **Delete bar**, for the chosen note's bar. They change every part |
 | Undo | Ctrl+Z | Takes back the last fix |
 | Done | Esc | Leaves editing. **Approve** then saves all fixes |
 
 The line above the buttons says how many beats the bar has, in yellow when that isn't what the time signature asks for.
-Missing notes and bars can't be added yet, and bars with no notes drawn over them can't be edited here. The fixes are
-saved like any other in Review, so they count as corrections homr can learn from ([homr-learning.md](homr-learning.md)).
+
+An added note takes its pitch from the staff line or space it is printed on (with the key and earlier accidentals in the
+bar), and its length from the notes beside it, so check the length. Tapped above or below another note, it joins that
+chord. A bar the converter left out: choose a note in the bar before it, press **+ Bar after**, wait a few seconds while
+the notes are lined up with the PDF again, then add its notes from left to right.
+
+Bars with no red notes over them couldn't be found on the PDF for certain. Reach them with **‹ ›**: the bar, or its whole
+line, is highlighted instead of the note. A note added there goes after the chosen one.
+
+The fixes are saved like any other in Review, so they count as corrections homr can learn from
+([homr-learning.md](homr-learning.md)).
 
 ## A full score and a separate part in one PDF
 
