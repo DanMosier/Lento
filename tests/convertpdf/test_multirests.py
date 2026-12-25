@@ -79,14 +79,15 @@ def test_expand_turns_the_rest_into_a_multirest():
     assert voices[0][0].rhythm == "note_4"
 
 
-def test_the_bar_number_above_a_rest_in_a_score_is_not_a_multirest():
+def test_the_bar_number_above_a_rest_in_a_score_is_not_a_multirest(monkeypatch):
     """Beethoven's Adagio cantabile: the cello rests in bar 20, at the start of a line, while the piano plays."""
-    pytest.importorskip("cv2")
+    monkeypatch.setattr(mr, "_read", lambda *args: 20)
     debug = SimpleNamespace(original_image=np.full((300, 400), 255, np.uint8))
     rest = sym("measureRest", at=(400.0, 240.0))
     rows = [SimpleNamespace(staffs=[Staff(), SimpleNamespace(average_unit_size=10.0, min_x=0, max_x=400, min_y=220, max_y=260)])]
     assert mr.expand(debug, [[rest, sym("barline")]], rows, lambda p: (p[0] * 2, p[1] * 2), Reader()) == []
     assert rest.rhythm == "measureRest"
+    assert mr.expand(debug, [[rest, sym("barline")]], [SimpleNamespace(staffs=[Staff()])], lambda p: (p[0] * 2, p[1] * 2), Reader()) == [20]
 
 
 def test_no_reader_changes_nothing():
