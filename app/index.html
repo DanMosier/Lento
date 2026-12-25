@@ -92,6 +92,7 @@
         <label title="How many bars it counts is set in Settings"><input id="count-in" type="checkbox" checked /> Count-in<span id="count-in-bars"></span></label>
         <label title="Tap a note in the score to play from it. Hold a note to set where a loop starts, then hold another to set where it ends."><input id="tap-play" type="checkbox" checked /> Tap a note to play</label>
         <label id="accomp-label" hidden title="Plays the other parts you turned on in Parts, shown or not"><input id="accomp" type="checkbox" /> Play other parts</label>
+        <label id="key-drone-label" hidden title="Holds the key note under the exercise while it plays, and changes with each new key"><input id="key-drone" type="checkbox" /> <span id="key-drone-text">Key drone</span></label>
       </div>
       <div class="group">
         <label for="click">Click</label>
@@ -360,6 +361,7 @@
           <select id="ex-pattern"></select>
         </label>
         <p id="ex-about" class="hint"></p>
+        <label class="inline"><input id="ex-drone" type="checkbox" /> Play a drone on the key note in the background</label>
         <div class="tools">
           <button id="ex-open" type="button" class="primary">Open in Practice</button>
           <button id="ex-save" type="button">Save MusicXML</button>

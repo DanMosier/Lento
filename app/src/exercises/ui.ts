@@ -16,6 +16,7 @@ const ui = {
   pattern: $<HTMLSelectElement>("ex-pattern"),
   shuffle: $<HTMLButtonElement>("ex-shuffle"),
   about: $("ex-about"),
+  drone: $<HTMLInputElement>("ex-drone"),
   open: $<HTMLButtonElement>("ex-open"),
   save: $<HTMLButtonElement>("ex-save"),
   status: $("ex-status"),
@@ -124,6 +125,9 @@ ui.save.addEventListener("click", () => {
   ui.status.textContent = `Saved ${ex.fileName}`;
 });
 
+ui.drone.addEventListener("change", () => store.set("exercises.drone", ui.drone.checked));
+
 export function enterExercises(): void {
+  ui.drone.checked = store.get<boolean>("exercises.drone") ?? false; // Practice has the same switch
   ui.status.textContent = "";
 }
