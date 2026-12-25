@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { preview } from "vite";
 import { chromium } from "playwright";
-import { ensembleXml, scoreXml, takeWav, sheetPdf } from "./fixtures.mjs";
+import { ensembleXml, practiceLogs, scoreXml, takeWav, sheetPdf } from "./fixtures.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -473,6 +473,34 @@ try {
   results["make-exercise-ms"] = (await measure("make-exercise"))[0]; // writing the MusicXML
   results["open-exercise-ms"] = (await now()) - t; // ...plus loading Practice and laying out ~950 notes
   results["open-exercise-longest-block-ms"] = await longestTask(t);
+
+  // Progress: most of a year of practice logs, read from (a stand-in for) Drive the first time, then from the device
+  const logs = practiceLogs(300, 4, new Date().toISOString().slice(0, 10));
+  await page.route("https://www.googleapis.com/**", (r) => {
+    const id = /files\/log(\d+)\?/.exec(r.request().url())?.[1];
+    if (id) return r.fulfill({ contentType: "text/markdown", body: logs[+id].text });
+    const all = /name\+contains/.test(r.request().url());
+    return r.fulfill({ json: { files: all ? logs.map((l, i) => ({ id: `log${i}`, name: l.name, mimeType: "text/markdown", modifiedTime: "1" })) : [] } });
+  });
+  await page.evaluate(() => {
+    localStorage.setItem("lento.library.folder", JSON.stringify("https://drive.google.com/drive/folders/perftestfolder"));
+    localStorage.setItem("lento.library.auth", JSON.stringify({ clientId: "x", token: "t", expires: Date.now() + 3_000_000 }));
+    localStorage.setItem("lento.progress.days", "0");
+  });
+  for (const first of [true, false]) {
+    await page.goto("http://localhost:4179/");
+    await waitFor("ready");
+    t = await now();
+    await page.click('.home-card[data-go="progress"]');
+    if (first) {
+      await page.waitForFunction(() => document.querySelector("#pg-time .pg-bar"), null, { timeout: 120_000 });
+      results["progress-first-read-longest-block-ms"] = await longestTask(t);
+    } else {
+      await waitForMark("progress-shown");
+      results["progress-open-ms"] = (await page.evaluate(() => performance.getEntriesByName("lento:progress-shown")[0].startTime)) - t;
+      results["progress-draw-ms"] = Math.max(...(await measure("progress-draw")));
+    }
+  }
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

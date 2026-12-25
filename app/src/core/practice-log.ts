@@ -216,6 +216,9 @@ function forget(s: Session): void {
   }
 }
 
+/** The sessions this device still holds, as log files: what the Progress screen adds to those in Drive. */
+export const logsHere = (): string[] => kept().filter(worthLogging).map((s) => mergeLog("", { ...s, piece: { ...s.piece, id: s.piece.id && renamePiece(currentLists().renamed ?? [], s.piece.id) } }));
+
 const samePiece = (a: LoggedPiece, b: LoggedPiece): boolean => (a.id || b.id ? a.id === b.id : a.file === b.file);
 
 function sessionFor(piece: LoggedPiece): Session {

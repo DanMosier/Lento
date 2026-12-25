@@ -89,6 +89,9 @@ while Lento listens to you, unless **Play the part while recording** is on (use 
 **Open in Practice** plays it, slows it down and checks your playing like any score; **Save MusicXML** downloads it, to
 keep in the Drive library. Nothing is downloaded to make it: `src/exercises/` writes the MusicXML in a few milliseconds.
 
+**Progress:** practice time, accuracy and trouble spots over time, for every piece or one, read from the practice logs in
+Drive (see [docs/library.md](../docs/library.md#progress)). Logs are read once and kept on the device.
+
 **Tuner:** live note and cents from the microphone for any instrument (A0 to C8), with an editable standard tuning (A4 = 440 Hz
 to start with), and a drone in its own box: pick an instrument, a note and an octave
 (numbered as on a piano) and it holds that note, in tune with the tuner's A, until you stop it. It plays the app's recorded
@@ -120,11 +123,13 @@ flowchart TD
     Main -- "loads on first open" --> Convert["convert/"]
     Convert -- "loads when a splitter opens" --> Split["split/ (and pdf.js)"]
     Main -- "loads on first open" --> Exercises["exercises/"]
+    Main -- "loads on first open" --> Progress["progress/"]
     Main -- "loads on first open" --> Tuner["tuner/"]
     Main -- "loads on first open" --> Settings["settings/"]
     Practice --> Core["core/: score reading, sounds, mic pitch, settings, Drive library"]
     Library --> Core
     Convert --> Core
+    Progress --> Core
     Tuner --> Core
     Settings --> Core
     Exercises --> Core
@@ -181,6 +186,7 @@ screen. Features never import each other.
   patterns; add one to `PATTERNS` and `planned()`), `catalog.ts` (the menu of types and
   keys), `ui.ts`. Ported from the Python generators (`lento_library/exercises.py` writes the same Galamian days on the PC);
   unit tests in `test/exercises.test.ts` make every exercise in every key and check every bar adds up.
+- `src/progress/` Progress: `data.ts` (reads the practice logs back and adds them up), `charts.ts`, and its screen.
 - `src/tuner/` Tuner: `tuner.ts` (listening) and its screen; the drone is in `core/`. `src/settings/` Settings (library connection, tuning, headphone delay, judging windows, sounds).
 - `src/main.ts` the shell. Each feature's code loads the first time its screen opens (or, for Practice, when the
   Library sends it a score), so the app starts with about 2 KB of script however many features there are. To add a

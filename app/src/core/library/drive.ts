@@ -79,6 +79,20 @@ export class Drive {
     return ((await (await this.request(url)).json()) as { files: (DriveFile & { parents?: string[] })[] }).files ?? [];
   }
 
+  /** Every file whose name starts with `start`, anywhere in the user's Drive (not in the bin), without its folder. */
+  async named(start: string): Promise<DriveFile[]> {
+    const q = `name contains '${quote(start)}' and trashed = false and mimeType != 'application/vnd.google-apps.folder'`;
+    const out: DriveFile[] = [];
+    let page = "";
+    do {
+      const url = `${API}?${new URLSearchParams({ q, fields: "nextPageToken,files(id,name,mimeType,modifiedTime)", pageSize: "1000", ...(page && { pageToken: page }) })}`;
+      const got = (await (await this.request(url, { cache: "no-store" })).json()) as { files: DriveFile[]; nextPageToken?: string };
+      out.push(...got.files);
+      page = got.nextPageToken ?? "";
+    } while (page);
+    return out.filter((f) => f.name.startsWith(start));
+  }
+
   /** Creates a folder, or a small JSON file, inside `parentId`. */
   async create(parentId: string, name: string, content?: object): Promise<DriveFile> {
     const meta = { name, parents: [parentId], mimeType: content ? "application/json" : "application/vnd.google-apps.folder" };

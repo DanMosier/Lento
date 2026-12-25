@@ -418,6 +418,15 @@ export class DriveLibrary {
     await this.drive.putText(dir.id, file, merge(old), "text/markdown", f?.id);
   }
 
+  /** Every practice log in Drive: which files there are, and when each changed. They sit in the pieces' own folders. */
+  practiceLogs(): Promise<DriveFile[]> {
+    return this.drive.named(`${LOG_FOLDER} 2`); // "Practice log 2026-12-24.md", not the folders
+  }
+
+  async practiceLog(id: string): Promise<string> {
+    return new TextDecoder().decode(await this.drive.download(id, true));
+  }
+
   /**
    * A small JSON file this app keeps in the library folder itself, beside library.json (for example favorites and
    * setlists). Null if there isn't one yet. Always fetched fresh: it is how other devices' changes arrive.

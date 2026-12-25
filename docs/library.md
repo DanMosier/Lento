@@ -582,6 +582,24 @@ signed in; what couldn't be sent goes the next time you practise signed in. Prac
 Lento rewrites only its own session's section, so notes added to other sections stay. Deleting a piece moves its logs
 to "Deleted (recoverable)" with it, and they come back with it.
 
+### Progress
+
+**Progress** on the home screen reads these logs and shows them over 7, 30 or 90 days, or all of it, for every piece or
+one:
+
+- **Practice time** per day (per week or month over longer periods), and how it compares with the period before once the
+  logs reach back that far.
+- **Accuracy** in your checked recordings and the speed trainer's last pass: notes right (in tune or slightly off, and
+  on time) and notes in tune (pitch alone, more strictly). With all pieces together this mixes easy and hard music, so
+  choose one piece to see how it is coming along. It says so when your Pitch, Timing or tuning settings changed in the
+  period, since that moves the numbers too.
+- **Trouble spots:** the measures with the most notes to fix, going by the last 10 checks that covered each one, and what
+  went wrong there. A measure that is clean 10 checks in a row drops off the list.
+- **Pieces:** time on each, and the first and newest check. Tap one to see only that piece.
+
+Each log is downloaded once and kept on the device, so Progress opens at once and works offline. It looks for new logs
+when it opens if the Library is signed in; otherwise **Refresh** signs in first. It never changes a log.
+
 ## Works with movements, Select mode and batch edit
 
 A **work** is a larger piece made of movements, such as Beethoven's Symphony No. 9. The Library shows it as one row
