@@ -152,6 +152,12 @@ export async function useFakeLibrary(page: Page, library: object = LIBRARY): Pro
         const key = `${id ?? ""}/${name(!!id)}`;
         w.__logs = { ...w.__logs, [key]: merge(w.__logs?.[key] ?? "") };
       };
+      P.practiceLogs = async () => ((window as unknown as { __practiceLogs?: { name: string }[] }).__practiceLogs ?? []).map((l, i) => ({ id: `log${i}`, name: l.name, mimeType: "text/markdown", modifiedTime: "1" }));
+      P.practiceLog = async (id: string) => {
+        const w = window as unknown as { __practiceLogs: { text: string }[]; __logReads?: number };
+        w.__logReads = (w.__logReads ?? 0) + 1;
+        return w.__practiceLogs[Number(id.slice(3))].text;
+      };
       P.saveScore = async (id: string, name: string, xml: string) => void ((window as unknown as { __savedScore?: unknown }).__savedScore = { id, name, xml });
       // filing new downloads: the PC's plan, the requests the app leaves, and the PC's answer (see ORGANIZE_PLAN)
       P.readRootText = async (name: string) => {
@@ -233,7 +239,7 @@ export async function listenToPage(page: Page): Promise<() => Promise<number | n
 
 // ---- moving around ----
 
-export const SCREENS = ["practice", "library", "convert", "exercises", "tuner", "settings"] as const;
+export const SCREENS = ["practice", "library", "convert", "exercises", "progress", "tuner", "settings"] as const;
 
 /** Opens a feature from the home screen. */
 export async function openScreen(page: Page, screen: (typeof SCREENS)[number]): Promise<void> {

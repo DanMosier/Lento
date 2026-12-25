@@ -1,0 +1,46 @@
+<div class="page pg">
+  <div class="pg-filters">
+    <div class="pg-range" role="group" aria-label="Period">
+      <button type="button" data-days="7">7 days</button>
+      <button type="button" data-days="30">30 days</button>
+      <button type="button" data-days="90">90 days</button>
+      <button type="button" data-days="0">All</button>
+    </div>
+    <label class="pg-piece">Piece <select id="pg-piece"></select></label>
+    <button id="pg-refresh" type="button">Refresh</button>
+  </div>
+  <p id="pg-status" class="hint pg-status" role="status" aria-live="polite"></p>
+  <p id="pg-setup" class="hint" hidden>Your practice logs are kept in your library. Add its Google Drive folder in <button type="button" class="link" data-go="settings">Settings</button> to see practice from your other devices.</p>
+  <p id="pg-empty" class="pg-empty" hidden></p>
+  <div id="pg-main" hidden>
+    <dl id="pg-tiles" class="pg-tiles"></dl>
+    <section class="pg-card" aria-labelledby="pg-time-title">
+      <h2 id="pg-time-title">Practice time</h2>
+      <p id="pg-time-read" class="pg-read"></p>
+      <div id="pg-time" class="pg-chart"></div>
+    </section>
+    <section class="pg-card" aria-labelledby="pg-acc-title">
+      <h2 id="pg-acc-title">Accuracy</h2>
+      <p id="pg-acc-read" class="pg-read"></p>
+      <ul id="pg-legend" class="pg-legend" aria-label="Lines"><li class="pg-right">Notes right</li><li class="pg-tuned">Notes in tune</li></ul>
+      <div id="pg-acc" class="pg-chart"></div>
+      <p id="pg-acc-note" class="hint"></p>
+    </section>
+    <details class="pg-table">
+      <summary id="pg-numbers-title">The numbers</summary>
+      <table><thead><tr><th>When</th><th>Time</th><th>Right</th><th>In tune</th></tr></thead><tbody id="pg-numbers"></tbody></table>
+    </details>
+    <section class="pg-card" aria-labelledby="pg-spots-title">
+      <h2 id="pg-spots-title">Trouble spots</h2>
+      <p id="pg-spots-note" class="hint"></p>
+      <ol id="pg-spots" class="pg-spots"></ol>
+      <button id="pg-spots-more" type="button" hidden></button>
+    </section>
+    <section id="pg-pieces-box" class="pg-card" aria-labelledby="pg-pieces-title">
+      <h2 id="pg-pieces-title">Pieces</h2>
+      <p class="hint">Tap a piece to see only that one.</p>
+      <ul id="pg-pieces" class="pg-pieces"></ul>
+      <button id="pg-pieces-more" type="button" hidden></button>
+    </section>
+  </div>
+</div>

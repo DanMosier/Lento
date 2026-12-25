@@ -1,6 +1,6 @@
 /**
  * The Lento app shell: a home screen with a button per feature, and a Home button that is always visible.
- * Each feature is its own folder under src/ (practice/, library/, convert/, exercises/, tuner/, settings/) and its own screen
+ * Each feature is its own folder under src/ (practice/, library/, convert/, exercises/, progress/, tuner/, settings/) and its own screen
  * here. Features never import each other; shared code lives in core/.
  */
 import "./style.css";
@@ -54,6 +54,7 @@ const LOAD: Record<string, () => Promise<Feature>> = {
   library: () => import("./library/ui").then((m) => ({ enter: () => void m.enterLibrary() })),
   convert: () => import("./convert/ui").then((m) => ({ enter: m.enterConvert })),
   exercises: () => import("./exercises/ui").then((m) => ({ enter: m.enterExercises })),
+  progress: () => import("./progress/ui").then((m) => ({ enter: m.enterProgress })),
   tuner: () => import("./tuner/ui").then((m) => ({ enter: m.enterTuner, leave: m.leaveTuner })),
   settings: () => import("./settings/ui").then((m) => ({ enter: m.enterSettings })),
 };
@@ -75,7 +76,7 @@ const feature = (name: string): Promise<Feature> | null => {
 };
 const loadedFeatures = new Map<string, Feature>(); // the ones that have finished loading
 
-const NAMES: Record<string, string> = { home: "", practice: "Practice", "practice-beta": "Practice (alpha)", "play-live": "Play live (alpha)", library: "Library", convert: "Convert", exercises: "Exercises", tuner: "Tuner", settings: "Settings" };
+const NAMES: Record<string, string> = { home: "", practice: "Practice", "practice-beta": "Practice (alpha)", "play-live": "Play live (alpha)", library: "Library", convert: "Convert", exercises: "Exercises", progress: "Progress", tuner: "Tuner", settings: "Settings" };
 const SCREENS = Object.keys(NAMES);
 
 let current = "";

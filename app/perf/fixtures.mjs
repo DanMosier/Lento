@@ -152,3 +152,34 @@ export function sheetPdf(pages, titled = [], mid = []) {
   out += `trailer\n<< /Size ${objs.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, "latin1");
 }
+
+/**
+ * Practice logs like the ones the app writes, `perDay` pieces on each of `days` days up to `last` (YYYY-MM-DD), getting
+ * better over time: [{ name, text }]. Measure 7 always goes wrong.
+ */
+export function practiceLogs(days, perDay, last) {
+  const PIECES = ["The Swan", "Cello Suite No. 1: Prelude", "Etude No. 2", "Allegro Appassionato", "Elegie", "Salut d'amour", "Long Tones in A Major"];
+  const out = [];
+  for (let d = days - 1; d >= 0; d--) {
+    const day = new Date(Date.parse(`${last}T00:00:00Z`) - d * 86_400_000).toISOString().slice(0, 10);
+    if (days > 7 && d % 6 === 5) continue; // a day off
+    for (let k = 0; k < perDay; k++) {
+      const n = (d + k) % PIECES.length;
+      const secs = 300 + ((d * 7 + k * 13) % 11) * 90;
+      const good = Math.min(40, Math.round(38 - (14 * d) / days) + (d % 3));
+      const bad = [7, 7, 3 + (d % 4), 12, 20 + (d % 5)].map((bar, i) => `- Measure ${bar}, beat ${i + 1}, ${["C#4", "E3", "F#3", "A3", "D4"][i]}: ${["28 cents sharp", "31 cents flat and 120 ms late", "in tune, 140 ms early", "missed", "played Eb4"][i]}`);
+      out.push({
+        name: `Practice log ${day}.md`,
+        text: [
+          `# Practice log: ${PIECES[n]}`, "", `- Date: ${day} (times in America/Los_Angeles)`, `- Total practice time: ${Math.round(secs / 60)} min in 1 session`, `- Piece: piece_${n}`, `- Score: piece_${n}__score.musicxml`, "",
+          `<!-- lento-session ${day}T1${k % 10}:00:00.000Z-${k}${d} seconds=${secs} -->`, `## 6:05 PM to 6:32 PM: ${Math.round(secs / 60)} min`, "",
+          `- Time on this piece: ${Math.round(secs / 60)} min, of which ${Math.round(secs / 90)} min playing along, recording or listening`, "- Screen: Practice", "",
+          "### 6:20 PM, Recording checked: Measures 1 to 32", "", `- Correct: ${Math.round(good * 2.5)}% (${good} of 40 notes in tune or slightly off, and on time)`, `- In tune: ${Math.round((good - 6) * 2.5)}%`,
+          `- Pitch: 40 notes: ${good - 6} in tune (${Math.round((good - 6) * 2.5)}%), 6 slightly off, 2 out of tune, 1 wrong, 1 missed.`, "- Timing: 1 early and 1 late by more than 100 ms.",
+          "- Judged by: In tune means within 10 cents; slightly off within 25. Judged against A=440.", "", "Notes that need attention:", "", ...bad, "",
+        ].join("\n"),
+      });
+    }
+  }
+  return out;
+}

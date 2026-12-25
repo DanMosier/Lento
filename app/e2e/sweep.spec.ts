@@ -143,7 +143,7 @@ test("Every screen after a trip through all the others", async ({ page }) => {
   await openScreen(page, "practice");
   await openScoreFile(page, SOLO_XML);
   await scoreReady(page);
-  for (const screen of ["practice", "library", "convert", "tuner", "settings"] as const) {
+  for (const screen of ["practice", "library", "convert", "progress", "tuner", "settings"] as const) {
     await goHome(page);
     await openScreen(page, screen);
     await expectNothingBlocking(page, `${screen} after visiting the others`);

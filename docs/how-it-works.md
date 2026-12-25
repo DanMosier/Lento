@@ -271,6 +271,7 @@ Written in TypeScript (JavaScript with types), built with Vite, tested with Vite
 | `src/practice/` | Practice: screen (`ui.ts`), playback and metronome (`player.ts`), recording (`recorder.ts`), pitch tracking (`pitch*.ts`), alignment and judging (`align.ts`, `analyze.ts`, `report.ts`), part picker (`parts.ts`), wait mode (`wait.ts`), speed trainer (`trainer.ts`), marks (`marks.ts`, `marks-view.ts`), headphone delay (`latency.ts`), phone layout (`layout.ts`, `focus.ts`) |
 | `src/library/` | Library: the screen (`ui.ts`) and the fast scrolling table (`table.ts`) |
 | `src/convert/` | Import: the screen (`ui.ts`) and working out the queue from `_status.json` (`queue.ts`) |
+| `src/progress/` | Progress: reading the practice logs back and adding them up (`data.ts`), the charts (`charts.ts`), the screen (`ui.ts`) |
 | `src/tuner/`, `src/settings/` | Tuner and Settings |
 | `public/sounds/` | The instrument sound files (built by `scripts/build_sounds.py`) |
 | `test/` | Automated tests, including synthetic cello recordings to check the feedback |
