@@ -206,18 +206,19 @@ test("Edit saves a pasted YouTube link with its start time, and an empty link ta
   expect((await sent(page)).at(-1)).toMatchObject({ step: "lock", pieces: { bach_suite: { youtube: "" } } });
 });
 
-test("Save as default tempo writes the slider's speed into the library score and resets the slider", async ({ page }) => {
+test("Save as default tempo writes the chosen speed into the library score, which becomes its 100%", async ({ page }) => {
   await page.locator(".lib-body .lib-row", { hasText: "Bach Suite" }).click();
   await page.locator('#lib-detail button:has-text("Practice")').click();
   await scoreReady(page);
-  await page.locator("#tempo").fill("100");
+  await expect(page.locator("#tempo")).toHaveValue("90"); // the stand-in score has no tempo: 90
   await expect(page.locator("#tempo-save")).toBeDisabled(); // nothing to save at 100%
-  await page.locator("#tempo").fill("60");
-  await expect(page.locator("#tempo-out")).toContainText("60% · 54 bpm"); // the stand-in score has no tempo: 90
+  await page.locator("#tempo").fill("54");
+  await page.locator("#tempo").press("Enter");
+  await expect(page.locator("#tempo-out")).toHaveText("60% of 90");
   await page.click("#tempo-save");
   await expect(page.locator("#status")).toContainText("Default tempo saved: 54 bpm");
-  await expect(page.locator("#tempo")).toHaveValue("100");
-  await expect(page.locator("#tempo-out")).toContainText("100% · 54 bpm");
+  await expect(page.locator("#tempo")).toHaveValue("54");
+  await expect(page.locator("#tempo-out")).toHaveText("as written");
   const saved = await page.evaluate(() => (window as unknown as { __savedScore: { id: string; xml: string } }).__savedScore);
   expect(saved.id).toBe("bach_suite");
   expect(saved.xml).toContain('<sound tempo="54"/>');

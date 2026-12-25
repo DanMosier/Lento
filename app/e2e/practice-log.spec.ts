@@ -45,7 +45,7 @@ test("a checked recording goes in the open score's practice log, with its percen
 
 test("playing, the speed trainer and Wait mode are logged too", async ({ page }) => {
   await openLibraryPiece(page);
-  await page.locator("#tempo").fill("200");
+  await page.locator("#tempo").fill("180");
   await page.uncheck("#count-in");
   await page.locator("#loop").check();
   await page.click("#play");

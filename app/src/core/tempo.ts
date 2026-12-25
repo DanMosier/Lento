@@ -1,8 +1,28 @@
 /**
  * Changing how fast a score is written: every tempo in it, scaled by one factor. Used by Practice's "Save as default
- * tempo", so the speed chosen with the tempo slider becomes the score's own and the slider goes back to 100%.
+ * tempo", so the speed chosen there becomes the score's own 100%.
  */
 import { DEFAULT_TEMPO, forgetTempos } from "./score";
+
+/** How slow and how fast a score can be played, as a share of its written tempo. */
+const SPEEDS = { min: 0.1, max: 2 };
+
+/** The whole beats a minute that can be chosen where the score is written at `written`. */
+export function bpmLimits(written: number): { min: number; max: number } {
+  return { min: Math.max(1, Math.ceil(written * SPEEDS.min)), max: Math.max(1, Math.floor(written * SPEEDS.max)) };
+}
+
+/**
+ * The speed (1: as written) that plays music written at `written` at `bpm`, kept within the limits; null when `bpm`
+ * isn't a number. The written tempo as it is shown, rounded, is exactly 1.
+ */
+export function speedFor(bpm: unknown, written: number): number | null {
+  const n = Math.round(Number(bpm));
+  if (!n) return null;
+  if (n === Math.round(written)) return 1;
+  const { min, max } = bpmLimits(written);
+  return Math.max(min, Math.min(max, n)) / written;
+}
 
 const round = (n: number): string => String(Math.max(1, Math.round(n)));
 

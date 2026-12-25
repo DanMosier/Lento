@@ -72,9 +72,14 @@
     <section id="controls" class="controls" hidden>
       <div class="group">
         <label for="tempo">Tempo</label>
-        <input id="tempo" type="range" min="10" max="200" step="1" value="100" />
-        <output id="tempo-out" for="tempo"></output>
-        <button id="tempo-save" type="button" title="Writes this speed into the score itself: every tempo mark is scaled by the slider, and the slider goes back to 100%." disabled>Save as default tempo</button>
+        <div class="tempo-set">
+          <button id="tempo-slower" type="button" aria-label="Slower">−</button>
+          <input id="tempo" type="number" inputmode="numeric" step="1" aria-describedby="tempo-out" title="Quarter notes a minute where the chosen measures start. Tempo changes in the piece keep their proportions." />
+          <button id="tempo-faster" type="button" aria-label="Faster">+</button>
+        </div>
+        <span>BPM</span>
+        <output id="tempo-out" for="tempo" title="How fast that is compared with the tempo written in the score"></output>
+        <button id="tempo-save" type="button" title="Writes this speed into the score itself: every tempo mark is scaled to match, and this becomes the piece's 100%." disabled>Save as default tempo</button>
       </div>
       <div class="group">
         <label for="from">Measures</label>

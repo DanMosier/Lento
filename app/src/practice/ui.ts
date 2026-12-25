@@ -26,7 +26,7 @@ import { clearNote, emptyMarks, marksIn, newer, parseMarks, toggleMark, type Mar
 import { colorNotes, drawMarks, nearestNote, notePlaces, type NotePlace } from "./marks-view";
 import { library } from "../core/library/connection";
 import { openPieceFolder } from "../core/library/library";
-import { scaleTempos } from "../core/tempo";
+import { bpmLimits, scaleTempos, speedFor } from "../core/tempo";
 import { DEFAULT_TRAINER, judgePass, passDetails, scoreFormula, SpeedTrainer, unheardPass, type PassSummary, type TrainerConfig } from "./trainer";
 import { setUpTrainerCard } from "./trainer-card";
 import { pageLayout, parseScoreSize, phoneScreen, SCORE_SIZES } from "./layout";
@@ -46,6 +46,8 @@ const ui = {
   controls: $("controls"),
   tempo: $<HTMLInputElement>("tempo"),
   tempoOut: $<HTMLOutputElement>("tempo-out"),
+  tempoSlower: $<HTMLButtonElement>("tempo-slower"),
+  tempoFaster: $<HTMLButtonElement>("tempo-faster"),
   tempoSave: $<HTMLButtonElement>("tempo-save"),
   from: $<HTMLSelectElement>("from"),
   to: $<HTMLSelectElement>("to"),
@@ -151,10 +153,36 @@ function writtenTempo(): number {
   return [...score.tempos].reverse().find((t) => t[0] <= start)?.[1] ?? score.tempos[0][1];
 }
 
-function updateTempoLabel(): void {
-  const pct = +ui.tempo.value;
-  ui.tempoOut.textContent = `${pct}% · ${Math.round((writtenTempo() * pct) / 100)} bpm`;
-  ui.tempoSave.disabled = !score || pct === 100 || savingTempo;
+/**
+ * How fast it plays, as a share of the written tempo (1: as written), so tempo changes in the piece keep their
+ * proportions. The box shows it, and takes it, as beats a minute where the chosen measures start.
+ */
+let speed = 1;
+const speedPct = (): number => Math.round(speed * 100);
+const shownBpm = (): number => Math.round(writtenTempo() * speed);
+
+function showTempo(): void {
+  const written = writtenTempo();
+  const { min, max } = bpmLimits(written);
+  const bpm = shownBpm();
+  ui.tempo.min = String(min);
+  ui.tempo.max = String(max);
+  ui.tempo.value = String(bpm);
+  ui.tempoOut.textContent = speed === 1 ? "as written" : `${speedPct()}% of ${Math.round(written)}`;
+  ui.tempoSlower.disabled = bpm <= min;
+  ui.tempoFaster.disabled = bpm >= max;
+  ui.tempoSave.disabled = !score || speed === 1 || savingTempo;
+}
+
+function setSpeed(to: number): void {
+  speed = to;
+  showTempo();
+  scoreFocus.refresh();
+}
+
+/** Takes the tempo in the box, `step` beats a minute faster or slower. Anything that isn't a number puts the last one back. */
+function takeTempo(step = 0): void {
+  setSpeed(speedFor((+ui.tempo.value || shownBpm()) + step, writtenTempo()) ?? speed);
 }
 
 /** The pitch and timing windows chosen: a preset, or "Custom" for the ones set in Settings. */
@@ -317,9 +345,9 @@ const scoreFocus = setUpFocus({
   view: ui.view,
   play: ui.play,
   record: ui.record,
-  info: () => (training() ? trainerInfo : score ? `${ui.tempo.value}% · m. ${score.measures[+ui.from.value]}–${score.measures[+ui.to.value]}` : ""),
+  info: () => (training() ? trainerInfo : score ? `${shownBpm()} BPM · m. ${score.measures[+ui.from.value]}–${score.measures[+ui.to.value]}` : ""),
 });
-for (const el of [ui.tempo, ui.from, ui.to]) el.addEventListener("change", scoreFocus.refresh);
+for (const el of [ui.from, ui.to]) el.addEventListener("change", scoreFocus.refresh);
 
 async function openScore(name: string, text: string, picked?: PartChoice): Promise<void> {
   return timed("open-score", () => openScoreNow(name, text, picked));
@@ -341,8 +369,7 @@ function loadSounds(): void {
 
 /** A piece always opens at its own speed, never the last one used. The same goes for switching to the beta and back. */
 function resetTempo(): void {
-  ui.tempo.value = "100";
-  updateTempoLabel();
+  setSpeed(1);
 }
 
 /** Opens a file the user just picked: for a score with several parts, asks which parts first. */
@@ -426,7 +453,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   ui.to.value = String(s.measures.length - 1);
   if (keep && keep[1] < s.measures.length) [ui.from.value, ui.to.value] = keep.map(String);
   if (!reuse) forgetTrainer(); // another piece
-  updateTempoLabel();
+  showTempo();
   plainXml = partXml(s.doc, choice.shown); // only the chosen parts are drawn
   await render(plainXml, `Loading ${s.title}…`);
   loadSounds();
@@ -504,7 +531,7 @@ ui.betaBtn.addEventListener("click", () => {
 /** Likewise to Play live, where the score follows a performance on video. */
 ui.liveBtn.addEventListener("click", () => {
   if (!readyToHandOver()) return;
-  openPlayLive({ name: fileName, xml, parts: choice!, pieceId, youtube: liveLink, example: fromExample, from: ui.from.value, to: ui.to.value, tempo: ui.tempo.value });
+  openPlayLive({ name: fileName, xml, parts: choice!, pieceId, youtube: liveLink, example: fromExample, from: ui.from.value, to: ui.to.value, tempo: String(speedPct()) });
 });
 
 ui.ytBtn.addEventListener("click", () => liveVideo && openYouTube(liveVideo));
@@ -540,9 +567,11 @@ function setMix(c: PartChoice): void {
   const others = heardOthers(score.parts, c).length;
   status(partGain(c, c.practise) > 0 ? `Playback: your part${others ? ` and ${others} other${others > 1 ? "s" : ""}` : " only"}.` : others ? `Playback: ${others} other part${others > 1 ? "s" : ""}, not yours.` : "Playback: every part is muted.");
 }
-ui.tempo.addEventListener("input", updateTempoLabel);
+ui.tempo.addEventListener("change", () => takeTempo());
+ui.tempoSlower.addEventListener("click", () => takeTempo(-1));
+ui.tempoFaster.addEventListener("click", () => takeTempo(1));
 
-// ---- save as default tempo: the slider's speed written into the score, so it opens at that speed next time ----
+// ---- save as default tempo: the speed chosen written into the score, so it opens at that speed next time ----
 
 let savingTempo = false;
 
@@ -550,14 +579,14 @@ ui.tempoSave.addEventListener("click", () => void saveDefaultTempo());
 
 async function saveDefaultTempo(): Promise<void> {
   if (!score || !fullDoc || !choice || savingTempo || fromExample) return;
-  const pct = +ui.tempo.value;
-  if (pct === 100) return;
+  if (speed === 1) return;
+  const pct = speedPct();
   if (training()) stopTrainer();
   if (player?.playing) stopPlayback();
   if (waiting()) stopWait();
-  const before = Math.round((writtenTempo() * pct) / 100);
+  const before = shownBpm();
   const doc = fullDoc.cloneNode(true) as Document;
-  scaleTempos(doc, pct / 100, score.tempos[0][1]);
+  scaleTempos(doc, speed, score.tempos[0][1]);
   const body = new XMLSerializer().serializeToString(doc);
   const text = body.startsWith("<?xml") ? body : `<?xml version="1.0" encoding="UTF-8"?>\n${body}`;
   savingTempo = true;
@@ -592,20 +621,20 @@ async function saveDefaultTempo(): Promise<void> {
       analysis = null;
     }
     [ui.from.value, ui.to.value] = keep;
-    ui.tempo.value = "100";
+    speed = 1;
     status(`Default tempo saved: ${before} bpm here, with every tempo change in the piece scaled by ${pct}%. ${where}`);
   } catch (e) {
     status(`Couldn't save the tempo: ${(e as Error).message}`, "error");
   } finally {
     savingTempo = false;
     ui.tempoSave.textContent = "Save as default tempo";
-    updateTempoLabel();
+    showTempo();
   }
 }
 ui.from.addEventListener("change", () => {
   clearPause();
   if (+ui.to.value < +ui.from.value) ui.to.value = ui.from.value;
-  updateTempoLabel();
+  showTempo();
 });
 ui.to.addEventListener("change", () => {
   clearPause();
@@ -683,7 +712,7 @@ async function startPlaybackNow(mute = false, tap?: TapPlay): Promise<void> {
     fromMeasure: tap?.fromMeasure ?? +ui.from.value,
     toMeasure: tap?.toMeasure ?? +ui.to.value,
     fromBeat: tap?.fromBeat,
-    tempoFactor: +ui.tempo.value / 100,
+    tempoFactor: speed,
     countIn: ui.countIn.checked,
     countInBars: countInBars(),
     loop: (tap ? tap.loop : ui.loop.checked) && !recorder!.recording && !training(),
@@ -807,7 +836,7 @@ function holdNote(x: number, y: number): void {
   ui.from.value = String(from);
   ui.to.value = String(to);
   ui.loop.checked = true;
-  updateTempoLabel();
+  showTempo();
   showBest();
   status(`Looping measures ${score.measures[from]} to ${score.measures[to]}. Tap a note in it, or press Play.`);
 }
@@ -1047,15 +1076,14 @@ function download(blob: Blob, name: string): void {
 
 function loopSpot(sp: Spot): void {
   loopMeasures(sp.fromIndex, sp.toIndex);
-  if (sp.loopBpm) ui.tempo.value = String(Math.max(10, Math.min(200, Math.round((sp.loopBpm / writtenTempo()) * 20) * 5)));
-  updateTempoLabel();
+  if (sp.loopBpm) setSpeed(speedFor(sp.loopBpm, writtenTempo()) ?? speed);
 }
 
 function loopMeasures(from: number, to: number): void {
   ui.from.value = String(from);
   ui.to.value = String(to);
   ui.loop.checked = true;
-  updateTempoLabel();
+  showTempo();
   ui.controls.scrollIntoView({ behavior: "smooth" });
   status(`Looping measures ${score!.measures[from]} to ${score!.measures[to]}. Press Play, or Wait mode.`);
 }
@@ -1234,7 +1262,7 @@ function advanced(done: boolean): void {
   if (waitAccomp.length && score) {
     // the other parts play from the note you just found up to your next one
     const next = judge!.current?.beat ?? score.measureStarts[+ui.to.value + 1] ?? score.totalBeats;
-    player!.playSpan(waitAccomp, prev.beat, next, +ui.tempo.value / 100, undefined, gainsFor(waitAccomp));
+    player!.playSpan(waitAccomp, prev.beat, next, speed, undefined, gainsFor(waitAccomp));
   }
   if (done) finishWait(true);
   else showStep();
@@ -1437,8 +1465,7 @@ function startTrainer(): void {
 
 async function runPass(): Promise<void> {
   if (!trainer || !score) return;
-  ui.tempo.value = String(trainer.tempo);
-  updateTempoLabel();
+  setSpeed(trainer.tempo / 100);
   const { listen } = trainer.cfg;
   try {
     const c = audio();
@@ -1841,8 +1868,8 @@ function syncLog(): void {
       const how = waiting() ? "wait mode" : training() && player?.playing ? "speed trainer" : recorder?.recording ? "recording" : player?.playing ? "playback" : null;
       if (!how) return null;
       const bar = measureAt(score.measureStarts, Math.max(0, judge?.current?.beat ?? lastBeat));
-      const pct = waiting() ? null : +ui.tempo.value;
-      return { how, range: `${ui.from.value}-${ui.to.value}`, bar, name: score.measures[bar], pct, bpm: pct && Math.round((writtenTempo() * pct) / 100) };
+      const pct = waiting() ? null : speedPct();
+      return { how, range: `${ui.from.value}-${ui.to.value}`, bar, name: score.measures[bar], pct, bpm: pct && shownBpm() };
     },
     say: (text) => ($("log-note").textContent = text),
   });

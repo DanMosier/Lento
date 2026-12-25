@@ -198,8 +198,10 @@ input[type="number"] { width: 5.5em; padding: 6px 8px; min-height: 36px; }
 }
 .group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .group > label:first-child { font-weight: 600; }
-#tempo { width: 150px; accent-color: var(--accent); }
-#tempo-out { min-width: 7.5em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tempo-set { display: flex; gap: 6px; }
+.tempo-set button { width: 44px; padding: 0; }
+#tempo { width: 4.5em; min-height: 44px; text-align: center; }
+#tempo-out { min-width: 5.5em; color: var(--muted); font-variant-numeric: tabular-nums; }
 .checks label { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
 .checks input { width: 18px; height: 18px; accent-color: var(--accent); }
 .more summary { cursor: pointer; color: var(--muted); min-height: 44px; display: flex; align-items: center; }
@@ -391,7 +393,6 @@ tr.score_suspect td:last-child { color: var(--score_suspect); }
 @media (max-width: 600px) { .narrow-hide { display: none; } .narrow-show { display: inline; } }
 @media (max-width: 600px) {
   .controls { position: static; }
-  #tempo { width: 120px; }
   /* On a phone the score uses the full width of the screen: every pixel is room for another measure. */
   .sheet { margin-inline: calc(-1 * max(16px, env(safe-area-inset-left))); border-radius: 0; border-inline: 0; }
 }

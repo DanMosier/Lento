@@ -80,23 +80,58 @@ test("hears a part without showing it, with its own volume, saved for the score"
   await expect(piano.getByLabel("Piano volume")).toHaveValue("60");
 });
 
-test("tempo slider changes the tempo shown", async ({ page }) => {
+test("the tempo is typed in beats a minute, or stepped with − and +", async ({ page }) => {
   await openScoreFile(page, SOLO_XML);
   await scoreReady(page);
-  await page.locator("#tempo").fill("50");
-  await expect(page.locator("#tempo-out")).toContainText("50%");
+  const tempo = page.locator("#tempo");
+  const out = page.locator("#tempo-out");
+  await expect(tempo).toHaveValue("90"); // no tempo in the score: 90
+  await expect(out).toHaveText("as written");
+  await tempo.fill("45");
+  await tempo.press("Enter");
+  await expect(out).toHaveText("50% of 90");
+  await page.click("#tempo-faster");
+  await expect(tempo).toHaveValue("46");
+  await tempo.fill("60"); // typed, and the box not left yet
+  await page.click("#tempo-slower");
+  await expect(tempo).toHaveValue("59");
+  await expect(out).toHaveText("66% of 90");
+  await tempo.fill("");
+  await tempo.press("Enter");
+  await expect(tempo).toHaveValue("59"); // not a number: the last one stays
+  await tempo.fill("90");
+  await tempo.press("Enter");
+  await expect(out).toHaveText("as written");
 });
 
-test("tempo slider goes from 10% to 200%, and a score from a file saves its new tempo as a download", async ({ page }) => {
+test("the tempo shown follows the first measure chosen, at the same share of the written tempo", async ({ page }) => {
+  let bar = 0;
+  const xml = SOLO_XML.replace(/<measure [^>]*>/g, (m) => (++bar === 1 ? `${m}<sound tempo="100"/>` : bar === 2 ? `${m}<sound tempo="60"/>` : m));
+  await openScoreFile(page, xml);
+  await scoreReady(page);
+  const tempo = page.locator("#tempo");
+  await expect(tempo).toHaveValue("100");
+  await tempo.fill("50");
+  await tempo.press("Enter");
+  await page.selectOption("#from", { index: 1 });
+  await expect(tempo).toHaveValue("30");
+  await expect(page.locator("#tempo-out")).toHaveText("50% of 60");
+});
+
+test("the tempo goes from 10% to 200% of the written one, and a score from a file saves its new tempo as a download", async ({ page }) => {
   await openScoreFile(page, SOLO_XML);
   await scoreReady(page);
-  await expect(page.locator("#tempo")).toHaveAttribute("min", "10");
-  await expect(page.locator("#tempo")).toHaveAttribute("max", "200");
-  await page.locator("#tempo").fill("150");
+  await expect(page.locator("#tempo")).toHaveAttribute("min", "9");
+  await expect(page.locator("#tempo")).toHaveAttribute("max", "180");
+  await page.locator("#tempo").fill("500");
+  await page.locator("#tempo").press("Enter");
+  await expect(page.locator("#tempo")).toHaveValue("180");
+  await expect(page.locator("#tempo-faster")).toBeDisabled();
+  await page.locator("#tempo").fill("135");
   const [file] = await Promise.all([page.waitForEvent("download"), page.click("#tempo-save")]);
   expect(file.suggestedFilename()).toBe("test.musicxml");
-  await expect(page.locator("#tempo")).toHaveValue("100");
-  await expect(page.locator("#tempo-out")).toContainText("100% · 135 bpm");
+  await expect(page.locator("#tempo")).toHaveValue("135");
+  await expect(page.locator("#tempo-out")).toHaveText("as written");
 });
 
 test("transposing and changing clef redraw the score", async ({ page }) => {
@@ -264,10 +299,10 @@ test("the speed trainer goes up every time without listening, and never opens th
   await expect(page.locator("#tr-log li")).toHaveCount(2);
 });
 
-test("opening another piece clears the last one's speed trainer results, but not its choices, and starts at 100%", async ({ page }) => {
+test("opening another piece clears the last one's speed trainer results, but not its choices, and starts at its own tempo", async ({ page }) => {
   await openScoreFile(page, SOLO_XML);
   await scoreReady(page);
-  await page.locator("#tempo").fill("70");
+  await page.locator("#tempo").fill("63");
   await page.uncheck("#count-in");
   await page.locator("#trainer summary").click();
   await page.selectOption("#tr-start", "200");
@@ -285,7 +320,7 @@ test("opening another piece clears the last one's speed trainer results, but not
   await expect(page.locator("#tr-log li")).toHaveCount(0);
   await expect(page.locator("#tr-best")).toBeEmpty();
   await expect(page.locator("#feedback")).toBeHidden();
-  await expect(page.locator("#tempo")).toHaveValue("100"); // every piece starts at its own speed
+  await expect(page.locator("#tempo")).toHaveValue("90"); // every piece starts at its own speed
   await expect(page.locator("#tr-times")).toHaveValue("3");
 });
 
