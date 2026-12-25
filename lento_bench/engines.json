@@ -20,6 +20,18 @@
     "cmd": ["{python}", "-m", "homr.main", "{input}"], "accepts": ["pdf", "image"],
     "label": "homr, plain, model 617 (upstream main, 16 Dec)", "round": "quick"
   },
+  "homr-testbed-1": {
+    "kind": "cli", "dir": "homr-testbed", "repo": "https://github.com/liebharc/homr",
+    "commit": "c9e60c0663d2805c13193db2aca2a7eacd0b773c", "install": "homr",
+    "cmd": ["{python}", "{bench}/homr_testbed.py", "{input}", "--passes", "1"], "accepts": ["pdf", "image"],
+    "label": "homr testbed, one pass (to compare with)", "round": "testbed"
+  },
+  "homr-testbed": {
+    "kind": "cli", "dir": "homr-testbed", "repo": "https://github.com/liebharc/homr",
+    "commit": "c9e60c0663d2805c13193db2aca2a7eacd0b773c", "install": "homr",
+    "cmd": ["{python}", "{bench}/homr_testbed.py", "{input}", "--passes", "3"], "accepts": ["pdf", "image"],
+    "label": "homr testbed, doubtful lines read again (up to 3 passes)", "round": "testbed"
+  },
   "homr-566": {
     "kind": "cli", "dir": "homr-566", "repo": "https://github.com/liebharc/homr",
     "commit": "59b18ccfd48b16e7354cd6575c62857ed3533113", "install": "homr",

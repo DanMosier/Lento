@@ -90,7 +90,8 @@ def run(engine_names: Iterable[str] | None = None, sets: Iterable[str] | None = 
     if not items:
         raise SystemExit(f"No test pages in {root}. Build the benchmark first: lento-bench build")
     all_engines = eng.load_engines()
-    names = list(engine_names) if engine_names else [n for n, e in all_engines.items() if not quick or e.round == "quick"]
+    rounds = ("quick",) if quick else ("quick", "full")  # "testbed" engines run only when named
+    names = list(engine_names) if engine_names else [n for n, e in all_engines.items() if e.round in rounds]
     unknown = [n for n in names if n not in all_engines]
     if unknown:
         raise SystemExit(f"Unknown engine(s): {', '.join(unknown)}. Known: {', '.join(all_engines)}")
