@@ -120,6 +120,7 @@ export class Drone {
     private readonly ctx: AudioContext,
     private readonly sounds: SoundBank,
     private readonly out: () => AudioNode,
+    private readonly only?: "recorded", // always the app's recordings, whatever Settings says
   ) {}
 
   /**
@@ -129,7 +130,7 @@ export class Drone {
   async start(i: DroneInstrument, midi: number, a4: number): Promise<"outside" | "recorded" | "synth" | null> {
     const mine = ++this.asked;
     if (this.ctx.state !== "running") void this.ctx.resume();
-    const source = droneSource();
+    const source = this.only ?? droneSource();
     await this.sounds.want([i.id], source === "recorded" ? "light" : source);
     if (mine === this.asked && !this.sounds.ready(i.id) && source !== "recorded") await this.sounds.want([i.id], "light");
     if (mine !== this.asked) return null;

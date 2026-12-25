@@ -73,6 +73,16 @@ export const cancelFileName = (when = new Date()): string => `_cancel_${when.toI
 export const PC_REBUILD = "_rebuild.json";
 
 /**
+ * The folder in the library folder that holds Lento's own files (library.json, requests/, _cleaned/...), so the
+ * library folder shows only the music. The PC makes it and moves them (lento_library/app_data.py).
+ */
+export const APP_DATA = "Lento App Data";
+/** Folders that live in it; pieces/, inbox/ and Practice log/ stay in the library folder. */
+export const APP_FOLDERS = ["requests", "_cleaned", "corrections", "Deleted (recoverable)", "Originals (pre-split)", "Lento Example Pieces"];
+/** In requests/: tells the PC that this app reads Lento App Data, so it may move the files there. */
+export const APP_DATA_READY = "_app_data.json";
+
+/**
  * requests/_live_index.json: which Drive file holds the library.json the PC uploads itself once signed in
  * (lento_library/drive_index.py). The app reads whichever library file is newer.
  */

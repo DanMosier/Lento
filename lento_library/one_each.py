@@ -65,7 +65,7 @@ def _save(path: Path, data: dict) -> None:
 def _sources(lib: Library) -> dict[tuple[str, str], str]:
     """(piece id, file name) -> where organize filed it from. The last filing wins."""
     out = {}
-    for r in organize.read_csv(lib.root / organize.LOG):
+    for r in organize.read_csv(lib.data / organize.LOG):
         parts = rename._parts(r.get("dest", ""))
         if r.get("moved") == "yes" and len(parts) == 3 and parts[0] == "pieces":
             out[(parts[1], parts[2])] = r["source"]
@@ -163,12 +163,12 @@ def _owner(name: str, stems: dict[str, str]) -> str | None:
 
 def write_plan(lib: Library) -> dict:
     entries = plan(lib)
-    state = _read(lib.root / REQUESTS / STATE)
+    state = _read(lib.data / REQUESTS / STATE)
     state.update({"format": "lento-one-each", "version": 1, "planned_at": _now(), "plan": entries})
-    _save(lib.root / REQUESTS / STATE, state)
+    _save(lib.data / REQUESTS / STATE, state)
     works = _works_by_piece(lib)
     waiting = _waiting(lib)
-    with (lib.root / REQUESTS / PLAN_CSV).open("w", newline="", encoding="utf-8-sig") as f:
+    with (lib.data / REQUESTS / PLAN_CSV).open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(["work", "work is", "piece now", "file now", "what happens", "new piece", "title"])
         for e in entries:
@@ -230,7 +230,7 @@ def _records(lib: Library, pieces: set[str]) -> list[Path]:
     """The records that can name these scores: in the library folder and requests/, and in the pieces' own folders.
     catalog.csv, works and setlists are changed on their own."""
     skip = {*rename.NOT_RECORDS, lib.catalog_path.name, WORKS_NAME, LISTS_NAME, STATE}
-    dirs = [lib.root, lib.root / REQUESTS, *(top / p for p in sorted(pieces) for top in (lib.pieces, *(lib.root / m for m in MIRRORS)))]
+    dirs = [lib.data, lib.data / REQUESTS, *(top / p for p in sorted(pieces) for top in (lib.pieces, *(lib.data / m for m in MIRRORS)))]
     return sorted(p for d in dirs if d.is_dir() for p in d.iterdir()
                   if p.is_file() and p.suffix.lower() in (".json", ".csv") and p.name not in skip and p.name != PLAN_CSV)
 
@@ -238,7 +238,7 @@ def _records(lib: Library, pieces: set[str]) -> list[Path]:
 # ---- works ----
 
 def _load_works(lib: Library) -> dict:
-    data = _read(lib.root / WORKS_NAME)
+    data = _read(lib.data / WORKS_NAME)
     if not isinstance(data.get("works"), dict):
         data = {"format": "lento-works", "version": 1, **data, "works": {}}
     return data
@@ -297,7 +297,7 @@ def keep_together(lib: Library, piece: str, others: list[str], title: str) -> No
     """Adds `others` to the work `piece` is in, making one when there is none."""
     data = _load_works(lib)
     _group(data, piece, [piece, *others], title, _piece_sources(lib))
-    _save(lib.root / WORKS_NAME, data)
+    _save(lib.data / WORKS_NAME, data)
 
 
 _seen: dict[str, tuple] = {}  # library folder -> the files' times when link_filed last looked
@@ -311,7 +311,7 @@ def link_filed(lib: Library, force: bool = False) -> int:
         out = []
         for name in (WORKS_NAME, LISTS_NAME, organize.LOG):
             try:
-                out.append((lib.root / name).stat().st_mtime_ns)
+                out.append((lib.data / name).stat().st_mtime_ns)
             except OSError:
                 out.append(0)
         return tuple(out)
@@ -322,14 +322,14 @@ def link_filed(lib: Library, force: bool = False) -> int:
     changed = 0
     filed: dict[str, str] | None = None
     for name, group, field in ((WORKS_NAME, "works", "movements"), (LISTS_NAME, "setlists", "pieces")):
-        data = _read(lib.root / name)
+        data = _read(lib.data / name)
         lists = [x for x in (data.get(group) or {}).values() if isinstance(x, dict) and not x.get("deleted") and isinstance(x.get(field), list)]
         waiting = {m for x in lists for m in x[field] if isinstance(m, str) and m.startswith("inbox:")}
         if not waiting:
             continue
         if filed is None:
             filed = {f"inbox:{src}": pid for pid, src in _piece_sources(lib).items()}
-        swap = {m: filed[m] for m in waiting if m in filed and not (lib.root / m.removeprefix("inbox:")).exists()
+        swap = {m: filed[m] for m in waiting if m in filed and not lib.at(m.removeprefix("inbox:")).exists()
                 and all(len(v) < 2 for v in organize.scores_in(lib.pieces / filed[m]).values())}
         if not swap:
             continue
@@ -339,7 +339,7 @@ def link_filed(lib: Library, force: bool = False) -> int:
                 changed += sum(m in swap for m in x[field])
                 x[field] = new
                 _touch(x)
-        _save(lib.root / name, data)
+        _save(lib.data / name, data)
     _seen[key] = times()
     return changed
 
@@ -377,7 +377,7 @@ def _renamed(s: dict, name: str) -> str:
 
 def apply(lib: Library) -> dict:
     """Does what the saved plan lists. A piece whose files changed since the plan is left alone."""
-    state = _read(lib.root / REQUESTS / STATE)
+    state = _read(lib.data / REQUESTS / STATE)
     saved = state.get("plan")
     if not isinstance(saved, list):
         return {"ok": False, "message": "no plan yet: make the plan first and look at it"}
@@ -387,27 +387,27 @@ def apply(lib: Library) -> dict:
     if not todo:
         return {"ok": not problems, "message": "; ".join(["nothing to move", *problems])}
     recs = _records(lib, {e["piece"] for e in todo})
-    backups = lib.root / REQUESTS / rename.BACKUPS
+    backups = lib.data / REQUESTS / rename.BACKUPS
     backups.mkdir(parents=True, exist_ok=True)
     backup = backups / f"one-each-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}.zip"
     with zipfile.ZipFile(backup, "w", zipfile.ZIP_DEFLATED) as zf:
-        for p in [*recs, lib.catalog_path, lib.root / WORKS_NAME, lib.root / LISTS_NAME]:
+        for p in [*recs, lib.catalog_path, lib.data / WORKS_NAME, lib.data / LISTS_NAME]:
             if p.is_file():
-                zf.write(p, p.relative_to(lib.root).as_posix())
+                zf.write(p, lib.rel(p))
     before = lib.catalog()
     works_before = _load_works(lib)
     pieces = {e["piece"] for e in todo}
-    batch: dict = {"at": _now(), "backup": backup.relative_to(lib.root).as_posix(), "moves": [], "scores": [],
+    batch: dict = {"at": _now(), "backup": lib.rel(backup), "moves": [], "scores": [],
                    "catalog": [r for r in before if r["piece_id"] in pieces], "works": {}, "undone": False}
     state.setdefault("batches", []).append(batch)
     state.pop("plan", None)
-    path = lib.root / REQUESTS / STATE
+    path = lib.data / REQUESTS / STATE
     _save(path, state)
     done = []
     for e in todo:
         stems = {s["stem"]: s["variant"] for s in e["scores"]}
         moves = []
-        for top in (lib.pieces, *(lib.root / m for m in MIRRORS)):
+        for top in (lib.pieces, *(lib.data / m for m in MIRRORS)):
             folder = top / e["piece"]
             if folder.is_dir():
                 for p in sorted(folder.iterdir()):
@@ -418,14 +418,14 @@ def apply(lib: Library) -> dict:
         try:
             for src, dest in moves:
                 if dest.exists():
-                    raise FileExistsError(f"{dest.relative_to(lib.root)} is already there")
+                    raise FileExistsError(f"{lib.rel(dest)} is already there")
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(src, dest)
-                moved.append([src.relative_to(lib.root).as_posix(), dest.relative_to(lib.root).as_posix()])
+                moved.append([lib.rel(src), lib.rel(dest)])
         except OSError as err:  # all of a piece or none of it
             for old, new in reversed(moved):
-                os.replace(lib.root / new, lib.root / old)
-                _drop_empty((lib.root / new).parent)
+                os.replace(lib.at(new), lib.at(old))
+                _drop_empty(lib.at(new).parent)
             problems.append(f"{e['piece']}: {err}")
             continue
         batch["moves"] += moved
@@ -439,7 +439,7 @@ def apply(lib: Library) -> dict:
     for e in done:
         w = _group(data, e["piece"], [s["new"] for s in e["scores"]], e["title"], sources)
         batch["works"].setdefault(w["id"], works_before["works"].get(w["id"]))
-    _save(lib.root / WORKS_NAME, data)
+    _save(lib.data / WORKS_NAME, data)
     _save(path, state)
     link_filed(lib, force=True)
     lib.write_index("one PDF and one MusicXML per piece")
@@ -462,11 +462,11 @@ def _mapper(batch: dict) -> ScoreMapper:
 
 def _rewrite(lib: Library, recs: list[Path], mapper: ScoreMapper) -> None:
     for p in recs:
-        where = p if p.is_file() else lib.root / mapper.text(p.relative_to(lib.root).as_posix())  # it moved with its score
+        where = p if p.is_file() else lib.at(mapper.text(lib.rel(p)))  # it moved with its score
         data = rename.rewrite(where, mapper) if where.is_file() else None
         if data is not None:
             rename._write(where, data)
-    for p in sorted((lib.root / REQUESTS).glob("*__*.json")):  # convert__<score>.json, failed__<score>.json
+    for p in sorted((lib.data / REQUESTS).glob("*__*.json")):  # convert__<score>.json, failed__<score>.json
         new = p.with_name(mapper.token(p.name))
         if new != p and not new.exists():
             os.replace(p, new)
@@ -474,7 +474,7 @@ def _rewrite(lib: Library, recs: list[Path], mapper: ScoreMapper) -> None:
 
 def undo(lib: Library) -> dict:
     """Puts the last applied clean-up back: files, records, catalog rows and works as they were."""
-    path = lib.root / REQUESTS / STATE
+    path = lib.data / REQUESTS / STATE
     state = _read(path)
     batch = next((b for b in reversed(state.get("batches") or []) if not b.get("undone")), None)
     if batch is None:
@@ -483,7 +483,7 @@ def undo(lib: Library) -> dict:
     recs = _records(lib, new_ids | {s[0] for s in batch["scores"]})
     problems, back = [], 0
     for old, new in reversed(batch["moves"]):
-        src, dest = lib.root / new, lib.root / old
+        src, dest = lib.at(new), lib.at(old)
         if not src.is_file() or dest.exists():
             problems.append(f"{new} is gone" if not src.is_file() else f"{old} is there again")
             continue
@@ -493,7 +493,7 @@ def undo(lib: Library) -> dict:
     mapper = _mapper(batch).reverse()
     # files made since (a MusicXML converted under the new name) go back with their score
     for piece, stem, new, new_stem in batch["scores"]:
-        for top in (lib.pieces, *(lib.root / m for m in MIRRORS)):
+        for top in (lib.pieces, *(lib.data / m for m in MIRRORS)):
             folder = top / new
             for p in sorted(folder.iterdir()) if folder.is_dir() else []:
                 dest = top / piece / (stem + p.name[len(new_stem):])
@@ -512,7 +512,7 @@ def undo(lib: Library) -> dict:
         if not was:
             w["deleted"] = True
         _touch(w)
-    _save(lib.root / WORKS_NAME, data)
+    _save(lib.data / WORKS_NAME, data)
     batch["undone"] = _now()
     _save(path, state)
     lib.write_index("one PDF per piece was undone")
@@ -522,7 +522,7 @@ def undo(lib: Library) -> dict:
 # ---- asked for through Drive ----
 
 def requests(lib: Library) -> list[Path]:
-    d = lib.root / REQUESTS
+    d = lib.data / REQUESTS
     return sorted(d.glob(f"{REQ_PREFIX}*.json")) if d.is_dir() else []
 
 
@@ -543,8 +543,8 @@ def handle_requests(lib: Library) -> list[dict]:
             res = {"ok": False, "message": f"failed: {e}"}
         path.unlink(missing_ok=True)
         res = {"at": _now(), "step": step, **res}
-        state = _read(lib.root / REQUESTS / STATE)
+        state = _read(lib.data / REQUESTS / STATE)
         state["last"] = res
-        _save(lib.root / REQUESTS / STATE, state)
+        _save(lib.data / REQUESTS / STATE, state)
         out.append(res)
     return out

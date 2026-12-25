@@ -136,7 +136,7 @@ def match(lib: Library, sheet: list[Row], overwrite: bool = False) -> tuple[list
 def run(lib: Library, sheet_path: Path, apply: bool = False, overwrite: bool = False) -> int:
     sheet = read_sheet(sheet_path)
     catalog, report, changed = match(lib, sheet, overwrite)
-    out = lib.root / REPORT
+    out = lib.data / REPORT
     with out.open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=list(report[0]) if report else ["piece_id"])
         w.writeheader()

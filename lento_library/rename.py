@@ -145,7 +145,7 @@ def guesses(lib: Library, info: dict[str, dict[str, str]]) -> dict[str, dict[str
     if not bad:
         return {}
     out: dict[str, dict[str, str]] = {}
-    for r in org.read_csv(lib.root / org.LOG):
+    for r in org.read_csv(lib.data / org.LOG):
         parts = _parts(r.get("dest", ""))
         if len(parts) >= 2 and parts[0] == "pieces" and parts[1] in bad and parts[1] not in out:
             src = _parts(r.get("source", ""))
@@ -233,7 +233,7 @@ def plan(lib: Library) -> list[PieceRename]:
 
 
 def write_plan(lib: Library, rows: list[PieceRename]) -> Path:
-    path = lib.root / PLAN
+    path = lib.data / PLAN
     tmp = path.with_suffix(".csv.tmp")
     with tmp.open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
@@ -327,7 +327,7 @@ def mapper_for(folders: dict[str, str], files: dict[str, dict[str, str]]) -> Map
 def records(lib: Library) -> list[Path]:
     """The CSV and JSON files that can name pieces: in the library folder, requests/, piece folders and corrections."""
     out = []
-    skip_dirs = {lib.root / REQUESTS / BACKUPS}
+    skip_dirs = {lib.data / REQUESTS / BACKUPS}
     for dirpath, dirnames, filenames in os.walk(lib.root):
         d = Path(dirpath)
         dirnames[:] = [n for n in dirnames if d / n not in skip_dirs and not n.startswith(".")]
@@ -383,7 +383,7 @@ def _write(path: Path, data: bytes) -> None:
 
 def read_log(lib: Library) -> dict:
     try:
-        data = json.loads((lib.root / LOG).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / LOG).read_text(encoding="utf-8"))
         if isinstance(data, dict) and isinstance(data.get("batches"), list):
             return data
     except (OSError, ValueError):
@@ -392,7 +392,7 @@ def read_log(lib: Library) -> dict:
 
 
 def save_log(lib: Library, log: dict) -> None:
-    _write(lib.root / LOG, json.dumps(log, ensure_ascii=False, indent=1).encode("utf-8"))
+    _write(lib.data / LOG, json.dumps(log, ensure_ascii=False, indent=1).encode("utf-8"))
 
 
 # ---- applying ----
@@ -401,7 +401,7 @@ def watcher_busy(lib: Library, now: float | None = None) -> str:
     """Why renaming from outside the watcher isn't safe now ('' when it is): the watcher keeps some records in memory
     and would write the old names back."""
     try:
-        st = json.loads((lib.root / REQUESTS / "_status.json").read_text(encoding="utf-8"))
+        st = json.loads((lib.data / REQUESTS / "_status.json").read_text(encoding="utf-8"))
         beat = datetime.datetime.fromisoformat(st["heartbeat"]).timestamp()
     except (OSError, ValueError, KeyError, TypeError):
         return ""
@@ -412,12 +412,12 @@ def watcher_busy(lib: Library, now: float | None = None) -> str:
     return ""
 
 
-def _rename_files(folder: Path, renamed: dict[str, str], done: list[list[str]], base: Path) -> None:
+def _rename_files(folder: Path, renamed: dict[str, str], done: list[list[str]], lib: Library) -> None:
     for old, new in renamed.items():
         src, dest = folder / old, folder / new
         if src.is_file() and not dest.exists():
             os.replace(src, dest)
-            done.append([str(src.relative_to(base)), str(dest.relative_to(base))])
+            done.append([lib.rel(src), lib.rel(dest)])
 
 
 def apply(lib: Library, rows: list[PieceRename] | None = None, say: Callable[[str], None] = print) -> dict:
@@ -434,17 +434,17 @@ def apply(lib: Library, rows: list[PieceRename] | None = None, say: Callable[[st
     mapper = mapper_for(folders, files)
     recs = records(lib)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    backups = lib.root / REQUESTS / BACKUPS
+    backups = lib.data / REQUESTS / BACKUPS
     backups.mkdir(parents=True, exist_ok=True)
     backup = backups / f"rename-{stamp}.zip"
     with zipfile.ZipFile(backup, "w", zipfile.ZIP_DEFLATED) as zf:
         for p in recs:
             try:
-                zf.write(p, p.relative_to(lib.root).as_posix())
+                zf.write(p, lib.rel(p))
             except OSError:
                 pass
     log = read_log(lib)
-    batch = {"at": _now(), "backup": backup.relative_to(lib.root).as_posix(), "moves": [], "records": [], "undone": False}
+    batch = {"at": _now(), "backup": lib.rel(backup), "moves": [], "records": [], "undone": False}
     log["batches"].append(batch)
     save_log(lib, log)
     moves: list[list[str]] = batch["moves"]
@@ -453,37 +453,37 @@ def apply(lib: Library, rows: list[PieceRename] | None = None, say: Callable[[st
         for r in todo:
             try:
                 stems = stems_in(lib.pieces / r.old)
-                for top in (lib.pieces, *(lib.root / m for m in MIRRORS)):
+                for top in (lib.pieces, *(lib.data / m for m in MIRRORS)):
                     folder = top / r.old
                     if not folder.is_dir():
                         continue
                     renamed = dict(r.files) if top == lib.pieces else {
                         p.name: n for p in folder.iterdir() if p.is_file()
                         for n in [new_file_name(p.name, stems, r.new)] if n and n != p.name}
-                    _rename_files(folder, renamed, moves, lib.root)
+                    _rename_files(folder, renamed, moves, lib)
                     if r.new != r.old:
                         dest = top / r.new
                         if dest.exists():
-                            raise FileExistsError(f"{dest.relative_to(lib.root)} is already there")
+                            raise FileExistsError(f"{lib.rel(dest)} is already there")
                         os.replace(folder, dest)
-                        moves.append([str(folder.relative_to(lib.root)), str(dest.relative_to(lib.root))])
+                        moves.append([lib.rel(folder), lib.rel(dest)])
             except OSError as e:
                 failed.append(f"{r.old}: {e}")
                 say(f"couldn't rename {r.old}: {e}")
         for p in recs:
-            moved = mapper.text(p.relative_to(lib.root).as_posix())  # a record inside a renamed folder moved with it
-            where = lib.root / moved
+            moved = mapper.text(lib.rel(p))  # a record inside a renamed folder moved with it
+            where = lib.at(moved)
             if not where.is_file():
                 where = p
             data = rewrite(where, mapper)
             if data is not None:
                 _write(where, data)
-                batch["records"].append(where.relative_to(lib.root).as_posix())
-        for p in sorted((lib.root / REQUESTS).glob("*__*.json")) if (lib.root / REQUESTS).is_dir() else []:
+                batch["records"].append(lib.rel(where))
+        for p in sorted((lib.data / REQUESTS).glob("*__*.json")) if (lib.data / REQUESTS).is_dir() else []:
             new = mapper.token(p.name)
             if new != p.name and not (p.parent / new).exists():
                 os.replace(p, p.parent / new)
-                moves.append([str(p.relative_to(lib.root)), str((p.parent / new).relative_to(lib.root))])
+                moves.append([lib.rel(p), lib.rel(p.parent / new)])
     finally:
         save_log(lib, log)
     heal(lib, force=True)
@@ -519,7 +519,7 @@ def undo(lib: Library, say: Callable[[str], None] = print) -> dict:
     back = batch_mapper(batch).reverse()
     failed = []
     for old, new in reversed(batch["moves"]):
-        src, dest = lib.root.joinpath(*_parts(new)), lib.root.joinpath(*_parts(old))
+        src, dest = lib.at(new), lib.at(old)
         try:
             if src.exists() and not dest.exists():
                 os.replace(src, dest)
@@ -535,7 +535,7 @@ def undo(lib: Library, say: Callable[[str], None] = print) -> dict:
         if data is not None:
             _write(p, data)
             changed += 1
-    for p in sorted((lib.root / REQUESTS).glob("*__*.json")) if (lib.root / REQUESTS).is_dir() else []:
+    for p in sorted((lib.data / REQUESTS).glob("*__*.json")) if (lib.data / REQUESTS).is_dir() else []:
         old = back.token(p.name)  # requests made since, under the new names
         if old != p.name and not (p.parent / old).exists():
             os.replace(p, p.parent / old)
@@ -652,7 +652,7 @@ def heal(lib: Library, force: bool = False) -> list[str]:
     """Puts the renamed pieces' new names back into the app's files, and records the renames there, so a device
     whose saved copy still has the old ids corrects itself instead of merging them back. Only files changed since the
     last heal are read (force: all). Returns the files it changed."""
-    state_path = lib.root / REQUESTS / HEALED
+    state_path = lib.data / REQUESTS / HEALED
     try:
         state = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -660,14 +660,14 @@ def heal(lib: Library, force: bool = False) -> list[str]:
     state = state if isinstance(state, dict) else {}
     todo = []
     for name in APP_FILES:
-        p = lib.root / name
+        p = lib.data / name
         try:
             m = p.stat().st_mtime_ns
         except OSError:
             continue
         if force or state.get(name) != m:
             todo.append((name, p))
-    if not todo or not (lib.root / LOG).is_file():
+    if not todo or not (lib.data / LOG).is_file():
         return []
     changed = []
     for name, p in todo:
@@ -697,7 +697,7 @@ def heal(lib: Library, force: bool = False) -> list[str]:
 # ---- asked for from the app ----
 
 def requests(lib: Library) -> list[Path]:
-    d = lib.root / REQUESTS
+    d = lib.data / REQUESTS
     return sorted(d.glob(f"{REQ_PREFIX}*.json")) if d.is_dir() else []
 
 
@@ -736,7 +736,7 @@ def handle_requests(lib: Library, say: Callable[[str], None] = print) -> list[di
         res = {"id": rid, "step": step, **res}
         results.append(res)
     if results:
-        answers = lib.root / REQUESTS / ANSWERS
+        answers = lib.data / REQUESTS / ANSWERS
         try:
             old = json.loads(answers.read_text(encoding="utf-8")).get("recent", [])
         except (OSError, ValueError, AttributeError):

@@ -21,7 +21,7 @@ import webbrowser
 from pathlib import Path
 from typing import Callable
 
-from lento_library.library import INDEX_NAME, REQUESTS, split_stem, title_from_id
+from lento_library.library import INDEX_NAME, REQUESTS, Library, split_stem, title_from_id
 
 APP_URL = "https://danmosier.github.io/Lento/"
 TIP_MAX = 127  # Windows cuts tray hover text at 128 characters
@@ -77,8 +77,6 @@ class Names:
 
     def __call__(self, file: str) -> str:
         try:
-            from lento_library.library import Library
-
             self.path = Library(self.root).index_path()  # this PC's own copy once it uploads the index itself
             stamp = (self.path, self.path.stat().st_mtime)
             if stamp != self.stamp:
@@ -162,12 +160,17 @@ class Tray:
                 item(lambda _: self.menu_line(), None, enabled=False),
                 pystray.Menu.SEPARATOR,
                 item("Open library folder", lambda: self.open(self.root), default=True),
-                item("Open log", lambda: self.open(self.log), visible=lambda _: bool(self.log and self.log.exists())),
+                item("Open log", lambda: self.open(self.log_now()), visible=lambda _: bool(self.log and self.log_now().exists())),
                 item("Open Lento app", lambda: webbrowser.open(APP_URL)),
                 pystray.Menu.SEPARATOR,
                 item("Quit watcher", self.quit),
             ),
         )
+
+    def log_now(self) -> Path:
+        from lento_library import app_data
+
+        return app_data.log_file(Library(self.root), self.log)
 
     def run(self, work: Callable[[], None]) -> None:
         """Shows the icon and runs `work` (the watcher) in a background thread until it returns or Quit is chosen."""
@@ -239,5 +242,5 @@ class Tray:
         self.on_quit()
 
 
-def log_path(root: Path) -> Path:
-    return root / REQUESTS / "_watch.log"
+def log_path(lib: Library) -> Path:
+    return lib.data / REQUESTS / "_watch.log"

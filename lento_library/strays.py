@@ -47,7 +47,7 @@ def _now() -> str:
 
 
 def _read_log(lib: Library) -> list[dict[str, str]]:
-    path = lib.root / ORGANIZE_LOG
+    path = lib.data / ORGANIZE_LOG
     if not path.is_file():
         return []
     with path.open(newline="", encoding="utf-8-sig") as f:
@@ -55,7 +55,7 @@ def _read_log(lib: Library) -> list[dict[str, str]]:
 
 
 def _write_log(lib: Library, rows: list[dict[str, str]]) -> None:
-    path = lib.root / ORGANIZE_LOG
+    path = lib.data / ORGANIZE_LOG
     tmp = path.with_suffix(".csv.tmp")
     with tmp.open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=["batch", "source", "dest", "moved"], extrasaction="ignore")
@@ -86,7 +86,7 @@ def plan(lib: Library) -> list[dict]:
         if not _is_stray_row(r):
             continue
         parts = r["dest"].split("/")
-        if len(parts) != 3 or not (lib.root / r["dest"]).is_file():
+        if len(parts) != 3 or not lib.at(r["dest"]).is_file():
             continue  # moved or deleted since
         by_piece.setdefault(parts[1], []).append(r)
     out: list[dict] = []
@@ -115,7 +115,7 @@ def plan(lib: Library) -> list[dict]:
                                         "only the stray files go"), *notes]),
                     "unsuffixed": _unsuffixed(pid, mine)})
     # learning records made from the strays: corrections/<stray piece>/ whole, or a stray score's records
-    cdir = lib.root / CORRECTIONS
+    cdir = lib.data / CORRECTIONS
     whole = {e["piece"] for e in out if e["kind"] == "piece"}
     for pid in sorted(stray_stems):
         d = cdir / pid
@@ -143,7 +143,7 @@ def _counts(entries: list[dict]) -> dict:
 
 def _read_results(lib: Library) -> dict:
     try:
-        data = json.loads((lib.root / REQUESTS / RESULTS).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / RESULTS).read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -161,8 +161,8 @@ def write_plan(lib: Library) -> dict:
     entries = plan(lib)
     data = _read_results(lib)
     data.update({"format": "lento-strays", "version": 1, "planned_at": _now(), "plan": entries, "counts": _counts(entries)})
-    _write_json(lib.root / REQUESTS / RESULTS, data)
-    path = lib.root / REQUESTS / PLAN_CSV
+    _write_json(lib.data / REQUESTS / RESULTS, data)
+    path = lib.data / REQUESTS / PLAN_CSV
     with path.open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(["what", "check", "piece", "file", "came from", "note"])
@@ -182,8 +182,8 @@ def ensure_plan(lib: Library) -> dict | None:
 
 
 def _move_records(lib: Library, pid: str, names: list[str]) -> list[str]:
-    src = lib.root / CORRECTIONS / pid
-    dest = lib.root / originals.DELETED / CORRECTIONS / pid
+    src = lib.data / CORRECTIONS / pid
+    dest = lib.data / originals.DELETED / CORRECTIONS / pid
     dest.mkdir(parents=True, exist_ok=True)
     moved = []
     for n in names:
@@ -257,10 +257,10 @@ def apply(lib: Library) -> dict:
             marked.append(r["dest"])
     if marked:
         _write_log(lib, log)
-    _write_json(lib.root / REQUESTS / APPLIED, {"at": _now(), "done": done, "log_rows": marked})
+    _write_json(lib.data / REQUESTS / APPLIED, {"at": _now(), "done": done, "log_rows": marked})
     data = _read_results(lib)
     data.update({"applied_at": _now(), "applied": _counts(done)})
-    _write_json(lib.root / REQUESTS / RESULTS, data)
+    _write_json(lib.data / REQUESTS / RESULTS, data)
     msg = f"moved {len(moved)} file(s) to {originals.DELETED}: {_counts(done)['pieces']} stray pieces, " \
           f"{_counts(done)['partly']} pieces with stray files, {_counts(done)['records']} learning record folders"
     if problems:
@@ -270,7 +270,7 @@ def apply(lib: Library) -> dict:
 
 def undo(lib: Library) -> dict:
     """Puts back what the last apply moved."""
-    path = lib.root / REQUESTS / APPLIED
+    path = lib.data / REQUESTS / APPLIED
     try:
         last = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -280,8 +280,8 @@ def undo(lib: Library) -> dict:
     for e in reversed(last.get("done", [])):
         pid = e["piece"]
         if e["kind"] == "records":
-            src = lib.root / originals.DELETED / CORRECTIONS / pid
-            home = lib.root / CORRECTIONS / pid
+            src = lib.data / originals.DELETED / CORRECTIONS / pid
+            home = lib.data / CORRECTIONS / pid
             home.mkdir(parents=True, exist_ok=True)
             for n in e["files"]:
                 if (src / n).is_file() and not (home / n).exists():
@@ -306,7 +306,7 @@ def undo(lib: Library) -> dict:
     data = _read_results(lib)
     data.pop("applied_at", None)
     data.pop("applied", None)
-    _write_json(lib.root / REQUESTS / RESULTS, data)
+    _write_json(lib.data / REQUESTS / RESULTS, data)
     msg = f"put back {len(back)} file(s)"
     if problems:
         msg += "; " + "; ".join(problems)
@@ -314,7 +314,7 @@ def undo(lib: Library) -> dict:
 
 
 def requests(lib: Library) -> list[Path]:
-    d = lib.root / REQUESTS
+    d = lib.data / REQUESTS
     return sorted(d.glob(f"{REQ_PREFIX}*.json")) if d.is_dir() else []
 
 
@@ -349,6 +349,6 @@ def handle_requests(lib: Library) -> list[dict]:
         res = {"id": rid, "at": _now(), "step": step, **res}
         data = _read_results(lib)
         data["recent"] = [*data.get("recent", []), {k: v for k, v in res.items() if k != "moved"} | {"files": len(res["moved"])}][-KEEP_ANSWERS:]
-        _write_json(lib.root / REQUESTS / RESULTS, data)
+        _write_json(lib.data / REQUESTS / RESULTS, data)
         results.append(res)
     return results

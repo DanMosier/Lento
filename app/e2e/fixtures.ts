@@ -210,7 +210,7 @@ export async function listenToPage(page: Page): Promise<() => Promise<number | n
     const connect = AudioNode.prototype.connect as (this: AudioNode, ...a: unknown[]) => unknown;
     const w = window as unknown as { tap?: AnalyserNode };
     AudioNode.prototype.connect = function (this: AudioNode, ...a: unknown[]) {
-      if (a[0] === this.context.destination) {
+      if (a[0] === this.context.destination && this.context instanceof AudioContext) {
         w.tap ??= new AnalyserNode(this.context, { fftSize: 32768, smoothingTimeConstant: 0 });
         connect.call(this, w.tap);
       }

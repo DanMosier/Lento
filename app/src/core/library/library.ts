@@ -1,6 +1,6 @@
 /** A library folder in Google Drive: reads library.json and fetches files, keeping offline copies. */
 import { Drive, type DriveFile, type FileCache } from "./drive";
-import { LIVE_POINTER, LIVE_STATUS_POINTER, PC_PAUSE, PC_REBUILD, PC_RESTART, cancelFileName, parseIndex, requestName, requestNameOf, type LibraryFile, type LibraryIndex, type PcStatus, type Piece } from "./model";
+import { APP_DATA, APP_DATA_READY, APP_FOLDERS, LIVE_POINTER, LIVE_STATUS_POINTER, PC_PAUSE, PC_REBUILD, PC_RESTART, cancelFileName, parseIndex, requestName, requestNameOf, type LibraryFile, type LibraryIndex, type PcStatus, type Piece } from "./model";
 
 export const INDEX_KEY = "library.json";
 /** The PC watcher's log, in requests/ (written by lento_library/watch.py). */
@@ -56,6 +56,45 @@ export class DriveLibrary {
     private readonly cache: FileCache,
   ) {}
 
+  private dataId = ""; // the "Lento App Data" folder, once found
+  private looked: { at: number; found: Promise<string> } | null = null;
+
+  /** The folder of Lento's own files: "Lento App Data", or the library folder itself until the PC has moved them. */
+  private async data(again = false): Promise<string> {
+    if (this.dataId) return this.dataId;
+    if (!this.looked || again || Date.now() - this.looked.at > 30_000) {
+      const looked = { at: Date.now(), found: this.drive.child(this.rootId, APP_DATA, again).then((f) => (this.dataId = f?.id ?? "") || this.rootId) };
+      this.looked = looked;
+      looked.found.catch(() => this.looked === looked && (this.looked = null)); // offline: look again next time
+    }
+    return this.looked.found;
+  }
+
+  /** One of Lento's own files or folders by name. Not where it was: the PC may just have moved it, so look again. */
+  private async child(name: string, fresh = false): Promise<DriveFile | null> {
+    const home = await this.data();
+    const f = await this.drive.child(home, name, fresh);
+    if (f || home !== this.rootId || (this.looked && Date.now() - this.looked.at < 3000)) return f;
+    const now = await this.data(true);
+    return now === home ? null : this.drive.child(now, name, true);
+  }
+
+  private saidReady = false;
+
+  /** Tells the PC once that this app reads "Lento App Data", so it can move Lento's files there (app_data.py). */
+  private async readyForAppData(): Promise<void> {
+    if (this.saidReady || this.dataId) return;
+    this.saidReady = true;
+    try {
+      const requests = this.ids.get("requests") ?? (await this.child("requests"))?.id;
+      if (!requests || this.dataId) return; // no PC has worked on this library, or it is done
+      this.ids.set("requests", requests);
+      if (!(await this.drive.child(requests, APP_DATA_READY))) await this.drive.create(requests, APP_DATA_READY, { at: new Date().toISOString(), from: "app" });
+    } catch {
+      this.saidReady = false; // no connection: with the next look at the library
+    }
+  }
+
   /** The saved index, if this device has loaded the library before. Works offline. */
   async cachedIndex(): Promise<LibraryIndex | null> {
     const saved = await this.cache.get(INDEX_KEY);
@@ -91,7 +130,8 @@ export class DriveLibrary {
    * and the one the PC uploads itself once signed in, named in requests/_live_index.json.
    */
   private async indexFile(fresh = false): Promise<DriveFile | null> {
-    const [main, live] = await Promise.all([this.drive.child(this.rootId, INDEX_KEY, fresh), this.liveIndexFile()]);
+    const [main, live] = await Promise.all([this.child(INDEX_KEY, fresh), this.liveIndexFile()]);
+    if (live || main) void this.readyForAppData();
     if (!live || !main) return live ?? main;
     return (live.modifiedTime ?? "") > (main.modifiedTime ?? "") ? live : main;
   }
@@ -105,7 +145,7 @@ export class DriveLibrary {
       this.liveId = ""; // gone (made again under a new id): read the pointer again
     }
     try {
-      const requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+      const requests = this.ids.get("requests") ?? (await this.child("requests"))?.id;
       if (!requests) return null;
       this.ids.set("requests", requests);
       const pointer = await this.drive.child(requests, LIVE_POINTER, true);
@@ -124,8 +164,8 @@ export class DriveLibrary {
    * converts; once the PC uploads the index itself (drive-login) the new one is in Drive seconds later.
    */
   async askRebuild(): Promise<void> {
-    let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
-    if (!requests) requests = (await this.drive.create(this.rootId, "requests")).id;
+    let requests = this.ids.get("requests") ?? (await this.child("requests"))?.id;
+    if (!requests) requests = (await this.drive.create(await this.data(), "requests")).id;
     this.ids.set("requests", requests);
     const body = { asked: new Date().toISOString(), from: "app" };
     const had = await this.drive.child(requests, PC_REBUILD, true);
@@ -140,8 +180,8 @@ export class DriveLibrary {
    * that engine only (lento_library/cli.py convert_pdfs).
    */
   async requestConversion(items: { piece: Piece; file: LibraryFile }[], when = new Date(), reconvert = false, engine?: string): Promise<number> {
-    let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
-    if (!requests) requests = (await this.drive.create(this.rootId, "requests")).id;
+    let requests = this.ids.get("requests") ?? (await this.child("requests"))?.id;
+    if (!requests) requests = (await this.drive.create(await this.data(), "requests")).id;
     this.ids.set("requests", requests);
     let made = 0;
     for (const { piece, file } of items) {
@@ -168,8 +208,8 @@ export class DriveLibrary {
    * request can't be changed from here (made on the PC itself: Drive lets the app change only files it created).
    */
   async prioritizeConversion(piece: Piece, file: LibraryFile, when = new Date()): Promise<boolean> {
-    let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
-    if (!requests) requests = (await this.drive.create(this.rootId, "requests")).id;
+    let requests = this.ids.get("requests") ?? (await this.child("requests"))?.id;
+    if (!requests) requests = (await this.drive.create(await this.data(), "requests")).id;
     this.ids.set("requests", requests);
     const name = requestName(file);
     const had = await this.drive.child(requests, name);
@@ -201,7 +241,7 @@ export class DriveLibrary {
   async cancelConversion(pdfNames: string[]): Promise<{ removed: string[]; viaPc: string[]; failed: string[] }> {
     const removed: string[] = [];
     const viaPc: string[] = [];
-    const requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+    const requests = this.ids.get("requests") ?? (await this.child("requests"))?.id;
     if (!requests) return { removed: pdfNames, viaPc, failed: [] };
     this.ids.set("requests", requests);
     for (const name of pdfNames) {
@@ -232,8 +272,8 @@ export class DriveLibrary {
    * pause lasts when the PC restarts.
    */
   async setPaused(paused: boolean): Promise<void> {
-    let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
-    if (!requests) requests = (await this.drive.create(this.rootId, "requests")).id;
+    let requests = this.ids.get("requests") ?? (await this.child("requests"))?.id;
+    if (!requests) requests = (await this.drive.create(await this.data(), "requests")).id;
     this.ids.set("requests", requests);
     const body = { paused, asked: new Date().toISOString(), from: "app" };
     const had = await this.drive.child(requests, PC_PAUSE, true);
@@ -243,7 +283,7 @@ export class DriveLibrary {
 
   /** What the PC's watcher last reported, or null if it has never run. Always fetched fresh, past any cache. */
   async pcStatus(): Promise<PcStatus | null> {
-    const requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+    const requests = this.ids.get("requests") ?? (await this.child("requests"))?.id;
     if (!requests) return null;
     this.ids.set("requests", requests);
     const [main, live] = await Promise.allSettled([this.syncedStatus(requests), this.liveStatus(requests)]);
@@ -296,8 +336,8 @@ export class DriveLibrary {
    * Google Drive has brought it over, then starts again and reports in at once. Nothing happens if it isn't running.
    */
   async askPcRestart(): Promise<void> {
-    let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
-    if (!requests) requests = (await this.drive.create(this.rootId, "requests")).id;
+    let requests = this.ids.get("requests") ?? (await this.child("requests"))?.id;
+    if (!requests) requests = (await this.drive.create(await this.data(), "requests")).id;
     this.ids.set("requests", requests);
     const body = { asked: new Date().toISOString(), from: "app" };
     const had = await this.drive.child(requests, PC_RESTART, true);
@@ -311,7 +351,7 @@ export class DriveLibrary {
    * Null if the watcher has never written one.
    */
   async watchLog(tailBytes = 48_000): Promise<{ text: string; link?: string; modifiedTime?: string; cut: boolean } | null> {
-    const requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+    const requests = this.ids.get("requests") ?? (await this.child("requests"))?.id;
     if (!requests) return null;
     this.ids.set("requests", requests);
     const f = await this.drive.child(requests, WATCH_LOG);
@@ -383,7 +423,7 @@ export class DriveLibrary {
    * setlists). Null if there isn't one yet. Always fetched fresh: it is how other devices' changes arrive.
    */
   async readRootJson(name: string): Promise<unknown | null> {
-    const f = await this.drive.child(this.rootId, name);
+    const f = await this.child(name);
     if (!f) return null;
     this.ids.set(`root:${name}`, f.id);
     return JSON.parse(new TextDecoder().decode(await this.drive.download(f.id))) as unknown;
@@ -391,8 +431,8 @@ export class DriveLibrary {
 
   /** Writes that file (creating it the first time). The PC's watcher ignores it: it isn't a score. */
   async writeRootJson(name: string, content: object): Promise<void> {
-    const id = this.ids.get(`root:${name}`) ?? (await this.drive.child(this.rootId, name))?.id;
-    const saved = id ? await this.drive.update(id, content) : await this.drive.create(this.rootId, name, content);
+    const id = this.ids.get(`root:${name}`) ?? (await this.child(name))?.id;
+    const saved = id ? await this.drive.update(id, content) : await this.drive.create(await this.data(), name, content);
     this.ids.set(`root:${name}`, saved.id ?? id);
   }
 
@@ -401,7 +441,7 @@ export class DriveLibrary {
    * Downloaded only when it changed since this device last read it.
    */
   async readRootText(name: string): Promise<{ text: string; modifiedTime?: string } | null> {
-    const f = await this.drive.child(this.rootId, name);
+    const f = await this.child(name);
     if (!f) return null;
     const key = `root/${name}`;
     const saved = await this.cache.get(key);
@@ -419,6 +459,7 @@ export class DriveLibrary {
    */
   async fileAt(path: string): Promise<DriveFile | null> {
     const parts = path.split("/").filter(Boolean);
+    if (parts.length === 1) return this.child(parts[0]);
     let folderId: string;
     try {
       folderId = await this.folder(parts.slice(0, -1));
@@ -438,7 +479,7 @@ export class DriveLibrary {
    * `keep`, it is saved on this device (cachedRequestsJson) and downloaded again only when it has changed.
    */
   async readRequestsJson(name: string, keep = false): Promise<unknown | null> {
-    const requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
+    const requests = this.ids.get("requests") ?? (await this.child("requests"))?.id;
     if (!requests) return null;
     this.ids.set("requests", requests);
     const f = await this.drive.child(requests, name);
@@ -474,8 +515,8 @@ export class DriveLibrary {
 
   /** Leaves a request for the PC's watcher in requests/ (made if needed), e.g. organize__<id>.json. */
   async sendRequest(name: string, content: object): Promise<void> {
-    let requests = this.ids.get("requests") ?? (await this.drive.child(this.rootId, "requests"))?.id;
-    if (!requests) requests = (await this.drive.create(this.rootId, "requests")).id;
+    let requests = this.ids.get("requests") ?? (await this.child("requests"))?.id;
+    if (!requests) requests = (await this.drive.create(await this.data(), "requests")).id;
     this.ids.set("requests", requests);
     await this.drive.create(requests, name, content);
   }
@@ -549,7 +590,7 @@ export class DriveLibrary {
   }
 
   private async folder(path: string[]): Promise<string> {
-    let id = this.rootId;
+    let id = APP_FOLDERS.includes(path[0]) ? await this.data() : this.rootId;
     for (let i = 0; i < path.length; i++) {
       const key = path.slice(0, i + 1).join("/");
       const known = this.ids.get(key);

@@ -153,7 +153,7 @@ function build() {
   const moveBox = el("input", { type: "checkbox", id: "sp-move" });
   const move = el(
     "label",
-    { className: "sp-move", htmlFor: "sp-move", title: "The PC moves it to the Originals (pre-split) folder in your library, which Lento doesn't read. Nothing is deleted." },
+    { className: "sp-move", htmlFor: "sp-move", title: "The PC moves it to the Originals (pre-split) folder in Lento App Data, which Lento doesn't read. Nothing is deleted." },
     moveBox,
     "Then move the original PDF out of the library",
   );

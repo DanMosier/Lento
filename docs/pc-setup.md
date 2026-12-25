@@ -226,7 +226,7 @@ then quit the watcher from its tray menu and start it again (step 5).
 
 ## When something goes wrong
 
-The watcher's log is `requests\_watch.log` in the library folder. It says what it did and why something failed.
+The watcher's log is `Lento App Data\requests\_watch.log` in the library folder. It says what it did and why something failed.
 Three ways to read it:
 
 - **On your phone:** the app's Settings > Your PC shows its last 200 lines in a small box, newest at the bottom.

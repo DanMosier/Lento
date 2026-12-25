@@ -25,7 +25,7 @@ CANCEL_GLOB = "_cancel_*.json"
 def paused(lib: Library) -> dict | None:
     """{"since": when it was paused} while conversions are paused from the app, else None. An unreadable file
     (Drive still writing it) counts as no change: None only if it clearly says not paused or isn't there."""
-    f = lib.root / REQUESTS / PAUSE_FILE
+    f = lib.data / REQUESTS / PAUSE_FILE
     if not f.is_file():
         return None
     try:
@@ -40,7 +40,7 @@ def paused(lib: Library) -> dict | None:
 def take_cancels(lib: Library) -> list[str]:
     """PDF names cancelled from the app since the last look. Their convert requests are removed (a failed one isn't
     queued, so it is left alone) and each cancel file is deleted once read."""
-    d = lib.root / REQUESTS
+    d = lib.data / REQUESTS
     if not d.is_dir():
         return []
     names: list[str] = []

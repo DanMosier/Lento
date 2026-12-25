@@ -36,6 +36,7 @@ import { guardRenderer, skippedNote } from "../core/osmd-safety";
 import { beatAt, beatPlaces, measureAt, tapPlay, type BeatPlace, type TapPlay } from "../core/tap";
 import { openBeta } from "../core/beta";
 import { openPlayLive } from "../core/play-live";
+import { droneOn, isExercise, KeyDrone, keyNotes, setDroneOn, type KeyNote } from "./key-drone";
 import { applyView, CLEF_LABELS, cleanView, isPlain, MAX_TRANSPOSE, PLAIN_VIEW, transposeLabel, type ClefChoice, type ScoreView } from "./view";
 
 const ui = {
@@ -58,6 +59,9 @@ const ui = {
   accomp: $<HTMLInputElement>("accomp"),
   tapPlay: $<HTMLInputElement>("tap-play"),
   accompLabel: $("accomp-label"),
+  keyDrone: $<HTMLInputElement>("key-drone"),
+  keyDroneLabel: $("key-drone-label"),
+  keyDroneText: $("key-drone-text"),
   play: $<HTMLButtonElement>("play"),
   record: $<HTMLButtonElement>("record"),
   wait: $<HTMLButtonElement>("wait"),
@@ -110,6 +114,8 @@ let ctx: AudioContext | null = null;
 let player: Player | null = null;
 let sounds: SoundBank | null = null;
 let recorder: Recorder | null = null;
+let keyDrone: KeyDrone | null = null;
+let exerciseKeys: KeyNote[] = []; // the open exercise's keys; none for any other score
 let take: Float32Array | null = null; // last recording, at the analysis rate
 let track: { take: Float32Array; a4: number; pitch: PitchTrack } | null = null; // its pitch, kept so re-checks are instant
 let analysis: Analysis | null = null;
@@ -447,6 +453,10 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   if (liveVideo) ui.ytBtn.title = `Hear this piece played on YouTube${liveVideo.start ? `, from ${formatTime(liveVideo.start)}` : ""} (set in Library › piece › Edit)`;
   ui.partsBtn.textContent = choiceLabel(s.parts, choice);
   ui.accompLabel.hidden = !heardOthers(s.parts, choice).length;
+  exerciseKeys = isExercise(s.full) ? keyNotes(s) : [];
+  ui.keyDroneLabel.hidden = !exerciseKeys.length;
+  if (exerciseKeys.length) showKey(exerciseKeys[0]);
+  ui.keyDrone.checked = droneOn();
   const opts = () => s.measures.map((m, i) => new Option(m, String(i)));
   ui.from.replaceChildren(...opts());
   ui.to.replaceChildren(...opts());
@@ -720,15 +730,32 @@ async function startPlaybackNow(mute = false, tap?: TapPlay): Promise<void> {
     mute,
     gains: gainsFor(parts),
   });
+  const startBeat = tap?.fromBeat ?? score.measureStarts[+ui.from.value] ?? 0;
+  followKeys(startBeat, mute);
   osmd?.cursor.show();
   osmd?.cursor.reset();
   lastBeat = -1;
-  moveCursorTo(tap?.fromBeat ?? score.measureStarts[+ui.from.value] ?? 0);
+  moveCursorTo(startBeat);
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(follow);
   ui.play.textContent = "Stop";
   floatPlay.refresh();
 }
+
+/** Holds the drone on the exercise's key note while it plays, if its box is ticked. */
+function followKeys(startBeat: number, mute: boolean): void {
+  keyDrone?.stop();
+  if (!exerciseKeys.length || mute) return; // muted: the microphone is listening, and would hear the drone as your playing
+  keyDrone ??= new KeyDrone(ctx!, roomOut(ctx!), showKey);
+  keyDrone.follow(exerciseKeys, startBeat, player!, () => ui.keyDrone.checked);
+}
+const showKey = (key: KeyNote): void => void (ui.keyDroneText.textContent = `Key drone (${key.name})`);
+
+ui.keyDrone.addEventListener("change", () => {
+  setDroneOn(ui.keyDrone.checked);
+  if (ui.keyDrone.checked && recorder?.recording && !ui.playWhileRecording.checked)
+    status("The drone stays silent while the microphone listens. With headphones, turn on “Play the part while recording” in Settings to hear it.");
+});
 
 function stopPlayback(): void {
   player?.stop();
@@ -975,7 +1002,8 @@ ui.record.addEventListener("click", async () => {
     ui.record.textContent = "Stop and check";
     ui.record.classList.add("on");
     ui.play.disabled = true;
-    status(ui.countIn.checked ? "Recording. Start after the count-in." : "Recording…");
+    const noDrone = exerciseKeys.length && ui.keyDrone.checked && !ui.playWhileRecording.checked ? " The drone is off so the microphone hears only you." : "";
+    status((ui.countIn.checked ? "Recording. Start after the count-in." : "Recording…") + noDrone);
   } catch (e) {
     status(`Could not record: ${(e as Error).message}`, "error");
   }
@@ -1895,6 +1923,7 @@ showCountInBars();
 export function enterPractice(): void {
   syncAwake();
   syncLog();
+  ui.keyDrone.checked = droneOn();
   showCountInBars();
   const d = store.get<number>("avDelay");
   if (d !== null && d !== +ui.delay.value) setDelay(d);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Drive, MemoryCache, type DriveFile } from "../src/core/library/drive";
 import { DriveLibrary, openPieceFolder } from "../src/core/library/library";
 import { folderIdFromLink, musicxmlOf, parseIndex, requestName, search, type Piece } from "../src/core/library/model";
@@ -304,6 +304,74 @@ describe("finding the library by itself", () => {
     expect(libraryFolder()).toBe("https://drive.google.com/drive/folders/LIB");
     const none = (async () => new Response(JSON.stringify({ files: [] }), { status: 200 })) as typeof fetch;
     expect(await findLibrary(new Drive(async () => "token", none))).toBeNull();
+  });
+});
+
+describe("Lento App Data", () => {
+  const files = (home: string) => ({
+    [`${home}library.json`]: { id: "IDX", body: JSON.stringify(INDEX), modifiedTime: "t1" },
+    [`${home}lento-lists.json`]: { id: "L", body: '{"a":1}' },
+    [`${home}requests`]: { id: "R" },
+    [`${home}requests/_status.json`]: { id: "ST", body: JSON.stringify({ pc: "PC", heartbeat: "2026-12-25T00:00:00Z" }) },
+    [`${home}_cleaned`]: { id: "C" },
+    [`${home}_cleaned/a.pdf`]: { id: "CA" },
+    pieces: { id: "P" },
+    "pieces/swan": { id: "S" },
+    inbox: { id: "I" },
+    "inbox/b.pdf": { id: "IB" },
+  });
+  const open = (d: ReturnType<typeof fakeDrive>) => new DriveLibrary("ROOT", new Drive(async () => "token", d.fetcher), new MemoryCache());
+
+  it("finds Lento's own files there, and the music in the library folder", async () => {
+    const d = fakeDrive({ "Lento App Data": { id: "A" }, ...files("Lento App Data/") });
+    const lib = open(d);
+    expect((await lib.loadIndex()).pieces).toHaveLength(2);
+    expect((await lib.pcStatus())!.pc).toBe("PC");
+    expect(await lib.readRootJson("lento-lists.json")).toEqual({ a: 1 });
+    await lib.writeRootJson("lento-works.json", { w: 1 });
+    await lib.sendRequest("x.json", {});
+    expect(Object.keys(d.files)).toEqual(expect.arrayContaining(["Lento App Data/lento-works.json", "Lento App Data/requests/x.json"]));
+    expect((await lib.fileAt("_cleaned/a.pdf"))!.id).toBe("CA");
+    expect((await lib.fileAt("inbox/b.pdf"))!.id).toBe("IB");
+    expect(await lib.pieceFolderLink("swan")).toContain("/S");
+    expect(Object.keys(d.files).some((f) => f.endsWith("_app_data.json"))).toBe(false); // nothing left to ask
+    expect(d.calls.filter((c) => c.includes("Lento+App+Data"))).toHaveLength(1); // looked up once
+  });
+
+  it("asks the PC for the move once, and follows the files when they move under an open app", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const d = fakeDrive({ ...files("") });
+      const lib = open(d);
+      await lib.loadIndex();
+      await vi.waitFor(() => expect(d.files["requests/_app_data.json"]).toBeDefined());
+      await lib.newerIndex();
+      expect(d.calls.filter((c) => c.startsWith("POST"))).toHaveLength(1);
+      // the PC moves everything: another app session, with nothing looked up yet but the old place
+      const moved = fakeDrive({ ...files("") });
+      const late = open(moved);
+      await late.readRootJson("lento-lists.json");
+      for (const k of ["library.json", "lento-lists.json", "requests", "requests/_status.json"]) delete moved.files[k];
+      const after = fakeDrive({ "Lento App Data": { id: "A" }, ...files("Lento App Data/") });
+      (late as unknown as { drive: Drive }).drive = new Drive(async () => "token", after.fetcher);
+      vi.setSystemTime(Date.now() + 5000);
+      expect((await late.pcStatus())!.pc).toBe("PC");
+      expect((await late.loadIndex()).pieces).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("finds the library by itself from a library.json inside it", async () => {
+    const { findLibrary } = await import("../src/core/library/connection");
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const q = url.searchParams.get("q");
+      if (!q) return new Response(JSON.stringify({ name: "Lento App Data", parents: ["LIB"] }), { status: 200 });
+      if (q.startsWith("name = 'library.json'")) return new Response(JSON.stringify({ files: [{ id: "J", name: "library.json", parents: ["APP"] }] }), { status: 200 });
+      return new Response(JSON.stringify({ files: q.startsWith("'LIB' in parents and name = 'pieces'") ? [{ id: "P" }] : [] }), { status: 200 });
+    }) as typeof fetch;
+    expect(await findLibrary(new Drive(async () => "token", fetcher))).toBe("LIB");
   });
 });
 

@@ -111,6 +111,164 @@ def skew_degrees(mask: np.ndarray, limit: float = 4.0, step: float = 0.25) -> fl
     return best
 
 
+CLEF_INK = 5.0 * 255  # a corner with less in it than a clef (a barline, a lone note) can't score as one
+CLEFS = {  # 4 cells to a space between staff lines, from a space above the staff to a space below it
+    "bass": """
+............
+............
+............
+............
+.+####......
++#+++##..++.
+#.+...##.##.
+####..##....
+####..##+...
+.##+..##++#.
+......##.##.
+......##....
+.....+#+....
+.....##.....
+....##......
+...##.......
+.##+........
++...........
+............
+............
+............
+............
+............
+............
+""",
+    "treble": """
+.....+##+...
+.....#+++...
+....+#..#...
+....++..#...
+....++.##...
+....+.+#+...
+.....###....
+....+##+....
+...####.....
+..####......
+.###.+......
++##..+......
+##+..###+...
+#+..#####+..
+#..##+#+##..
+#..#+.+.+#..
+#..#..+..#..
+++..+.+..#..
+.++...+.++..
+...#+++#+...
+....+++#....
+.......+....
+...+...+....
+..###..+....
+""",
+    "C": """
+##.+.###+...
+##.+#..##+..
+##.+##.+#+..
+##.+...+##..
+##.+...##+..
+##.++####...
+##.+##++....
+##.##.......
+##.#+.......
+##.+#+......
+##.++###+...
+##.+...##+..
+##.+...###..
+##.++#.+#+..
+##.+#+.##+..
+##.+++###...
+++...+++....
+............
+............
+............
+............
+............
+............
+............
+""",
+}
+
+
+def _shapes() -> list[np.ndarray]:
+    """The clefs as arrays ready to be laid over the start of a staff: the C clef on both of its usual lines."""
+    out = []
+    for name, rows in CLEFS.items():
+        cells = np.array([[{".": 0.0, "+": 0.5, "#": 1.0}[c] for c in row] for row in rows.split()], dtype=np.float32)
+        for down in ((0, 4) if name == "C" else (0,)):  # tenor clef, and alto a line lower
+            c = np.roll(cells, down, axis=0)
+            c = c - c.mean(axis=1, keepdims=True)  # by rows, so that staff lines count for nothing
+            out.append(c / np.sqrt((c * c).sum()))
+    return out
+
+
+def _clef(start: np.ndarray, shapes: list[np.ndarray]) -> float:
+    """How much the start of a staff (24 rows of cells) looks like a clef: 1 exactly, 0 not at all."""
+    best = 0.0
+    padded = np.pad(start, ((1, 1), (0, 0)), mode="edge")
+    for down in range(3):
+        for x in range(start.shape[1] - 11):
+            here = padded[down:down + 24, x:x + 12]
+            here = here - here.mean(axis=1, keepdims=True)
+            size = max(float(np.sqrt((here * here).sum())), CLEF_INK)
+            best = max(best, *(float((here * s).sum()) / size for s in shapes))
+    return best
+
+
+def _clefs_at_left(gray: np.ndarray, layout: PageLayout) -> float:
+    """Above 0 when the lines of music start with their clefs at the left, below 0 on a page standing on its head."""
+    from PIL import Image
+
+    mask = ink_mask(gray) * np.uint8(255)
+    h, w = mask.shape
+    shapes = _shapes()
+    score = 0.0
+    for s in layout.systems[:12]:
+        space = s.space * h
+        left, right, n = round(s.left * w), round(s.right * w), round(space * 7)
+        for top in {round(s.top * h - space), round(s.bottom * h - 5 * space)}:  # its top staff and its bottom one
+            end = round(top + 6 * space)
+            if top < 0 or end > h or right - left < 2 * n:
+                continue
+            for sign, patch in ((1, mask[top:end, left:left + n]), (-1, np.rot90(mask[top:end, right - n:right], 2))):
+                cells = Image.fromarray(np.ascontiguousarray(patch)).resize((28, 24), Image.Resampling.BOX)
+                score += sign * _clef(np.asarray(cells, dtype=np.float32), shapes)
+    return score
+
+
+def page_layout(gray: np.ndarray, text: list[TextBit] | None = None) -> PageLayout:
+    """The lines of music on a page. When none show and the page is crooked, they are looked for once it is level."""
+    layout = analyze_page(gray, text or [])
+    if layout.systems:
+        return layout
+    angle = skew_degrees(ink_mask(gray))
+    if abs(angle) < 0.5:
+        return layout
+    from PIL import Image
+
+    level = Image.fromarray(gray).rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor=255)
+    found = analyze_page(np.ascontiguousarray(np.asarray(level)), text or [])
+    return found if found.systems else layout
+
+
+def turned(gray: np.ndarray, degrees: int) -> np.ndarray:
+    """The page turned anticlockwise by 90 or 270 degrees."""
+    return np.ascontiguousarray(np.rot90(gray, degrees // 90))
+
+
+def sideways(gray: np.ndarray) -> float | None:
+    """None for a page that stands upright or has no music. For a page lying on its side: above 0 when turning it 90
+    degrees anticlockwise puts it right, below 0 when 270 does. One page can be misjudged, so add up all the sideways
+    pages of a PDF. Only for a page on which no staff shows as it is."""
+    side = turned(gray, 90)
+    layout = page_layout(side)
+    return _clefs_at_left(side, layout) if len(layout.systems) >= 2 else None
+
+
 def contrast_and_blur(gray: np.ndarray) -> tuple[float, float, float]:
     """(contrast, blur, paper): paper's grey minus the ink's (0-255), how blurred the print is (0 sharp .. 1 smeared)
     and the paper's own grey. Blur is judged by the edges of the ink: on a sharp print the grey jumps from paper to
@@ -170,9 +328,12 @@ def page_text(page) -> list[TextBit]:
 def measure_page(gray: np.ndarray, page_h_pt: float, dpi: float | None, text: list[TextBit] | None = None) -> dict:
     """What one page (drawn in greys, `page_h_pt` points tall) shows. dpi: the scan's resolution, None if
     born-digital. `music` False when it has no staves (a title page, a blank page)."""
-    layout: PageLayout = analyze_page(gray, text or [])
+    layout: PageLayout = page_layout(gray, text)
     out: dict = {"music": bool(layout.systems)}
     if not layout.systems:
+        if sideways(gray) is not None:  # the converter turns it upright first, so it is judged that way
+            wide = page_h_pt * gray.shape[1] / gray.shape[0]
+            return {**measure_page(turned(gray, 90), wide, dpi), "sideways": True}
         return out
     spaces = sorted(s.space for s in layout.systems)
     space_pt = spaces[len(spaces) // 2] * page_h_pt
@@ -245,7 +406,7 @@ def reasons_for(pages: list[dict], dpi: float | None) -> tuple[list[str], bool]:
     bent = [i for i, p in music if p["skew"] >= CROOKED]
     if bent:
         worst = max(pages[i - 1]["skew"] for i in bent)
-        out.append(f"crooked scan on {_pages_text(bent)} ({worst:.1f} degrees)" + (": straighten it first" if worst >= VERY_CROOKED else ""))
+        out.append(f"crooked scan on {_pages_text(bent)} ({worst:.1f} degrees)" + (": scan it again straighter if you can" if worst >= VERY_CROOKED else ""))
     faint = [i for i, p in music if p["contrast"] < LOW_CONTRAST]
     if faint:
         out.append(f"faint or grey on {_pages_text(faint)}")
@@ -255,6 +416,9 @@ def reasons_for(pages: list[dict], dpi: float | None) -> tuple[list[str], bool]:
     staves = int(np.median([p["staves"] for _, p in music]))
     if staves >= 4:
         out.append(f"full score with {staves} staves a line (harder to read than a part)")
+    side = [i for i, p in music if p.get("sideways")]
+    if side:
+        out.append(f"{_pages_text(side)} {'lies' if len(side) == 1 else 'lie'} sideways and will be turned upright")
     empty = [i for i, p in enumerate(pages, start=1) if not p.get("music")]
     if empty and len(empty) < len(pages):
         out.append(f"{_pages_text(empty)} {'has' if len(empty) == 1 else 'have'} no music and will be left out")
@@ -371,7 +535,7 @@ def note_for(entry: dict) -> str:
 
 def read_results(lib: Library) -> dict:
     try:
-        data = json.loads((lib.root / REQUESTS / RESULTS).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / RESULTS).read_text(encoding="utf-8"))
         if data.get("format") == "lento-scan-check" and isinstance(data.get("files"), dict):
             if data.get("rules") != RULES:
                 data["files"] = {}
@@ -390,7 +554,7 @@ def write_results(lib: Library, data: dict, pdfs: list[Path] | None = None) -> N
         data["total"] = len(pdfs)
     counts = {g: sum(1 for e in files.values() if e.get("grade") == g) for g in ("good", "check", "poor")}
     data.update(rules=RULES, at=_now(), checked=len(files), grades=counts)
-    path = lib.root / REQUESTS / RESULTS
+    path = lib.data / REQUESTS / RESULTS
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
@@ -400,7 +564,7 @@ def write_results(lib: Library, data: dict, pdfs: list[Path] | None = None) -> N
 
 def read_weights(lib: Library) -> dict[str, float] | None:
     try:
-        data = json.loads((lib.root / REQUESTS / WEIGHTS).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / WEIGHTS).read_text(encoding="utf-8"))
         w = data.get("weights")
         if isinstance(w, dict) and all(isinstance(v, (int, float)) for v in w.values()):
             return {k: float(v) for k, v in w.items()}
@@ -531,7 +695,7 @@ def calibrate(lib: Library) -> dict:
         return summary
     w = fit(samples, old)
     summary.update(weights=w, matched_after=agree(w), saved=True)
-    path = lib.root / REQUESTS / WEIGHTS
+    path = lib.data / REQUESTS / WEIGHTS
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"at": _now(), **summary}, indent=1) + "\n", encoding="utf-8")
     data = read_results(lib)  # grades change with the weights: work them out again from the saved features

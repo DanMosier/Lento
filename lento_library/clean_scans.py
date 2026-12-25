@@ -1,7 +1,7 @@
 """Cleaned copies of poor scans, made while a PDF waits in the app's Import, so PDF review can show the original
 and the cleaned version side by side before you approve it.
 
-The cleaning is lento_convertpdf.cleanup's (straighten, black on white, sharpen, enlarge small print). The library's
+The cleaning is lento_convertpdf.cleanup's (turn upright, whiten, crop the margins, sharpen, enlarge small print). The library's
 PDF is never changed: the copy goes to <library>/_cleaned/<piece_id>/<pdf name>, a folder the index, the To file
 plan and the checks don't read. What was done is noted in requests/_cleaned.json, by <piece_id>/<pdf name>:
 
@@ -38,7 +38,7 @@ def key(pdf: Path) -> str:
 
 def read_results(lib: Library) -> dict:
     try:
-        data = json.loads((lib.root / REQUESTS / RESULTS).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / RESULTS).read_text(encoding="utf-8"))
         if data.get("format") == "lento-cleaned" and isinstance(data.get("files"), dict):
             return data
     except (OSError, ValueError, AttributeError):
@@ -48,7 +48,7 @@ def read_results(lib: Library) -> dict:
 
 def write_results(lib: Library, data: dict) -> None:
     data["at"] = _now()
-    path = lib.root / REQUESTS / RESULTS
+    path = lib.data / REQUESTS / RESULTS
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
@@ -99,9 +99,9 @@ def clean_one(lib: Library, pdf: Path) -> dict:
         plan = cleanup.plan(pdf)
         if not plan.needed:
             return entry
-        dest = lib.root / CLEANED / pdf.parent.name / pdf.name
+        dest = lib.data / CLEANED / pdf.parent.name / pdf.name
         cleanup.write_clean(pdf, dest, plan)
-        entry["file"] = dest.relative_to(lib.root).as_posix()
+        entry["file"] = lib.rel(dest)
         entry["note"] = plan.describe().removeprefix("cleaned before reading: ")
     except Exception as e:  # a broken PDF: noted, so it isn't tried again until it changes
         entry["error"] = str(e)[:200]
@@ -128,6 +128,6 @@ def clean(lib: Library, budget_s: float = 20.0, stop: Callable[[], bool] = lambd
         for k in [k for k in data["files"] if k not in alive]:  # filed elsewhere or deleted: forget, drop the copy
             old = data["files"].pop(k)
             if old.get("file"):
-                (lib.root / old["file"]).unlink(missing_ok=True)
+                lib.at(old["file"]).unlink(missing_ok=True)
         write_results(lib, data)
     return {"checked": done, "made": made, "left": max(0, len(todo) - done)}

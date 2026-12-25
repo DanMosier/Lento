@@ -1,5 +1,5 @@
 /** Exercises: pick a type and a key, open it in Practice (it draws and plays), or save its MusicXML. */
-import { expectNothingBlocking, openScreen, scoreReady, test, expect } from "./fixtures";
+import { expectNothingBlocking, listenToPage, openScreen, scoreReady, SOLO_XML, test, expect } from "./fixtures";
 
 test("a G-sharp harmonic minor scale opens in Practice and plays", async ({ page }) => {
   await openScreen(page, "exercises");
@@ -91,4 +91,57 @@ test("a three-octave scale and arpeggio opens in Practice", async ({ page }) => 
   await page.click("#ex-open");
   await scoreReady(page);
   expect(await page.locator("#sheet svg").count()).toBeGreaterThan(0);
+});
+
+test("the key drone sounds under an exercise, changes with the key and stops with playback", async ({ page }) => {
+  const heard = await listenToPage(page);
+  await openScreen(page, "exercises");
+  await page.selectOption("#ex-type", "scale2");
+  await page.selectOption("#ex-key", "major:all");
+  await page.check("#ex-drone");
+  await page.click("#ex-open");
+  await scoreReady(page);
+  await expect(page.locator("#key-drone")).toBeChecked();
+  // C major's bar of rest and then G major: in the rest only the drone sounds
+  await page.selectOption("#from", { value: "4" });
+  await page.uncheck("#count-in");
+  const near = async (hz: number) =>
+    expect.poll(async () => Math.abs(1200 * Math.log2(((await heard()) ?? 1) / hz)) % 1200, { timeout: 15_000, intervals: [100] }).toBeLessThan(15);
+  await page.click("#play");
+  await near(261.63);
+  await expect(page.locator("#key-drone-text")).toHaveText("Key drone (G)", { timeout: 15_000 });
+  await page.click("#play");
+  await expect.poll(heard).toBeNull();
+  // switched off while playing: that rest is silent
+  await page.uncheck("#key-drone");
+  await page.selectOption("#to", { value: "4" });
+  await page.check("#loop");
+  await page.click("#play");
+  await page.waitForTimeout(1000);
+  expect(await heard()).toBeNull();
+  await page.check("#key-drone");
+  await near(261.63);
+  await page.uncheck("#key-drone");
+  await expect.poll(heard).toBeNull();
+  await page.click("#play");
+});
+
+test("the key drone is offered for exercises only, and is silent while recording", async ({ page }) => {
+  const heard = await listenToPage(page);
+  await openScreen(page, "exercises");
+  await page.selectOption("#ex-type", "scale2");
+  await page.selectOption("#ex-key", "major:c");
+  await page.check("#ex-drone");
+  await page.click("#ex-open");
+  await scoreReady(page);
+  await page.uncheck("#count-in");
+  await page.click("#record");
+  await expect(page.locator("#status")).toContainText("drone is off");
+  await page.waitForTimeout(700);
+  expect(await heard()).toBeNull();
+  await page.click("#record");
+  await expect(page.locator("#record")).toHaveText("Record");
+  await page.setInputFiles("#score-file", { name: "solo.musicxml", mimeType: "application/xml", buffer: Buffer.from(SOLO_XML) });
+  await expect(page.locator("#title")).toHaveText("Test Piece");
+  await expect(page.locator("#key-drone-label")).toBeHidden();
 });
