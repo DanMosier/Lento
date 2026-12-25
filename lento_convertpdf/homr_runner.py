@@ -412,7 +412,7 @@ def run_homr(
 
         def attempt() -> tuple[int, str]:
             try:
-                extra = model_env(config)
+                extra = model_env(config) | ({"LENTO_PART_APART": "1"} if config.part_apart else {})
                 code, text = (_stream_in_homr_env(python, args, work, timeout, on_line, extra) if extra
                               else _stream_in_homr_env(python, args, work, timeout, on_line))
             except subprocess.TimeoutExpired as exc:
@@ -444,6 +444,8 @@ def run_homr(
         report = check_score(produced, trace, config.review_below)
         if trace and trace.get("model"):
             report.problems.append(f"read with homr retrained on your corrections ({trace['model']})")
+        if trace and trace.get("piano_only"):
+            report.problems.append("read the piano's staves only: the small solo line above them was found in some lines and missed in others")
         report.problems.extend(split)
         if not split:
             doubt = _doubtful_pairs(produced, pdf_path.stem)
