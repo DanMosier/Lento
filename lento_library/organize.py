@@ -429,7 +429,7 @@ def scan(lib: Library) -> list[Path]:
 def outside_inbox(lib: Library) -> bool:
     """True when organize-plan.csv still lists a file outside inbox/ (from a plan made before Import read only
     inbox/), so the watcher plans again and those rows drop out. Nothing is moved."""
-    return any(not r.get("source", "").startswith(f"{INBOX}/") for r in read_csv(lib.root / PLAN))
+    return any(not r.get("source", "").startswith(f"{INBOX}/") for r in read_csv(lib.data / PLAN))
 
 
 _KINDS_WITHOUT_COMPOSER = ("unknown", "exercises", "excerpts", "traditional")
@@ -611,13 +611,13 @@ def _plan_as_named(files: list[Path], old: dict[str, dict[str, str]], lib: Libra
     beside it, so the two stay one piece. The id is "<composer surname>_<title>", or "unknown_<title>"."""
     stated: dict[tuple[Path, str], str] = {}
     for p in files:
-        if p.relative_to(lib.root).as_posix() not in old:
+        if lib.rel(p) not in old:
             who = stated_composer(p)
             if who and _surname_of(who):
                 stated.setdefault((p.parent, p.stem.lower()), who)
     rows = []
     for p in files:
-        rel = p.relative_to(lib.root).as_posix()
+        rel = lib.rel(p)
         if rel in old:
             continue
         composer = stated.get((p.parent, p.stem.lower()), "")
@@ -643,7 +643,7 @@ def plan(lib: Library, fresh: bool = False, guess: bool = False) -> tuple[Path, 
     is already taken (the exact same piece_id, variant and file type), or a scan without a name. The note column
     says which; change action to "move" to file it. A name that is only similar to a piece already filed is fine:
     it is filed as usual."""
-    path = lib.root / PLAN
+    path = lib.data / PLAN
     if fresh:
         from lento_library import lookup
 
@@ -674,7 +674,7 @@ def _plan_guessed(lib: Library, old: dict[str, dict[str, str]], files: list[Path
     # share a piece_id. Read for new files only.
     inside: dict[tuple[Path, str], tuple[str, str]] = {}
     for p in files:
-        rel = p.relative_to(lib.root).as_posix()
+        rel = lib.rel(p)
         if rel in old or p.suffix.lower() not in (".mxl", ".musicxml", ".xml"):
             continue
         key = (p.parent, p.stem.lower())
@@ -685,7 +685,7 @@ def _plan_guessed(lib: Library, old: dict[str, dict[str, str]], files: list[Path
             inside[key] = (t, embedded_composer(p, known))
     for p in files:
         got = inside.get((p.parent, p.stem.lower()))
-        if not got or p.relative_to(lib.root).as_posix() in old:
+        if not got or lib.rel(p) in old:
             continue
         t, who = got
         nm = names[p]
@@ -712,7 +712,7 @@ def _plan_guessed(lib: Library, old: dict[str, dict[str, str]], files: list[Path
     rows: list[dict[str, str]] = []
     stems = {(p.parent, p.stem.lower(), p.suffix.lower()) for p in files}
     for p in files:
-        rel = p.relative_to(lib.root).as_posix()
+        rel = lib.rel(p)
         if rel in old:
             continue
         batch = batch_of(p.relative_to(lib.root).parts)
@@ -766,7 +766,7 @@ def _finish_plan(lib: Library, path: Path, old: dict[str, dict[str, str]], files
     rows: list[dict[str, str]] = []
     own = OnePerPiece(lib)
     for p in files:
-        rel = p.relative_to(lib.root).as_posix()
+        rel = lib.rel(p)
         if rel in old:
             if not old[rel].get("added"):
                 old[rel]["added"] = _added(p)
@@ -774,7 +774,7 @@ def _finish_plan(lib: Library, path: Path, old: dict[str, dict[str, str]], files
             own.keep(rel, old[rel]["piece_id"])
     stems = {(p.parent, p.stem.lower(), p.suffix.lower()) for p in files}
     for r in new:
-        p = lib.root / r["source"]
+        p = lib.at(r["source"])
         ext = p.suffix.lower()
         copy = re.match(r"^(.*?)\s*\(\d\)$", p.stem)
         if copy and (p.parent, copy.group(1).lower(), ext) in stems:
@@ -825,17 +825,17 @@ def unplanned_inbox(lib: Library) -> bool:
     found = [p for p in inbox.rglob("*") if p.is_file() and p.suffix.lower() in SCORE_EXT] if inbox.is_dir() else []
     if not found:
         return False
-    known = {r["source"] for r in read_csv(lib.root / PLAN)}
+    known = {r["source"] for r in read_csv(lib.data / PLAN)}
     # organize-log.csv doesn't count: a file still in inbox/ wasn't filed, even if one with the same path was before
     # (the same download dropped in again, or a folder of downloads made again with the same name)
-    return any(p.relative_to(lib.root).as_posix() not in known for p in found)
+    return any(lib.rel(p) not in known for p in found)
 
 
 def batches(lib: Library) -> dict[str, tuple[int, int]]:
     """Batch -> (files still to move, files moved)."""
-    moved = {r["source"] for r in read_csv(lib.root / LOG) if r.get("moved") == "yes"}
+    moved = {r["source"] for r in read_csv(lib.data / LOG) if r.get("moved") == "yes"}
     out: dict[str, tuple[int, int]] = {}
-    for r in read_csv(lib.root / PLAN):
+    for r in read_csv(lib.data / PLAN):
         if r["action"].strip().lower() != "move":
             continue
         todo, done = out.get(r["batch"], (0, 0))
@@ -846,15 +846,15 @@ def batches(lib: Library) -> dict[str, tuple[int, int]]:
 def apply(lib: Library, batch: str, rebuild: bool = True, only: set[str] | None = None) -> tuple[list[str], list[str]]:
     """Moves one batch, or only the rows of it in `only` (by source: the files ticked in the app). Returns (moved,
     problems). Checks every row first, so a bad id moves nothing."""
-    rows = [r for r in read_csv(lib.root / PLAN) if r["batch"] == batch and r["action"].strip().lower() == "move"
+    rows = [r for r in read_csv(lib.data / PLAN) if r["batch"] == batch and r["action"].strip().lower() == "move"
             and (only is None or r["source"] in only)]
     if not rows:
         raise ValueError(f"no files to move in batch '{batch}'{' among those ticked' if only is not None else ''} (see {PLAN})")
-    done = {r["source"] for r in read_csv(lib.root / LOG) if r.get("moved") == "yes"}
+    done = {r["source"] for r in read_csv(lib.data / LOG) if r.get("moved") == "yes"}
     problems, todo = [], []
     seen: set[Path] = set()
     for r in rows:
-        src = lib.root / r["source"]
+        src = lib.at(r["source"])
         if r["source"] in done and not src.is_file():  # filed already; one still there was put back in later
             continue
         pid, var = r["piece_id"].strip(), r["variant"].strip()
@@ -866,7 +866,7 @@ def apply(lib: Library, batch: str, rebuild: bool = True, only: set[str] | None 
         elif not src.is_file():
             problems.append(f"{r['source']}: not found")
         elif dest.exists() or dest in seen:
-            problems.append(f"{r['source']}: {dest.relative_to(lib.root).as_posix()} would be taken twice")
+            problems.append(f"{r['source']}: {lib.rel(dest)} would be taken twice")
         elif (kind := KINDS.get(dest.suffix)) and (scores_in(dest.parent).get(kind)
                                                   or any(d.parent == dest.parent and KINDS.get(d.suffix) == kind for d in seen)):
             problems.append(f"{r['source']}: {pid} has a {kind} already, and a piece holds one PDF and one MusicXML: "
@@ -876,20 +876,20 @@ def apply(lib: Library, batch: str, rebuild: bool = True, only: set[str] | None 
             todo.append((r, src, dest))
     if problems:
         return [], problems
-    log_new = not (lib.root / LOG).is_file()
+    log_new = not (lib.data / LOG).is_file()
     cat_rows = []
     moved = []
     today = datetime.date.today().isoformat()
     for r, src, dest in todo:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), dest)
-        entries = [{"batch": batch, "source": r["source"], "dest": dest.relative_to(lib.root).as_posix(), "moved": "yes"}]
+        entries = [{"batch": batch, "source": r["source"], "dest": lib.rel(dest), "moved": "yes"}]
         report = src.with_name(f"{src.stem}.quality.json")  # Lento_ConvertPDF's quality report travels with its file
         if report.is_file() and not dest.with_name(f"{dest.stem}.quality.json").exists():
             shutil.move(str(report), dest.with_name(f"{dest.stem}.quality.json"))
-            entries.append({"batch": batch, "source": report.relative_to(lib.root).as_posix(),
-                        "dest": dest.with_name(f"{dest.stem}.quality.json").relative_to(lib.root).as_posix(), "moved": "yes"})
-        moved.append(dest.relative_to(lib.root).as_posix())
+            entries.append({"batch": batch, "source": lib.rel(report),
+                        "dest": lib.rel(dest.with_name(f"{dest.stem}.quality.json")), "moved": "yes"})
+        moved.append(lib.rel(dest))
         if r["source"].startswith(f"{INBOX}/"):  # a collection made after splitting holds it as inbox:<path>
             lib.link_waiting(f"inbox:{r['source']}", r["piece_id"].strip())
         if dest.suffix == ".pdf":
@@ -898,7 +898,7 @@ def apply(lib: Library, batch: str, rebuild: bool = True, only: set[str] | None 
                        title=r.get("title", ""), source=r["source"], added=today)
             # no page count: reading every PDF would download the whole library from Drive
             cat_rows.append(row)
-        with (lib.root / LOG).open("a", newline="", encoding="utf-8-sig" if log_new else "utf-8") as f:
+        with (lib.data / LOG).open("a", newline="", encoding="utf-8-sig" if log_new else "utf-8") as f:
             w = csv.DictWriter(f, fieldnames=LOG_COLUMNS)  # after every move, so a crash leaves an exact record
             if log_new:
                 w.writeheader()
@@ -923,12 +923,12 @@ def apply(lib: Library, batch: str, rebuild: bool = True, only: set[str] | None 
 
 def undo(lib: Library, batch: str) -> list[str]:
     """Moves a batch's files back and drops their catalog rows. Returns what was put back."""
-    log = read_csv(lib.root / LOG)
+    log = read_csv(lib.data / LOG)
     back, names = [], set()
     for r in log:
         if r["batch"] != batch or r.get("moved") != "yes":
             continue
-        dest, src = lib.root / r["dest"], lib.root / r["source"]
+        dest, src = lib.at(r["dest"]), lib.at(r["source"])
         if dest.is_file() and not src.exists():
             src.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(dest), src)
@@ -940,11 +940,11 @@ def undo(lib: Library, batch: str) -> list[str]:
             gone = not dest.parent.is_dir() or not any(f.suffix.lower() in SCORE_EXT for f in dest.parent.iterdir())
             if r["source"].startswith(f"{INBOX}/") and gone:  # the piece is gone again: "Not filed yet" in its collection
                 lib.swap_in_lists(dest.parent.name, f"inbox:{r['source']}")
-    write_csv(lib.root / LOG, LOG_COLUMNS, log)
+    write_csv(lib.data / LOG, LOG_COLUMNS, log)
     if names and lib.catalog_path.is_file():
         rows = [r for r in lib.catalog() if r["file"] not in names]
         lib.write_catalog(rows)
-    if (lib.root / INDEX_NAME).exists() or lib.index_path().exists() or back:
+    if (lib.data / INDEX_NAME).exists() or lib.index_path().exists() or back:
         lib.write_index()
     return back
 
@@ -976,7 +976,7 @@ def _now() -> str:
 def edit_plan(lib: Library, edits: dict) -> tuple[int, list[str]]:
     """Writes the app's edits ({source: {field: value}}) into organize-plan.csv. Returns (rows changed, problems):
     a row that is gone (filed or deleted since) or a value that can't be right is left as it was and reported."""
-    path = lib.root / PLAN
+    path = lib.data / PLAN
     rows = read_csv(path)
     by_source = {r["source"]: r for r in rows}
     changed, problems = 0, []
@@ -1013,14 +1013,14 @@ def edit_plan(lib: Library, edits: dict) -> tuple[int, list[str]]:
 def filed_batches(lib: Library) -> list[dict]:
     """The batches that can be put back with undo: how many files each moved."""
     counts: dict[str, int] = {}
-    for r in read_csv(lib.root / LOG):
+    for r in read_csv(lib.data / LOG):
         if r.get("moved") == "yes" and not r["source"].endswith(".quality.json"):
             counts[r["batch"]] = counts.get(r["batch"], 0) + 1
     return [{"batch": b, "files": n} for b, n in sorted(counts.items())]
 
 
 def organize_requests(lib: Library) -> list[Path]:
-    d = lib.root / REQUESTS
+    d = lib.data / REQUESTS
     return sorted(d.glob(f"{ORG_PREFIX}*.json")) if d.is_dir() else []
 
 
@@ -1028,7 +1028,7 @@ RECENT_ANSWERS = 20
 
 
 def write_result(lib: Library, last: dict | None) -> None:
-    path = lib.root / REQUESTS / ORG_RESULT
+    path = lib.data / REQUESTS / ORG_RESULT
     data: dict = {"format": "lento-organize", "version": 1}
     try:
         data.update(json.loads(path.read_text(encoding="utf-8")))
@@ -1171,9 +1171,9 @@ def auto_file(lib: Library, settle_s: float = SETTLE_S, now: float | None = None
         return out
     if unplanned_inbox(lib):
         plan(lib)
-    path = lib.root / PLAN
+    path = lib.data / PLAN
     rows = read_csv(path)
-    done = {r["source"] for r in read_csv(lib.root / LOG) if r.get("moved") == "yes"}
+    done = {r["source"] for r in read_csv(lib.data / LOG) if r.get("moved") == "yes"}
     notes = _resolve(lib, rows)
     if notes:
         write_csv(path, PLAN_COLUMNS, rows)
@@ -1183,7 +1183,7 @@ def auto_file(lib: Library, settle_s: float = SETTLE_S, now: float | None = None
     for r in rows:
         if not is_inbox(r["batch"]) or r["action"].strip().lower() != "move":
             continue
-        src = lib.root / r["source"]
+        src = lib.at(r["source"])
         if r["source"] in done and not src.is_file():  # a file filed before and dropped in again is filed again
             continue
         try:

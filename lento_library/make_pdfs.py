@@ -395,7 +395,7 @@ def catalog_row(lib: Library, pdf: Path, by: str) -> None:
 
 def load_state(lib: Library) -> dict:
     try:
-        data = json.loads((lib.root / REQUESTS / STATE_FILE).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / STATE_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"files": {}}
     if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
@@ -404,7 +404,7 @@ def load_state(lib: Library) -> dict:
 
 
 def save_state(lib: Library, state: dict) -> None:
-    path = lib.root / REQUESTS / STATE_FILE
+    path = lib.data / REQUESTS / STATE_FILE
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")

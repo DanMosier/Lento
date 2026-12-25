@@ -229,7 +229,7 @@ def suggest(title: str, surname: str, sites: Sites, known: set[str] | None = Non
 
 def read_checks(lib: Library) -> dict:
     try:
-        data = json.loads((lib.root / CHECK_FILE).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / CHECK_FILE).read_text(encoding="utf-8"))
         if isinstance(data, dict) and isinstance(data.get("pieces"), dict):
             return data
     except (OSError, ValueError):
@@ -239,10 +239,10 @@ def read_checks(lib: Library) -> dict:
 
 def write_checks(lib: Library, data: dict) -> None:
     data["at"] = _now()
-    tmp = lib.root / (CHECK_FILE + ".tmp")
+    tmp = lib.data / (CHECK_FILE + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    tmp.replace(lib.root / CHECK_FILE)  # atomic, so Drive never syncs half of it
-    filelog.wrote(lib.root / CHECK_FILE, "online details checks of library pieces")
+    tmp.replace(lib.data / CHECK_FILE)  # atomic, so Drive never syncs half of it
+    filelog.wrote(lib.data / CHECK_FILE, "online details checks of library pieces")
 
 
 def is_locked(rows: list[dict[str, str]]) -> bool:
@@ -363,7 +363,7 @@ def _save_progress(lib: Library, data: dict, total: int, locked: int) -> None:
 # ---- requests from the app ----
 
 def requests(lib: Library) -> list[Path]:
-    d = lib.root / REQUESTS
+    d = lib.data / REQUESTS
     return sorted(d.glob(f"{REQ_PREFIX}*.json")) if d.is_dir() else []
 
 
@@ -480,7 +480,7 @@ def handle_requests(lib: Library) -> list[dict]:
     if any(r.get("rebuilt") for r in results):  # once per batch: each write rebuilds the whole index for Drive to upload
         lib.write_index()
     if results:
-        answers = lib.root / REQUESTS / ANSWERS
+        answers = lib.data / REQUESTS / ANSWERS
         try:
             old = json.loads(answers.read_text(encoding="utf-8")).get("recent", [])
         except (OSError, ValueError, AttributeError):

@@ -247,16 +247,16 @@ def find(title: str, surname: str, site: Imslp, known: set[str] | None = None) -
 
 def _cache(lib: Library) -> dict:
     try:
-        return json.loads((lib.root / CACHE).read_text(encoding="utf-8"))
+        return json.loads((lib.data / CACHE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
 
 def _save_cache(lib: Library, data: dict) -> None:
-    tmp = lib.root / (CACHE + ".tmp")
+    tmp = lib.data / (CACHE + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    tmp.replace(lib.root / CACHE)
-    filelog.wrote(lib.root / CACHE, "IMSLP lookups of new downloads, so they aren't looked up again")
+    tmp.replace(lib.data / CACHE)
+    filelog.wrote(lib.data / CACHE, "IMSLP lookups of new downloads, so they aren't looked up again")
 
 
 def lookup_plan(lib: Library, site: Imslp | None = None, budget_s: float | None = None, limit: int | None = None,
@@ -266,7 +266,7 @@ def lookup_plan(lib: Library, site: Imslp | None = None, budget_s: float | None 
     Returns counts: looked, renamed, maybe, left (still to look up), failed (no connection)."""
     from lento_library import organize as org
 
-    path = lib.root / org.PLAN
+    path = lib.data / org.PLAN
     rows = org.read_csv(path)
     cache = _cache(lib)
     done: dict = cache.setdefault("sources", {})
@@ -341,7 +341,7 @@ def mark_done(lib: Library, sources: list[str]) -> None:
 def forget(lib: Library) -> None:
     """Starts the lookups over (a fresh plan has new guesses for every file)."""
     try:
-        (lib.root / CACHE).unlink()
+        (lib.data / CACHE).unlink()
     except OSError:
         pass
 

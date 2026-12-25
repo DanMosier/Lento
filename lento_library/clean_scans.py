@@ -38,7 +38,7 @@ def key(pdf: Path) -> str:
 
 def read_results(lib: Library) -> dict:
     try:
-        data = json.loads((lib.root / REQUESTS / RESULTS).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / RESULTS).read_text(encoding="utf-8"))
         if data.get("format") == "lento-cleaned" and isinstance(data.get("files"), dict):
             return data
     except (OSError, ValueError, AttributeError):
@@ -48,7 +48,7 @@ def read_results(lib: Library) -> dict:
 
 def write_results(lib: Library, data: dict) -> None:
     data["at"] = _now()
-    path = lib.root / REQUESTS / RESULTS
+    path = lib.data / REQUESTS / RESULTS
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
@@ -99,9 +99,9 @@ def clean_one(lib: Library, pdf: Path) -> dict:
         plan = cleanup.plan(pdf)
         if not plan.needed:
             return entry
-        dest = lib.root / CLEANED / pdf.parent.name / pdf.name
+        dest = lib.data / CLEANED / pdf.parent.name / pdf.name
         cleanup.write_clean(pdf, dest, plan)
-        entry["file"] = dest.relative_to(lib.root).as_posix()
+        entry["file"] = lib.rel(dest)
         entry["note"] = plan.describe().removeprefix("cleaned before reading: ")
     except Exception as e:  # a broken PDF: noted, so it isn't tried again until it changes
         entry["error"] = str(e)[:200]
@@ -128,6 +128,6 @@ def clean(lib: Library, budget_s: float = 20.0, stop: Callable[[], bool] = lambd
         for k in [k for k in data["files"] if k not in alive]:  # filed elsewhere or deleted: forget, drop the copy
             old = data["files"].pop(k)
             if old.get("file"):
-                (lib.root / old["file"]).unlink(missing_ok=True)
+                lib.at(old["file"]).unlink(missing_ok=True)
         write_results(lib, data)
     return {"checked": done, "made": made, "left": max(0, len(todo) - done)}

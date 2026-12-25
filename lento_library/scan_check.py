@@ -371,7 +371,7 @@ def note_for(entry: dict) -> str:
 
 def read_results(lib: Library) -> dict:
     try:
-        data = json.loads((lib.root / REQUESTS / RESULTS).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / RESULTS).read_text(encoding="utf-8"))
         if data.get("format") == "lento-scan-check" and isinstance(data.get("files"), dict):
             if data.get("rules") != RULES:
                 data["files"] = {}
@@ -390,7 +390,7 @@ def write_results(lib: Library, data: dict, pdfs: list[Path] | None = None) -> N
         data["total"] = len(pdfs)
     counts = {g: sum(1 for e in files.values() if e.get("grade") == g) for g in ("good", "check", "poor")}
     data.update(rules=RULES, at=_now(), checked=len(files), grades=counts)
-    path = lib.root / REQUESTS / RESULTS
+    path = lib.data / REQUESTS / RESULTS
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
@@ -400,7 +400,7 @@ def write_results(lib: Library, data: dict, pdfs: list[Path] | None = None) -> N
 
 def read_weights(lib: Library) -> dict[str, float] | None:
     try:
-        data = json.loads((lib.root / REQUESTS / WEIGHTS).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / WEIGHTS).read_text(encoding="utf-8"))
         w = data.get("weights")
         if isinstance(w, dict) and all(isinstance(v, (int, float)) for v in w.values()):
             return {k: float(v) for k, v in w.items()}
@@ -531,7 +531,7 @@ def calibrate(lib: Library) -> dict:
         return summary
     w = fit(samples, old)
     summary.update(weights=w, matched_after=agree(w), saved=True)
-    path = lib.root / REQUESTS / WEIGHTS
+    path = lib.data / REQUESTS / WEIGHTS
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"at": _now(), **summary}, indent=1) + "\n", encoding="utf-8")
     data = read_results(lib)  # grades change with the weights: work them out again from the saved features

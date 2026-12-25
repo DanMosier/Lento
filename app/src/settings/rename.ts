@@ -77,7 +77,7 @@ async function send(step: RenameStep): Promise<void> {
     await lib.sendRequest(renameRequest(id), { id, step, asked: new Date().toISOString() });
     say(
       step === "plan"
-        ? `Asked your PC for the plan. Within a minute or two while it's on, ${RENAME_PLAN} in your library folder lists every new name and the pieces skipped (no composer or title). Nothing is renamed.`
+        ? `Asked your PC for the plan. Within a minute or two while it's on, ${RENAME_PLAN} in Lento App Data lists every new name and the pieces skipped (no composer or title). Nothing is renamed.`
         : step === "apply"
           ? "Asked your PC to rename. It saves a backup, renames the folders and files, updates setlists, reviews and the rest, and rebuilds the library list. Press Refresh in the Library afterwards."
           : "Asked your PC to put the old names back. Press Refresh in the Library afterwards.",

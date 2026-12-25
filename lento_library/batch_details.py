@@ -44,7 +44,7 @@ def _empty() -> dict:
 
 def read_state(lib: Library) -> dict:
     try:
-        data = json.loads((lib.root / STATE_FILE).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / STATE_FILE).read_text(encoding="utf-8"))
         if isinstance(data, dict) and isinstance(data.get("results"), dict) and isinstance(data.get("todo"), list):
             return data
     except (OSError, ValueError):
@@ -75,8 +75,8 @@ def _atomic(path: Path, text: str) -> None:
 
 def write_state(lib: Library, data: dict) -> None:
     data["at"] = cd._now()
-    _atomic(lib.root / STATE_FILE, json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
-    _atomic(lib.root / REQUESTS / PROGRESS, json.dumps(progress_of(data), ensure_ascii=False, indent=1) + "\n")
+    _atomic(lib.data / STATE_FILE, json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
+    _atomic(lib.data / REQUESTS / PROGRESS, json.dumps(progress_of(data), ensure_ascii=False, indent=1) + "\n")
 
 
 def _by_id(lib: Library) -> dict[str, list[dict[str, str]]]:
@@ -110,7 +110,7 @@ def pieces_for(lib: Library, which: str) -> list[str]:
 
 
 def requests(lib: Library) -> list[Path]:
-    d = lib.root / REQUESTS
+    d = lib.data / REQUESTS
     return sorted(d.glob(f"{REQ_PREFIX}*.json")) if d.is_dir() else []
 
 
@@ -163,7 +163,7 @@ def handle_requests(lib: Library) -> list[str]:
 
 def wanted(lib: Library) -> bool:
     try:
-        return (lib.root / STATE_FILE).is_file() and read_state(lib).get("state") == "running"
+        return (lib.data / STATE_FILE).is_file() and read_state(lib).get("state") == "running"
     except OSError:
         return False
 

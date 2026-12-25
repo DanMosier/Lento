@@ -77,7 +77,7 @@ def score_companions(xml: Path) -> list[Path]:
 def backup(lib: Library, reviews: list[Path], scores: list[Path] | None = None) -> Path:
     """A zip of what start-fresh changes, in requests/backups/, named by the time."""
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    out = lib.root / REQUESTS / BACKUPS / f"approvals-{stamp}.zip"
+    out = lib.data / REQUESTS / BACKUPS / f"approvals-{stamp}.zip"
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         seen = set()
@@ -85,10 +85,10 @@ def backup(lib: Library, reviews: list[Path], scores: list[Path] | None = None) 
             if p in seen:
                 continue
             seen.add(p)
-            z.write(p, p.relative_to(lib.root).as_posix())
+            z.write(p, lib.rel(p))
         for name in ("catalog.csv", DETAILS_FILE):
-            if (lib.root / name).is_file():
-                z.write(lib.root / name, name)
+            if (lib.data / name).is_file():
+                z.write(lib.data / name, name)
     return out
 
 
@@ -106,7 +106,7 @@ def start_fresh(lib: Library, verdicts: bool = True, locks: bool = True, musicxm
         out["message"] = "nothing to clear: no approvals, locks or converted MusicXML"
         return out
     zip_path = backup(lib, reviews, scores)
-    out["backup"] = zip_path.relative_to(lib.root).as_posix()
+    out["backup"] = lib.rel(zip_path)
     cleared = 0
     for p in reviews:
         try:
@@ -148,7 +148,7 @@ def restore(lib: Library, zip_path: Path) -> str:
     n = 0
     with zipfile.ZipFile(zip_path) as z:
         for name in z.namelist():
-            dest = (lib.root / name).resolve()
+            dest = lib.at(name).resolve()
             if lib.root.resolve() not in dest.parents:
                 continue  # never write outside the library
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -159,7 +159,7 @@ def restore(lib: Library, zip_path: Path) -> str:
 
 
 def requests(lib: Library) -> list[Path]:
-    d = lib.root / REQUESTS
+    d = lib.data / REQUESTS
     return sorted(d.glob(f"{REQ_PREFIX}*.json")) if d.is_dir() else []
 
 
@@ -188,7 +188,7 @@ def handle_requests(lib: Library) -> list[dict]:
             pass
         results.append(res)
     if results:
-        answers = lib.root / REQUESTS / ANSWERS
+        answers = lib.data / REQUESTS / ANSWERS
         try:
             old = json.loads(answers.read_text(encoding="utf-8")).get("recent", [])
         except (OSError, ValueError, AttributeError):

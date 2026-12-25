@@ -428,7 +428,7 @@ def strays_cmd(lib: Library, args: argparse.Namespace) -> int:
         print(f"{e['kind']:8} {e['piece']} ({len(e['files'])} files){flag}")
     c = data["counts"]
     print(f"{c['pieces']} stray pieces, {c['partly']} pieces with stray files, {c['records']} learning record folders, "
-          f"{c['files']} files; nothing moved. List: {lib.root / 'requests' / strays.PLAN_CSV}")
+          f"{c['files']} files; nothing moved. List: {lib.data / 'requests' / strays.PLAN_CSV}")
     return 0
 
 
@@ -447,7 +447,7 @@ def rejected_cmd(lib: Library, args: argparse.Namespace) -> int:
         print(f"{e['action']:5} {e['piece_id']}/{e['musicxml']} ({len(e['files'])} files)" + (f"  [{e['note']}]" if e["note"] else ""))
     n = {a: sum(1 for e in entries if e["action"] == a) for a in ("move", "wait", "skip")}
     print(f"{n['move']} to move, {n['wait']} waiting, {n['skip']} left alone; nothing moved. "
-          f"List: {lib.root / 'requests' / rejected.PLAN_CSV}")
+          f"List: {lib.data / 'requests' / rejected.PLAN_CSV}")
     return 0
 
 
@@ -601,7 +601,7 @@ def organize(lib: Library, step: str, batch: str | None, fresh: bool = False, gu
     if step == "lookup":
         from lento_library import lookup
 
-        if not (lib.root / org.PLAN).is_file():
+        if not (lib.data / org.PLAN).is_file():
             print("nothing planned: run lento-library organize plan")
             return 0
         print("looking the planned files up on IMSLP (about 3 s a file)...", flush=True)
@@ -827,7 +827,7 @@ def engine_args(lib: Library) -> list[str]:
     Nothing (the converter's own defaults: homr, cleanup on, no cross-check) when the file is missing or unreadable.
     Engine names are passed on as they are: a converter that doesn't know one yet skips it."""
     try:
-        data = json.loads((lib.root / CONVERT_SETTINGS).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / CONVERT_SETTINGS).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     if not isinstance(data, dict):
@@ -866,7 +866,7 @@ def learning_env(lib: Library) -> dict[str, str]:
 def secret_env(lib: Library) -> dict[str, str]:
     """Environment for the converter from lento-secrets.json: the Flat token, so it never shows on a command line."""
     try:
-        data = json.loads((lib.root / SECRETS).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / SECRETS).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     tok = data.get("flat_token") if isinstance(data, dict) else None

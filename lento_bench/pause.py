@@ -58,7 +58,7 @@ class PausePolicy:
         """A reason to stop even the page being read: you asked, or a game started."""
         if (self.bench / PAUSE_FILE).is_file():
             return "paused by you (lento-bench resume to go on)"
-        requests = self.library / "requests" if self.library else None
+        requests = _requests(self.library)
         if requests and (requests / DRIVE_PAUSE).is_file():
             return f"paused by you from the phone ({DRIVE_PAUSE} in requests/; delete it to go on)"
         if self.games:
@@ -78,7 +78,7 @@ class PausePolicy:
         urgent = self.urgent()
         if urgent:
             return urgent
-        requests = self.library / "requests" if self.library else None
+        requests = _requests(self.library)
         if self.watcher and requests and requests.is_dir() and any(requests.glob("convert__*.json")):
             return "the watcher has your conversions waiting"
         if self.hours and not in_hours(self.hours, datetime.datetime.now().hour):
@@ -88,6 +88,12 @@ class PausePolicy:
             if busy is not None and busy >= GPU_BUSY_PERCENT:
                 return f"something else is using the graphics card ({busy}%)"
         return None
+
+
+def _requests(library: Path | None) -> Path | None:
+    from lento_library.library import Library
+
+    return Library(library).data / "requests" if library else None
 
 
 def game_folders(bench: Path) -> list[str]:

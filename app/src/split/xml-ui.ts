@@ -88,7 +88,7 @@ function build() {
   const moveBox = el("input", { type: "checkbox", id: "sx-move" });
   const move = el(
     "label",
-    { className: "sp-move", htmlFor: "sx-move", hidden: true, title: "Your PC moves this MusicXML and the PDF it was made from to the Originals (pre-split) folder in your library, which Lento doesn't read. Nothing is deleted." },
+    { className: "sp-move", htmlFor: "sx-move", hidden: true, title: "Your PC moves this MusicXML and the PDF it was made from to the Originals (pre-split) folder in Lento App Data, which Lento doesn't read. Nothing is deleted." },
     moveBox,
     "Then move the original out of the library",
   );
