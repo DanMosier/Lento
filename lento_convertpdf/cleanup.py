@@ -23,6 +23,8 @@ FAINT_BELOW = 150  # contrast (paper minus ink) under this: stretched to black o
 GREY_PAPER = 215  # paper darker than this: whitened
 BLURRY_FROM = 0.55  # scan_check's blur (0 sharp .. 1 smeared)
 MAX_PAGES = 200
+BENT_FROM = 1.5  # degrees between the slants of a page's quarters: no one turn puts such a page right
+BANDS = 4
 
 
 @dataclass
@@ -33,6 +35,7 @@ class Plan:
     straighten: dict[int, float] = field(default_factory=dict)  # page index -> degrees to turn back
     levels: bool = False
     sharpen: bool = False
+    bent: list[int] = field(default_factory=list)  # page indexes left as they are: their lines slant by different amounts
 
     @property
     def needed(self) -> bool:
@@ -49,6 +52,8 @@ class Plan:
             done.append("sharpened")
         if self.enlarge > 1.01:
             done.append(f"enlarged {self.enlarge:.1f}x for small print")
+        if self.bent:
+            done.append(f"left page {', '.join(str(i + 1) for i in self.bent)} unstraightened (its lines slant unevenly)")
         return "cleaned before reading: " + ", ".join(done)
 
 
@@ -57,6 +62,23 @@ def _gray(page, dpi: float):
 
     arr = page.render(scale=dpi / 72, grayscale=True, fill_color=(255, 255, 255, 255)).to_numpy()
     return np.ascontiguousarray(arr[..., 0] if arr.ndim == 3 else arr, dtype=np.uint8)
+
+
+def slants(mask) -> list[float]:
+    """The slant of each quarter of the page, top to bottom, leaving out quarters with too little print to measure."""
+    from lento_library.scan_check import skew_degrees
+
+    h = mask.shape[0]
+    bands = [mask[h * k // BANDS: h * (k + 1) // BANDS] for k in range(BANDS)]
+    ink = [int(b.sum()) for b in bands]
+    return [skew_degrees(b) for b, n in zip(bands, ink) if n * 4 >= max(ink) > 0]
+
+
+def is_bent(mask) -> bool:
+    """Whether the lines slant by clearly different amounts, as on a page copied from a thick book. Turning the page
+    by its overall slant then tilts the lines that were level; homr follows each line's own slant by itself."""
+    found = slants(mask)
+    return bool(found) and max(found) - min(found) >= BENT_FROM
 
 
 def plan(pdf_path: Path) -> Plan:
@@ -84,9 +106,13 @@ def plan(pdf_path: Path) -> Plan:
                 music += 1
                 spaces = sorted(s.space for s in layout.systems)
                 spacings.append(spaces[len(spaces) // 2] * ph * READ_DPI / 72)
-                angle = skew_degrees(ink_mask(gray))
+                mask = ink_mask(gray)
+                angle = skew_degrees(mask)
                 if abs(angle) >= STRAIGHTEN_FROM:
-                    out.straighten[i] = angle
+                    if is_bent(mask):
+                        out.bent.append(i)
+                    else:
+                        out.straighten[i] = angle
                 contrast, blur, paper = contrast_and_blur(gray)
                 faint += contrast < FAINT_BELOW or paper < GREY_PAPER
                 sharpen += blur > BLURRY_FROM
