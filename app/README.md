@@ -82,6 +82,10 @@ harmonic minor or melodic minor):
 - **Galamian day:** about 100 bars of one-string scales, bowings, rhythms, accelerations, arpeggios, the other mode,
   chromatic and double stops, with Feuillard scale fingering.
 
+Tick **Play a drone on the key note in the background** (also in Practice's controls, for any exercise) and playback holds
+the key note under the exercise, C4 for C major, moving to each new key in the circle of fifths ones. It stays silent
+while Lento listens to you, unless **Play the part while recording** is on (use headphones).
+
 **Open in Practice** plays it, slows it down and checks your playing like any score; **Save MusicXML** downloads it, to
 keep in the Drive library. Nothing is downloaded to make it: `src/exercises/` writes the MusicXML in a few milliseconds.
 

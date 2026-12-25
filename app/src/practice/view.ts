@@ -63,7 +63,8 @@ function tpc(step: string, alter: number): number {
   return FIFTHS_ORDER.indexOf(step) - 1 + 7 * alter;
 }
 
-function fromTpc(t: number): { step: string; alter: number } {
+/** The note at a position on the line of fifths. */
+export function fromTpc(t: number): { step: string; alter: number } {
   const i = t + 1;
   return { step: FIFTHS_ORDER[((i % 7) + 7) % 7], alter: Math.floor(i / 7) };
 }
