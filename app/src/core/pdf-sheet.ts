@@ -71,6 +71,9 @@ export class PdfSheet {
   private withNotes = false;
   private reader: PageReader | null = null;
   private from: PdfSource | null = null;
+  private stale = new Set<number>(); // pages whose notes were edited and aren't drawn again yet
+  private picked: number | null = null; // the note chosen to edit
+  private ring: HTMLElement | null = null;
   private turn = 0; // bumped by each new version of the score, so a match of an earlier one can't replace it
 
   /**
@@ -106,6 +109,91 @@ export class PdfSheet {
     void this.find();
   }
 
+  /**
+   * A note on `page` was edited, with the bars as they were: only that page's notes are placed again. `at` is the edited
+   * note's place in the file and `more` how many notes the file now has more (or less) after it.
+   */
+  async renote(score: PdfScore, page: number, at: number, more: number): Promise<void> {
+    const { reader, notes } = this;
+    if (!reader || !notes) return this.rescore(score); // still being matched: that starts again with this score
+    this.score = score;
+    this.stale.add(page);
+    if (more) for (const on of notes) for (const s of [...on.spots, ...on.rests]) if (s.note > at) s.note += more;
+    const turn = ++this.turn;
+    const old = () => this.closed || turn !== this.turn;
+    try {
+      const fresh = await reader.renote(await scoreNotes(followed(score.doc).doc), [...this.stale], old);
+      if (old() || !fresh) return;
+      for (const [n, on] of fresh) {
+        notes[n - 1] = on;
+        this.box.children[n - 1]?.querySelector(".pdf-notes")?.remove();
+        if (this.withNotes) this.drawPage(n - 1);
+      }
+      this.stale.clear();
+      this.report();
+      this.pick(this.picked);
+    } catch (e) {
+      if (!old()) this.say(`Couldn't draw the edited notes: ${(e as Error).message}`);
+    }
+  }
+
+  /** Whether some bars couldn't be placed for certain. */
+  get unsure(): boolean {
+    return this.places.some((p) => !p?.sure);
+  }
+
+  /** Whether the notes are on the pages, so they can be edited. */
+  get hasNotes(): boolean {
+    return !!this.notes?.some((on) => on.spots.length || on.rests.length);
+  }
+
+  /** The note or rest nearest to a point on the screen, and its page, or null when none is close. */
+  noteUnder(clientX: number, clientY: number): { note: number; page: number } | null {
+    const p = this.pages?.at(clientX, clientY);
+    const on = p && this.notes?.[p.page - 1];
+    const page = p && (this.box.children[p.page - 1] as HTMLElement).getBoundingClientRect();
+    if (!on || !page) return null;
+    let best: { note: number; page: number } | null = null;
+    let near = Infinity;
+    for (const s of [...on.spots, ...on.rests]) {
+      const away = Math.hypot((s.x - p.x) * page.width, (s.y - p.y) * page.height);
+      if (away < near && away <= Math.max(22, s.size * page.width * 3)) [near, best] = [away, { note: s.note, page: p.page }];
+    }
+    return best;
+  }
+
+  /** The note drawn before or after one, in the file's order: along the same part. With null, the first one. */
+  noteBeside(note: number | null, step: 1 | -1): { note: number; page: number } | null {
+    let best: { note: number; page: number } | null = null;
+    this.notes?.forEach((on, i) => {
+      for (const s of [...on.spots, ...on.rests]) if ((note === null || (s.note - note) * step > 0) && (!best || (best.note - s.note) * step > 0)) best = { note: s.note, page: i + 1 };
+    });
+    return best;
+  }
+
+  /** Puts the ring around a note, or takes it away. A note that isn't drawn has none. With `show`, scrolls to it. */
+  pick(note: number | null, show = false): void {
+    this.picked = note;
+    this.ring?.remove();
+    if (note === null) return;
+    this.notes?.forEach((on, i) => {
+      const s = on.spots.find((q) => q.note === note) ?? on.rests.find((q) => q.note === note);
+      const page = this.box.children[i] as HTMLElement | undefined;
+      if (!s || !page) return;
+      this.ring ??= Object.assign(document.createElement("div"), { className: "pdf-pick" });
+      Object.assign(this.ring.style, { left: `${s.x * 100}%`, top: `${s.y * 100}%`, width: `${s.size * 440}%` });
+      page.append(this.ring);
+      const high = (s.size * page.clientWidth) / Math.max(1, page.clientHeight);
+      if (show) this.pages?.reveal({ page: i + 1, left: s.x - 4 * s.size, right: s.x + 4 * s.size, top: s.y - 5 * high, bottom: s.y + 5 * high });
+    });
+  }
+
+  /** How far apart two staff lines are on the screen, in pixels: whether a finger can hit a note. 0 when not known. */
+  get lineGap(): number {
+    const page = this.notes?.findIndex((on) => on.spots.length) ?? -1;
+    return page < 0 ? 0 : this.notes![page].spots[0].size * (this.box.children[page] as HTMLElement).clientWidth;
+  }
+
   private async find(): Promise<void> {
     const { reader, turn, from } = this;
     if (!reader || !from) return;
@@ -136,7 +224,9 @@ export class PdfSheet {
   private gotNotes(notes: PageNotes[]): void {
     this.notes = notes;
     this.box.querySelectorAll(".pdf-notes").forEach((n) => n.remove());
+    this.stale.clear();
     if (this.withNotes) this.drawNotes();
+    this.pick(this.picked);
   }
 
   private report(): void {
@@ -175,12 +265,15 @@ export class PdfSheet {
 
   private drawNotes(): void {
     if (!this.box.querySelector(".pdf-notes"))
-      this.notes?.forEach((on, i) => {
-        const page = this.box.children[i] as HTMLElement;
-        const [w, h] = page.style.aspectRatio.split("/").map(Number); // not measured: the pages may be out of sight just now
-        if (on.spots.length) page.append(noteDrawing(on, w / h));
-      });
+      this.notes?.forEach((_, i) => this.drawPage(i));
     this.report();
+  }
+
+  private drawPage(i: number): void {
+    const on = this.notes![i];
+    const page = this.box.children[i] as HTMLElement;
+    const [w, h] = page.style.aspectRatio.split("/").map(Number); // not measured: the pages may be out of sight just now
+    if (on.spots.length) page.append(noteDrawing(on, w / h));
   }
 
   /** Writes how far it is through a rest above the highlight ("" for nothing). */

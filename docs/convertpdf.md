@@ -250,6 +250,25 @@ numbers in the quality report are put back to the original PDF's, and the report
 area: pages ...". Clear crop (or ticking every section) reads the whole PDF again. A crop on a PDF that already has
 MusicXML applies when you Reconvert it.
 
+## Fixing single notes on the PDF
+
+In the Review window, press **Both** and then **Edit notes**. Tap a note (or rest) that the converter drew over the PDF; the
+page zooms in on a phone, and **‹ ›** step from note to note. Then:
+
+| Button | Key | What it does |
+| --- | --- | --- |
+| ▲ ▼ | ↑ ↓ (Shift: an octave) | Moves the note one line or space. Notes tied to it move too |
+| ♭ ♮ ♯ | - = + | Makes it flat, natural or sharp, also for later notes in the bar that follow it |
+| Note pictures, • | 7 to 2 (whole to 32nd), . | Changes its length, with its whole chord. What follows in the bar moves along |
+| Rest / Note | 0 | Makes the note a rest, or a rest a note |
+| Delete | Delete | Takes the note out. What follows in the bar moves up, so no gap is left |
+| Undo | Ctrl+Z | Takes back the last fix |
+| Done | Esc | Leaves editing. **Approve** then saves all fixes |
+
+The line above the buttons says how many beats the bar has, in yellow when that isn't what the time signature asks for.
+Missing notes and bars can't be added yet, and bars with no notes drawn over them can't be edited here. The fixes are
+saved like any other in Review, so they count as corrections homr can learn from ([homr-learning.md](homr-learning.md)).
+
 ## A full score and a separate part in one PDF
 
 Many cello and piano PDFs hold the full score (the piano with the cello line printed small above it) and then, or first,

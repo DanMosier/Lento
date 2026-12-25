@@ -5,8 +5,8 @@ import { matchAll, spotsOn, type Found } from "./match-all";
 import type { Bar, BarPlace } from "./match";
 import type { BarNotes } from "./score-notes";
 
-/** First every page in order, then the bars, then the notes of a page at a time. */
-export type Job = { page: number; rgba: ArrayBuffer; w: number; h: number } | { bars: Bar[]; notes: BarNotes } | { spots: number };
+/** First every page in order, then the bars, then the notes of a page at a time. `renote`: other notes in the same bars. */
+export type Job = { page: number; rgba: ArrayBuffer; w: number; h: number } | { bars: Bar[]; notes: BarNotes } | { spots: number } | { renote: BarNotes };
 
 const lines: Line[] = [];
 const strips: Strip[] = [];
@@ -20,7 +20,11 @@ function work(job: Job): unknown {
     }
     return null;
   }
-  if ("spots" in job) return found ? spotsOn(found, job.spots) : { spots: [], signs: "", lines: "" };
+  if ("spots" in job) return found ? spotsOn(found, job.spots) : { spots: [], rests: [], signs: "", lines: "" };
+  if ("renote" in job) {
+    if (found) found.notes = job.renote;
+    return null;
+  }
   const places: (BarPlace | null)[] = matchAll(job.bars, job.notes, lines, strips);
   found = { places, notes: job.notes, strips };
   return places;

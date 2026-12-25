@@ -155,7 +155,7 @@ screen. Features never import each other.
   what the MusicXML would print, `place-notes.ts` finds where its note heads are on the page, `draw-notes.ts` fits
   everything else to the print (stems, beams, rests, accidentals, slurs, ties, clefs, keys and times; the outlines in
   `glyphs.ts` are from the Bravura font, SIL Open Font License), and `note-overlay.ts` draws it over the page in the
-  chosen color. `read-bars.ts` keeps what it read of the pages, so a fix in the Review window is matched again at once.
+  chosen color. `read-bars.ts` keeps what it read of the pages, so a fix in the Review window is matched again at once, and after an edited note only its page is placed again (`renote`).
 - `src/play-live/` Play live (alpha), opened by **Play live (alpha)** on a score open in Practice. Like that one it is a
   copy of `src/practice/` on purpose, sharing only `core/`, with its own markup (`view.html`) and settings (`dom.ts`).
   What it adds: `video.ts` (the video panel: watching, tapping along, fixing a measure), `sync.ts` (the sums: the order
@@ -166,7 +166,7 @@ screen. Features never import each other.
   instructions an AI model reads) and `ai-panel.ts` (the Ask Claude box),
   `parts.ts` (the part picker: practise, show, and hear each part with its own volume), `wait.ts` (wait mode's judging), `trainer.ts` (the speed trainer's rules), `trainer-card.ts` (its results card), `marks.ts` and `marks-view.ts` (score marks), `layout.ts` (score size for the screen), `view.ts` (transpose and clef), `focus.ts` (the Hide controls mode), `recorder.ts`, `latency.ts` (headphone delay), `ui.ts`.
 - `src/library/` Library: browse and open scores. It hands a score to Practice with `requestOpenScore` from core.
-- `src/convert/` Import: queue PDFs for the PC's watcher and show its status; `review.ts` is the Review window (**Both** draws the MusicXML's notes over the PDF with `core/pdf-sheet.ts`),
+- `src/convert/` Import: queue PDFs for the PC's watcher and show its status; `review.ts` is the Review window (**Both** draws the MusicXML's notes over the PDF with `core/pdf-sheet.ts`; **Edit notes** there is `note-panel.ts`, the buttons and keys, and `note-edit.ts`, the changes to the MusicXML),
   and `review-play.ts` plays the score being reviewed (loaded only when Play is pressed).
 - `src/split/` the PDF splitter: `plan.ts` (cuts, pieces and file names, like `lento_convertpdf/pdf_splitter.py`),
   `pdf.ts` (pdf.js: page pictures, bookmarks, copying pages), `crop.ts` (cutting a page partway down), `detect.ts`
