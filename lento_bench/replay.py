@@ -6,7 +6,8 @@ Each reading is copied, the fix is applied to the copy, and the copy is scored a
 table gives each fix's strict F1, its gap to the readings as saved (with a 95% range by piece), and every page it
 made worse, so a fix can be judged in minutes instead of a night's run.
 
-Fixes: none, carry (tuplets.py as in the converter), carry+deduce (also where no 3 is printed nearby), deduce-only.
+Fixes: none, carry (tuplets.py as in the converter), carry+deduce (also where no 3 is printed nearby), deduce-only,
+meters (meters.py: time signature changes that were missed).
 """
 
 from __future__ import annotations
@@ -38,8 +39,15 @@ def _carry(deduce: bool, carry: bool = True) -> Callable[[Path], int]:
     return fix
 
 
+def _meters(xml: Path) -> int:
+    from lento_convertpdf import meters
+
+    return len(meters.fix_meters(xml))
+
+
 FIXES: dict[str, Callable[[Path], int] | None] = {
     "none": None, "carry": _carry(False), "carry+deduce": _carry(True), "deduce-only": _carry(True, carry=False),
+    "meters": _meters,
 }
 
 
