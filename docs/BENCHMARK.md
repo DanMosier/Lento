@@ -141,6 +141,21 @@ and the command that reads one PDF or page). For a quick local change without ed
 `engines.local.json` in `D:\Coding\omr-engines` with only the fields to override. Then
 `.\install-engines.ps1 <name>` and `lento-bench run --engines <name> homr-lento`.
 
+## The homr testbed
+
+`homr-testbed` is a second copy of homr for trying ideas, in its own folder (`D:\Coding\omr-engines\homr-testbed`).
+The converter never uses it, and a benchmark run includes it only when you name it. The idea in it now: homr finds the
+note heads on a page separately from reading the notes, so `lento_bench/homr_testbed.py` compares the two, reads the
+lines that disagree again from a slightly changed picture, and keeps the new reading only if it disagrees less. Three
+passes at most. `homr-testbed-1` is the same copy with one pass, so the two differ only in the repeats:
+
+```powershell
+.\install-engines.ps1 homr-testbed homr-testbed-1
+.\.venv\Scripts\python -m lento_bench.cli run --engines homr-testbed-1 homr-testbed homr-lento
+```
+
+Each page's log ends with how many lines were read again and how many got a better reading.
+
 ## When a new engine wins
 
 The rule from the plan: an engine becomes the default only if it beats homr-lento by at least 0.02 strict F1 on
