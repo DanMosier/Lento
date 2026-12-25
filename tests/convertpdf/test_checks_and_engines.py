@@ -170,38 +170,98 @@ def test_a_clean_pdf_is_read_as_it_is(tmp_path: Path) -> None:
     assert cleanup.prepare(pdf, tmp_path / "work") == (pdf, None)
 
 
-def test_a_crooked_small_print_scan_is_straightened_and_enlarged(tmp_path: Path) -> None:
-    page = np.asarray(Image.fromarray(staff_page(12)).rotate(1.2, resample=Image.Resampling.BICUBIC, fillcolor=255))
-    pdf = save(tmp_path / "a.pdf", page, dpi=300)
-    used, note = cleanup.prepare(pdf, tmp_path / "work")
-    assert used != pdf and used.is_file()
-    assert "straightened" in note and "enlarged" in note
+def draw(pdf: Path) -> np.ndarray:
     import pypdfium2 as pdfium
 
-    before, after = pdfium.PdfDocument(str(pdf)), pdfium.PdfDocument(str(used))
-    assert after[0].get_size()[0] > before[0].get_size()[0] * 1.2  # a bigger page: more pixels at 300 dpi
-    p = cleanup.plan(used)
-    assert not p.straighten  # straight now
-    assert pdf.read_bytes() == pdf.read_bytes()  # the library's PDF untouched (it was only read)
+    doc = pdfium.PdfDocument(str(pdf))
+    try:
+        return np.array(doc[0].render(scale=1, grayscale=True).to_pil().convert("L"))
+    finally:
+        doc.close()
 
 
-def fan_page() -> np.ndarray:
-    """Level lines at the top, slanting down the page, as on a copy from a thick book."""
-    w, h = 1700, 2200
-    page = np.full((h, w), 255, dtype=np.uint8)
-    x = np.arange(120, w - 120)
-    for s, slant in enumerate((0, 0, 0.5, 2, 3, 3, 3)):
-        for k in range(5):
-            y = (150 + s * 280 + k * 20 + (x - 120) * np.tan(np.radians(slant))).astype(int)
-            for thick in range(2):
-                page[y[y + thick < h] + thick, x[y + thick < h]] = 20
+def test_a_crooked_small_print_scan_is_whitened_and_enlarged_but_not_turned(tmp_path: Path) -> None:
+    from lento_library.scan_check import ink_mask, skew_degrees
+
+    page = np.asarray(Image.fromarray(staff_page(12)).rotate(1.2, resample=Image.Resampling.BICUBIC, fillcolor=255))
+    pdf = save(tmp_path / "a.pdf", page, dpi=300)
+    before = pdf.read_bytes()
+    used, note = cleanup.prepare(pdf, tmp_path / "work")
+    assert used != pdf and used.is_file()
+    assert "made the paper white" in note and "enlarged" in note
+    import pypdfium2 as pdfium
+
+    assert pdfium.PdfDocument(str(used))[0].get_size()[1] > pdfium.PdfDocument(str(pdf))[0].get_size()[1] * 1.2
+    was, now = skew_degrees(ink_mask(page)), skew_degrees(ink_mask(draw(used)))
+    assert was == pytest.approx(-1.25) and now == pytest.approx(was, abs=0.3)  # homr follows the slant by itself
+    assert pdf.read_bytes() == before  # the library's PDF untouched
+
+
+def test_a_shadowed_page_comes_out_white(tmp_path: Path) -> None:
+    shade = np.linspace(110, 240, 1700)  # dark towards the spine
+    page = (staff_page(24) / 255 * shade).astype(np.uint8)
+    used, note = cleanup.prepare(save(tmp_path / "a.pdf", page), tmp_path / "work")
+    assert "made the paper white" in note
+    out = draw(used)
+    assert np.percentile(out, 20) > 245 and out.min() < 100
+
+
+def test_wide_margins_are_cropped_and_room_is_left_for_names(tmp_path: Path) -> None:
+    solo, duet = staff_page(24), joined_page()
+    for page in (solo, duet):
+        page[:, :500] = 255  # the staves now start at 500 of 1700
+    for top in (200, 800, 1400):
+        duet[top:top + 300 + 4 * 24 + 2, 498:502] = 20
+        duet[top + 30:top + 60, 350:430] = 20  # a name beside it
+    solo[1100, 20:30] = 20  # a speck in the margin doesn't count
+    p, d = (cleanup.plan(save(tmp_path / f"{n}.pdf", g)) for n, g in (("solo", solo), ("duet", duet)))
+    assert p.crop[0][0] == pytest.approx(500 / 1700 - 40 / 1200, abs=0.01)
+    assert p.crop[0][1] == pytest.approx(1580 / 1700 + 40 / 1200, abs=0.01)
+    assert d.crop[0][0] < p.crop[0][0] - 0.05
+    assert not p.needed  # margins alone are no reason to redraw a clean PDF
+
+
+def clef_page() -> np.ndarray:
+    """Staves that each start with a bass clef, with a few notes."""
+    from lento_library.scan_check import CLEFS
+
+    page = staff_page(24)
+    clef = np.array([[c == "#" for c in row] for row in CLEFS["bass"].split()]).repeat(6, 0).repeat(6, 1)
+    for s in range(6):
+        y0 = 200 + s * 300
+        page[y0 - 24:y0 - 24 + clef.shape[0], 135:135 + clef.shape[1]][clef] = 20
+        for k in range(8):
+            y, x = y0 + (s * 5 + k * 7) % 9 * 12, 330 + k * 150
+            page[y - 10:y + 10, x:x + 26] = 20
+            page[y:y + 80, x:x + 3] = 20
     return page
 
 
-def test_a_page_whose_lines_slant_unevenly_is_not_turned(tmp_path: Path) -> None:
-    p = cleanup.plan(save(tmp_path / "a.pdf", fan_page()))
-    assert p.bent == [0] and not p.straighten
-    assert "left page 1 unstraightened" in cleanup.Plan(levels=True, bent=[0]).describe()
+@pytest.mark.parametrize("lying, turn", [(1, 270), (3, 90)])
+def test_a_sideways_page_is_turned_upright(tmp_path: Path, lying: int, turn: int) -> None:
+    page = clef_page()
+    pdf = save(tmp_path / "a.pdf", np.ascontiguousarray(np.rot90(page, lying)))
+    assert cleanup.plan(pdf).turn == {0: turn}
+    used, note = cleanup.prepare(pdf, tmp_path / "work")
+    assert "turned sideways page 1 upright" in note
+    out = draw(used)
+    assert layout_check.staves_on_pages(used) == [6] and layout_check.staves_on_pages(pdf) == [0]
+    small = np.asarray(Image.fromarray(page).resize(out.shape[::-1], Image.Resampling.BOX), dtype=float)
+    assert np.corrcoef(small.ravel(), out.ravel())[0, 1] > np.corrcoef(small[::-1, ::-1].ravel(), out.ravel())[0, 1] + 0.05
+
+
+def test_upright_and_empty_pages_are_not_turned(tmp_path: Path) -> None:
+    assert not cleanup.plan(save(tmp_path / "a.pdf", clef_page())).turn
+    assert not cleanup.plan(save(tmp_path / "b.pdf", np.full((2200, 1700), 255, dtype=np.uint8))).turn
+
+
+def test_the_grade_says_a_page_lies_sideways(tmp_path: Path) -> None:
+    from lento_library.scan_check import check_pdf
+
+    up = check_pdf(save(tmp_path / "a.pdf", clef_page()))
+    side = check_pdf(save(tmp_path / "b.pdf", np.ascontiguousarray(np.rot90(clef_page()))))
+    assert any("sideways" in r for r in side["reasons"]) and not any("sideways" in r for r in up["reasons"])
+    assert side["music_pages"] == 1 and side["spacing"] == pytest.approx(up["spacing"], abs=0.5)
 
 
 def test_cleanup_off_never_touches_it(tmp_path: Path) -> None:

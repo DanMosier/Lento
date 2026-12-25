@@ -236,10 +236,10 @@ Adding an engine later: its runner here, its name in `VALID_ENGINES` (`models.py
 ## Cleanup, cross-check and the missing-line check
 
 - **Cleanup** (on by default; Settings › Clean poor scans first, or `--cleanup off`): before a poor scan is read, a
-  cleaned copy is made in a temporary folder: enlarged when the print is small, straightened when it is crooked,
-  darkened when it is faint, sharpened when it is blurry. The original PDF is never changed. Review says what was done.
-  A page whose lines slant by different amounts (a copy from a thick book) isn't straightened: one turn for the whole
-  page would tilt the lines that were level.
+  cleaned copy is made in a temporary folder. Pages lying sideways are turned upright (told by the clefs, which stand
+  at the left), grey, shadowed or crooked pages get white paper, empty side margins are cropped so the music is drawn
+  larger, small print is enlarged and blurry print sharpened. The original PDF is never changed. Review says what was
+  done. Crooked pages are not straightened: homr follows each line's own slant.
 - **Lines kept apart**: when no two staves anywhere in the PDF are joined by a line at the left, it is a part for one
   instrument, and homr isn't allowed to read two of its lines as instruments playing together. Review says when it
   tried to.
