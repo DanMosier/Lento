@@ -329,6 +329,16 @@ def _carry_tuplets(produced: Path) -> int:
         return 0
 
 
+def _missed_meters(produced: Path) -> list[tuple[int, tuple[int, int]]]:
+    """Time signature changes homr missed (meters.py). Never stops a conversion."""
+    from . import meters
+
+    try:
+        return meters.apply_if_enabled(produced)
+    except Exception:  # noqa: BLE001 - a reading that this can't handle is kept as homr wrote it
+        return []
+
+
 def _learned_fixes(produced: Path, rules: str) -> list[dict]:
     """Put right mistakes homr keeps making (learned_fixes.py). Never stops a conversion: a fix that fails is skipped."""
     from . import learned_fixes
@@ -440,6 +450,9 @@ def run_homr(
         split = _split_pairs(produced, trace)
         expand_multirests(produced)
         carried = _carry_tuplets(produced)
+        meters = _missed_meters(produced)
+        if meters:
+            carried += _carry_tuplets(produced)  # bars that were judged by the wrong time signature before
         parts = check_output(produced)
         fixed = _learned_fixes(produced, config.learned_fixes)
         report = check_score(produced, trace, config.review_below)
@@ -457,6 +470,9 @@ def run_homr(
                     report.level = "review"
         if carried:
             report.problems.append(f"carried unmarked triplets on in {carried} bar{'s' if carried != 1 else ''}")
+        if meters:
+            report.problems.append("put back missed time signatures: "
+                                   + ", ".join(f"{beats}/{beat_type} from m. {bar}" for bar, (beats, beat_type) in meters))
         if fixed:
             report.learned_fixes = fixed
             report.problems.append("fixed homr's usual mistakes: " + "; ".join(f["text"] for f in fixed))
