@@ -44,7 +44,7 @@ def _now() -> str:
 
 
 def path(lib: Library) -> Path:
-    return lib.root / REQUESTS / FILE
+    return lib.data / REQUESTS / FILE
 
 
 def token_of(lib: Library) -> str:
@@ -159,7 +159,7 @@ def summary(lib: Library) -> dict | None:
 
 
 def retry_requests(lib: Library) -> list[Path]:
-    d = lib.root / REQUESTS
+    d = lib.data / REQUESTS
     return sorted(d.glob(f"{RETRY_PREFIX}*.json")) if d.is_dir() else []
 
 

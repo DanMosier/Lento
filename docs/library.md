@@ -26,6 +26,21 @@ Lento Library/                      the folder you connect in the app
       bach_cello-suite-1-prelude_bwv1007__barenreiter.marks.json      your fingerings, bowings and notes (made by the app)
 ```
 
+### Lento App Data
+
+To keep the library folder down to the music, Lento's own files live in a folder of their own, `Lento App Data`:
+`library.json`, `catalog.csv`, the other `.json` and `.csv` files, `requests/`, `_cleaned/`, `corrections/`,
+`Deleted (recoverable)/`, `Originals (pre-split)/` and `Lento Example Pieces/`. Wherever this page or a record names
+one of them, it is in there. `pieces/`, `inbox/`, `Practice log/` and the Cello Master Repertoire List stay outside.
+
+A library from before 2026-12-25 is moved by the watcher (`lento_library/app_data.py`), once, after an updated app has
+opened the library (it leaves `requests/_app_data.json`). The watcher's lanes stop for it, the conversion after the
+PDF it is on. If a file is in use, everything goes back and it is tried again 15 minutes later; the log says so. An app
+that hasn't updated yet may still leave a file in the old place: the watcher carries it over within a minute, and keeps
+it in `Lento App Data/Older copies` when there is already one of that name. (`Lento app data` in My Drive is something
+else: the copy of `library.json` the PC uploads itself.)
+
+
 - **piece_id** (the folder name): `composer_short-title[_catalog]`, lowercase, hyphens inside a part,
   e.g. `saint-saens_the-swan`, `faure_elegie_op24`. The practice list uses the same id.
 - **Readable names** (optional, `lento-library rename` or Settings › Readable names): the folder becomes

@@ -99,7 +99,7 @@ class Status:
 
             self.path = lanes.state_path(lane)
         else:
-            self.path = lib.root / REQUESTS / STATUS
+            self.path = lib.data / REQUESTS / STATUS
         self.lib = lib
         self.on_save = on_save  # the tray icon, fed the same data as the file
         self.file_every = 0.0  # the launcher: at least this long between writes of the file, for Drive for Desktop
@@ -119,7 +119,7 @@ class Status:
         except (OSError, ValueError, AttributeError):
             if lane == "convert":  # the first run in lanes: the conversions' results so far come along
                 try:
-                    old = json.loads((lib.root / REQUESTS / STATUS).read_text(encoding="utf-8"))
+                    old = json.loads((lib.data / REQUESTS / STATUS).read_text(encoding="utf-8"))
                     self.data["results"] = [r for r in old.get("results", []) if isinstance(r, dict) and r.get("pdf", "").endswith(".pdf")][-KEEP_RESULTS:]
                 except (OSError, ValueError, AttributeError):
                     pass
@@ -188,7 +188,7 @@ class Status:
         counts: dict[str, int] = {}
         convert: list[str] = []
         try:
-            for p in (self.lib.root / REQUESTS).iterdir():
+            for p in (self.lib.data / REQUESTS).iterdir():
                 n = p.name
                 if not n.endswith(".json") or "__" not in n:
                     continue
@@ -427,7 +427,7 @@ RESTART_FILE = "_restart.json"  # written by the app's Settings > Your PC > Rest
 def restart_asked(lib: Library, since: float) -> bool:
     """The app asked this watcher to restart (requests/_restart.json). The request is removed either way; one asked
     before this watcher started (an old copy Google Drive brought back) doesn't count, so it can't restart in a loop."""
-    f = lib.root / REQUESTS / RESTART_FILE
+    f = lib.data / REQUESTS / RESTART_FILE
     if not f.is_file():
         return False
     try:
@@ -481,7 +481,7 @@ TIMED_INDEX_EVERY = 1800.0  # and at least this often if anything else changed m
 def rebuild_asked(lib: Library, clock: Callable[[], float] = time.time) -> float | None:
     """The app asked for library.json to be rebuilt now (requests/_rebuild.json): seconds since it asked (0 if it
     can't say), or None if it didn't. The request is removed."""
-    f = lib.root / REQUESTS / REBUILD_FILE
+    f = lib.data / REQUESTS / REBUILD_FILE
     if not f.is_file():
         return None
     try:
@@ -616,12 +616,12 @@ def wait_for_library(lib: Library, stop: threading.Event | None = None, on_statu
     """Waits until the library folder is there. Google Drive for Desktop mounts G: a while after sign-in (or only
     once it is opened) and unmounts it when it quits, so the watcher may start before its folder exists.
     Returns False if `stop` was set while waiting."""
-    if lib.root.is_dir():
+    if lib.there():
         return True
     print(f"waiting for the library folder {lib.root} (is Google Drive running?)", flush=True)
     if on_status:
         on_status({"state": "waiting", "root": str(lib.root)})
-    while not lib.root.is_dir():
+    while not lib.there():
         if stop is not None:
             if stop.wait(WAIT_CHECK):
                 return False
@@ -1261,7 +1261,9 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     except KeyboardInterrupt:
         return 0
     if log:
-        open_log(log)
+        from lento_library import app_data
+
+        open_log(app_data.log_file(lib, log))
     elif lane is None and sys.stdout is not None and sys.stdout.isatty() and not isinstance(sys.stdout, LiveConsole):
         sys.stdout = LiveConsole(sys.stdout)  # a console window: the ready line updates in place
     was_lane, LANE = LANE, lane
@@ -1468,11 +1470,11 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
     from lento_library import filelog
 
     filelog.start(lib.root)
-    print(f"watching {lib.root / REQUESTS} every {interval:g} s (Ctrl+C to stop), process {os.getpid()}"
+    print(f"watching {lib.data / REQUESTS} every {interval:g} s (Ctrl+C to stop), process {os.getpid()}"
           + (f": the {lanes.LABELS[lane]} lane" if lane else ""), flush=True)
     try:
         while True:
-            if not lib.root.is_dir():  # Google Drive quit: wait for it to come back
+            if not lib.there():  # Google Drive quit: wait for it to come back
                 if not wait_for_library(lib, stop, on_status):
                     break
             if not once and restarter.check():
@@ -1670,11 +1672,11 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
             if mine("import") and not told_organize:
                 told_organize = True  # the app's Undo list, before any request has been made
                 try:
-                    if (lib.root / organize.PLAN).is_file() or (lib.root / organize.LOG).is_file():
+                    if (lib.data / organize.PLAN).is_file() or (lib.data / organize.LOG).is_file():
                         organize.write_result(lib, None)
                 except OSError as e:
                     print(f"couldn't write {organize.ORG_RESULT}: {e}", flush=True)
-            if lane == "import" and time.monotonic() >= next_lookup and (lib.root / organize.PLAN).is_file():
+            if lane == "import" and time.monotonic() >= next_lookup and (lib.data / organize.PLAN).is_file():
                 with status.doing("lookup"):  # new downloads looked up online: a short budget, then the rest
                     next_lookup = lookup_newfiles(lib)
             scan_left = False
@@ -1731,7 +1733,7 @@ def run(lib: Library, cmd: list[str], gpu: str, interval: float = 30, once: bool
                 t = time.monotonic()
                 due = [name for name, when, ok in (
                     # new downloads first (in lanes the import lane looks them up)
-                    ("lookup", next_lookup, lane is None and (lib.root / organize.PLAN).is_file()),
+                    ("lookup", next_lookup, lane is None and (lib.data / organize.PLAN).is_file()),
                     ("details", next_details, True),
                     ("scan_check", next_scan_check, True),
                     ("split_auto", next_split_auto, True),
@@ -1864,7 +1866,7 @@ def run_with_tray(lib: Library, cmd: list[str], gpu: str, interval: float = 30, 
         print("no tray icon (pystray isn't installed): watching without one", flush=True)
         return run(lib, cmd, gpu, interval, musescore=musescore, log=log, auto_update=auto_update)
     stop = threading.Event()
-    icon = tray.Tray(lib.root, log or tray.log_path(lib.root), stop.set)
+    icon = tray.Tray(lib.root, log or tray.log_path(lib), stop.set)
     code = [0]
 
     def work() -> None:
@@ -1886,7 +1888,7 @@ def install(root: Path, interval: float = 30, tray: bool = True, auto_update: bo
     <library>/requests/_watch.log."""
     exe = Path(sys.executable)
     pyw = exe.with_name("pythonw.exe") if exe.with_name("pythonw.exe").exists() else exe
-    log = root.resolve() / REQUESTS / "_watch.log"
+    log = Library(root.resolve()).data / REQUESTS / "_watch.log"
     flag = (" --tray" if tray else "") + (" --auto-update" if auto_update else "")
     # Python opens the log itself once the library folder is there: at sign-in Google Drive may not have mounted
     # G: yet, and a shell redirect into a missing folder would stop the watcher before it starts

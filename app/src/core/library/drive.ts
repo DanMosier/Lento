@@ -61,6 +61,17 @@ export class Drive {
     }
   }
 
+  /** The folder that holds folder `id`, when `id` is called `name`; else null. */
+  async parentIf(id: string, name: string): Promise<string | null> {
+    const url = `${API}/${encodeURIComponent(id)}?${new URLSearchParams({ fields: "name,parents", supportsAllDrives: "true" })}`;
+    try {
+      const f = (await (await this.request(url)).json()) as { name?: string; parents?: string[] };
+      return f.name === name ? (f.parents?.[0] ?? null) : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Files called `name` anywhere in the user's Drive (not in the bin), newest first, with their folders. */
   async find(name: string): Promise<(DriveFile & { parents?: string[] })[]> {
     const q = `name = '${quote(name)}' and trashed = false and mimeType != 'application/vnd.google-apps.folder'`;

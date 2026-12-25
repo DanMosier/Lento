@@ -399,7 +399,7 @@ def build_corrections_heldout(root: Path, have: dict[str, Item], log: Callable[[
         if not held_out(rec["piece"]):
             continue
         stem = Path(rec["score"]).stem
-        corrected = lib.root / "corrections" / rec["piece"] / f"{stem}.corrected.musicxml"
+        corrected = lib.data / "corrections" / rec["piece"] / f"{stem}.corrected.musicxml"
         if corrected.is_file() and _add(root, have, "corrections-heldout", f"{rec['piece']}-{stem}",
                                         lib.root / rec["pdf"], corrected, ["real-scan"], log):
             n += 1

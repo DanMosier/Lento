@@ -348,7 +348,7 @@ def stamp(path: Path) -> list[int]:
 
 def load_state(lib: Library) -> dict:
     try:
-        data = json.loads((lib.root / REQUESTS / STATE_FILE).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / STATE_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
     if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
@@ -358,7 +358,7 @@ def load_state(lib: Library) -> dict:
 
 
 def save_state(lib: Library, state: dict) -> None:
-    d = lib.root / REQUESTS
+    d = lib.data / REQUESTS
     d.mkdir(parents=True, exist_ok=True)
     tmp = d / (STATE_FILE + ".tmp")
     tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

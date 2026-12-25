@@ -3,6 +3,9 @@
 Layout (see docs/library.md):
 
     <root>/
+      pieces/, inbox/   the music (below)
+      Lento App Data/   everything else below, once app_data.py has moved it there (Library.data); before that, and
+                        in a library no app has asked to tidy, those files are in <root> itself
       library.json      generated index the app reads (do not edit by hand)
       catalog.csv       one row per PDF: titles, editions, technique tags
       tags.md           allowed technique tags
@@ -66,8 +69,25 @@ REQUESTS = "requests"
 CHECKS_FILE = "_checks.json"  # in requests/: which version of the converter's checks the library's scores went through
 SIZES_FILE = "_sizes.json"  # in requests/: each score's instrument and bar counts, so library.json is rebuilt without re-reading them
 DISCOVERED_FILE = "_discovered.json"  # in requests/: when the library first found each score file (see Discovered)
+APP_DATA = "Lento App Data"  # <library>/Lento App Data/: Lento's own files and folders, out of the way (app_data.py)
+# what goes in it, besides loose files; pieces/, inbox/ and Practice log/ stay in the library folder for the player
+APP_FOLDERS = (REQUESTS, CLEANED, CORRECTIONS, "Deleted (recoverable)", "Originals (pre-split)", "Lento Example Pieces")
+OWN_FOLDERS = ("pieces", "inbox", "Practice log")
+APP_DATA_MARK = "app-data-moved.json"  # in this PC's own Lento folder: which library folder was moved
 FORMAT = "lento-library"
 VERSION = 1
+
+
+def app_data_marked(root: Path) -> bool:
+    """This PC has moved this library's files into Lento App Data, so they aren't in the library folder even while
+    Google Drive hasn't shown the new folder yet."""
+    from lento_library import drive_index
+
+    try:
+        data = json.loads((drive_index.app_dir() / APP_DATA_MARK).read_text(encoding="utf-8"))
+        return os.path.normcase(data["root"]) == os.path.normcase(str(root))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 @dataclass
@@ -80,11 +100,47 @@ class Library:
     def __init__(self, root: Path | str):
         self.root = Path(root)
         self.pieces = self.root / "pieces"
-        self.catalog_path = self.root / "catalog.csv"
-        self.tags_path = self.root / "tags.md"
+        self._in_app_data = app_data_marked(self.root)
         # the watcher's Status.noting: "updating library.json" in the status while it rebuilds
         self.index_note: Callable[[str], contextlib.AbstractContextManager] | None = None
         self.index_to: Callable[[str], None] | None = None  # a watcher lane other than edit: asks the edit lane to rebuild instead (lanes.py)
+
+    # ---- where things are ----
+
+    @property
+    def data(self) -> Path:
+        """The folder of Lento's own files (catalog.csv, library.json, requests/, _cleaned/...): "Lento App Data" once
+        they have been moved there (app_data.py), else the library folder itself."""
+        if not self._in_app_data:
+            self._in_app_data = (self.root / APP_DATA).is_dir()
+        return self.root / APP_DATA if self._in_app_data else self.root
+
+    @property
+    def catalog_path(self) -> Path:
+        return self.data / "catalog.csv"
+
+    @property
+    def tags_path(self) -> Path:
+        return self.data / "tags.md"
+
+    def there(self) -> bool:
+        """The library folder can be used: Google Drive has mounted it, with "Lento App Data" if this PC moved
+        Lento's files there (else an empty catalog would be started beside pieces/)."""
+        return self.data.is_dir()
+
+    def at(self, name: str) -> Path:
+        """Where a path kept in Lento's records is now. Records name Lento's own files as if they were in the library
+        folder ("_cleaned/x/y.pdf", "catalog.csv"), so those written before the move to Lento App Data still hold."""
+        parts = [p for p in name.replace("\\", "/").split("/") if p]
+        ours = bool(parts) and (parts[0] in APP_FOLDERS or (len(parts) == 1 and parts[0] not in OWN_FOLDERS))
+        return (self.data if ours else self.root).joinpath(*parts)
+
+    def rel(self, path: Path) -> str:
+        """The name records use for a file in the library (the opposite of at)."""
+        try:
+            return path.relative_to(self.data).as_posix()
+        except ValueError:
+            return path.relative_to(self.root).as_posix()
 
     # ---- reading ----
 
@@ -245,8 +301,8 @@ class Library:
     def swap_in_lists(self, entry: str, new: str) -> int:
         """Swaps one entry for another in every setlist of lento-lists.json and every work of lento-works.json (a
         filed piece's id for its inbox path, or back on undo), keeping the order. Returns how many lists changed."""
-        return (self._swap_in(self.root / LISTS_NAME, "setlists", "pieces", entry, new)
-                + self._swap_in(self.root / WORKS_NAME, "works", "movements", entry, new))
+        return (self._swap_in(self.data / LISTS_NAME, "setlists", "pieces", entry, new)
+                + self._swap_in(self.data / WORKS_NAME, "works", "movements", entry, new))
 
     @staticmethod
     def _swap_in(path: Path, group: str, key: str, entry: str, new: str) -> int:
@@ -286,11 +342,11 @@ class Library:
             rows.setdefault(r["piece_id"], []).append(r)
         requested = set(self.requests())
         failed = set(self.failed_requests())
-        sizes = SizeCache(self.root / REQUESTS / SIZES_FILE)
-        found = Discovered(self.root / REQUESTS / DISCOVERED_FILE)
-        scans = scan_results(self.root)
-        splits = split_results(self.root)
-        cleaned = cleaned_results(self.root)
+        sizes = SizeCache(self.data / REQUESTS / SIZES_FILE)
+        found = Discovered(self.data / REQUESTS / DISCOVERED_FILE)
+        scans = scan_results(self)
+        splits = split_results(self)
+        cleaned = cleaned_results(self)
         pieces = []
         for folder in self.folders():
             pid = folder.name
@@ -410,19 +466,19 @@ class Library:
 
     def requests(self) -> list[str]:
         """PDF names (without .pdf) the app asked to convert to MusicXML."""
-        d = self.root / REQUESTS
+        d = self.data / REQUESTS
         if not d.is_dir():
             return []
         return sorted({p.stem.removeprefix("convert__") for p in d.glob("convert__*.json")})
 
     def failed_requests(self) -> list[str]:
         """PDF names whose last conversion failed (set aside by the watcher or convert)."""
-        d = self.root / REQUESTS
+        d = self.data / REQUESTS
         return sorted({p.stem.removeprefix("failed__") for p in d.glob("failed__*.json")}) if d.is_dir() else []
 
     def clear_request(self, stem: str) -> None:
         for name in (f"failed__{stem}.json", f"convert__{stem}.json"):
-            p = self.root / REQUESTS / name
+            p = self.data / REQUESTS / name
             if p.is_file():
                 p.unlink(missing_ok=True)
                 filelog.removed(p, "the request is done: the MusicXML is there")
@@ -430,7 +486,7 @@ class Library:
     def reconvert_requested(self, stem: str) -> bool:
         """The request asks to convert a PDF again although it already has MusicXML (Reconvert in the app)."""
         try:
-            data = json.loads((self.root / REQUESTS / f"convert__{stem}.json").read_text(encoding="utf-8") or "{}")
+            data = json.loads((self.data / REQUESTS / f"convert__{stem}.json").read_text(encoding="utf-8") or "{}")
         except (OSError, ValueError):
             return False
         return isinstance(data, dict) and data.get("reconvert") is True
@@ -438,7 +494,7 @@ class Library:
     def requested_engine(self, stem: str) -> str:
         """The one engine the request asks for (the app's Send to Flat), or '' for the engine order in the settings."""
         try:
-            data = json.loads((self.root / REQUESTS / f"convert__{stem}.json").read_text(encoding="utf-8") or "{}")
+            data = json.loads((self.data / REQUESTS / f"convert__{stem}.json").read_text(encoding="utf-8") or "{}")
         except (OSError, ValueError):
             return ""
         e = data.get("engine") if isinstance(data, dict) else None
@@ -470,7 +526,7 @@ class Library:
     def request_priority(self, stem: str) -> str:
         """When the app's Prioritize was pressed for a queued PDF (ISO time), or '' if it wasn't: the latest goes next."""
         try:
-            data = json.loads((self.root / REQUESTS / f"convert__{stem}.json").read_text(encoding="utf-8") or "{}")
+            data = json.loads((self.data / REQUESTS / f"convert__{stem}.json").read_text(encoding="utf-8") or "{}")
         except (OSError, ValueError):
             return ""
         v = data.get("priority") if isinstance(data, dict) else None
@@ -479,7 +535,7 @@ class Library:
     def request_time(self, stem: str) -> str:
         """When the app asked to convert a PDF (ISO time from the request's `requested`), or '' if it doesn't say."""
         try:
-            data = json.loads((self.root / REQUESTS / f"convert__{stem}.json").read_text(encoding="utf-8") or "{}")
+            data = json.loads((self.data / REQUESTS / f"convert__{stem}.json").read_text(encoding="utf-8") or "{}")
         except (OSError, ValueError):
             return ""
         v = data.get("requested") if isinstance(data, dict) else None
@@ -491,13 +547,13 @@ class Library:
 
     def is_requested(self, stem: str) -> bool:
         """Still queued: the app removes a request by deleting its file."""
-        return (self.root / REQUESTS / f"convert__{stem}.json").is_file()
+        return (self.data / REQUESTS / f"convert__{stem}.json").is_file()
 
     def fail_request(self, stem: str, error: str | None = None) -> None:
         """Set a request aside after a failed conversion, so the watcher doesn't retry it forever, noting why it
         failed (shown in the app). Queueing the PDF again from the app makes a fresh request."""
-        src = self.root / REQUESTS / f"convert__{stem}.json"
-        dest = self.root / REQUESTS / f"failed__{stem}.json"
+        src = self.data / REQUESTS / f"convert__{stem}.json"
+        dest = self.data / REQUESTS / f"failed__{stem}.json"
         if not src.is_file():
             return
         src.replace(dest)
@@ -518,7 +574,7 @@ class Library:
     def failure_reason(self, stem: str) -> str | None:
         """Why the last conversion of a set-aside PDF failed, if the converter said."""
         try:
-            data = json.loads((self.root / REQUESTS / f"failed__{stem}.json").read_text(encoding="utf-8"))
+            data = json.loads((self.data / REQUESTS / f"failed__{stem}.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
         return data.get("error") if isinstance(data, dict) and isinstance(data.get("error"), str) else None
@@ -688,7 +744,7 @@ class Library:
         returns True."""
         from lento_convertpdf.quality import CHECKS_VERSION, recheck
 
-        marker = self.root / REQUESTS / CHECKS_FILE
+        marker = self.data / REQUESTS / CHECKS_FILE
         if not force and checks_version(marker) >= CHECKS_VERSION:
             return {}
         scores = self.converted_scores()
@@ -714,7 +770,7 @@ class Library:
         """What library.json is built from (score files, catalog.csv, tags.md) with their sizes and modified times.
         The watcher compares it between looks, so files added, moved or renamed by hand are picked up."""
         files = [self.catalog_path, self.tags_path]
-        req = self.root / REQUESTS
+        req = self.data / REQUESTS
         if req.is_dir():  # a request queued or removed in the app changes a PDF's "requested" flag
             files += [p for p in req.iterdir() if p.name.startswith(("convert__", "failed__"))]
         for folder in self.folders():
@@ -725,7 +781,7 @@ class Library:
                 st = p.stat()
             except OSError:
                 continue
-            out.append((str(p.relative_to(self.root)), st.st_size, st.st_mtime_ns))
+            out.append((self.rel(p), st.st_size, st.st_mtime_ns))
         return tuple(sorted(out))
 
     def index_path(self) -> Path:
@@ -734,7 +790,7 @@ class Library:
         from lento_library import drive_index
 
         local = drive_index.local_index()
-        mine = self.root / INDEX_NAME
+        mine = self.data / INDEX_NAME
         try:
             if local.is_file() and (not mine.is_file() or local.stat().st_mtime >= mine.stat().st_mtime):
                 return local
@@ -750,7 +806,7 @@ class Library:
         why = why or "rebuilding the list of pieces the app shows"
         if self.index_to:  # only the watcher's edit lane writes library.json
             self.index_to(why)
-            return self.root / INDEX_NAME, 0
+            return self.data / INDEX_NAME, 0
         print(f"updating library.json: {why}", flush=True)
         with self.index_note(why) if self.index_note else contextlib.nullcontext():
             return self._write_index(started)
@@ -774,14 +830,14 @@ class Library:
                 tmp.write_bytes(raw)
                 tmp.replace(local)
                 info = drive_index.upload(raw)
-                drive_index.write_pointer(self.root / REQUESTS, info)
+                drive_index.write_pointer(self.data / REQUESTS, info)
                 self.last_index.update(uploaded=True, upload_s=info["seconds"])
                 print(f"library.json rebuilt: {count} in {built:.1f} s, uploaded to Drive in {info['seconds']:.1f} s, "
                       "checksum matches", flush=True)
                 return local, n
             except (drive_index.DriveError, OSError) as e:
                 why = f"; couldn't upload it to Drive ({e}), so it goes through Google Drive for Desktop this time"
-        path = self.root / INDEX_NAME
+        path = self.data / INDEX_NAME
         tmp = path.with_suffix(".json.tmp")
         tmp.write_text(text, encoding="utf-8")
         tmp.replace(path)  # atomic, so Drive never syncs a half-written index
@@ -1083,23 +1139,23 @@ def import_status(path: Path) -> dict:
     return {"status": "approved", "use": data.get("use") if data.get("use") in ("original", "cleaned") else ""}
 
 
-def _results(root: Path, name: str) -> dict[str, dict]:
+def _results(lib: Library, name: str) -> dict[str, dict]:
     try:
-        data = json.loads((root / REQUESTS / name).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / name).read_text(encoding="utf-8"))
         files = data.get("files") if isinstance(data, dict) else None
         return files if isinstance(files, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
-def split_results(root: Path) -> dict[str, dict]:
+def split_results(lib: Library) -> dict[str, dict]:
     """The split scan's reading of each PDF (lento_library/split_scan.py), by <piece_id>/<pdf name>."""
-    return _results(root, "_split_scan.json")
+    return _results(lib, "_split_scan.json")
 
 
-def cleaned_results(root: Path) -> dict[str, dict]:
+def cleaned_results(lib: Library) -> dict[str, dict]:
     """Cleaned copies made for import (lento_library/clean_scans.py), by <piece_id>/<pdf name>."""
-    return _results(root, "_cleaned.json")
+    return _results(lib, "_cleaned.json")
 
 
 def add_import(entry: dict, verdict: Path, split: dict | None, cleaned: dict | None) -> None:
@@ -1158,10 +1214,10 @@ def quality_info(path: Path) -> tuple[str, str]:
     return level, note
 
 
-def scan_results(root: Path) -> dict[str, dict]:
+def scan_results(lib: Library) -> dict[str, dict]:
     """Each PDF's check before conversion (lento_library/scan_check.py), by <piece_id>/<pdf name>; {} before any."""
     try:
-        data = json.loads((root / REQUESTS / "_scan_check.json").read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / "_scan_check.json").read_text(encoding="utf-8"))
         files = data.get("files") if isinstance(data, dict) else None
         return files if isinstance(files, dict) else {}
     except (OSError, ValueError):

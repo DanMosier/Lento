@@ -58,7 +58,7 @@ def _now() -> str:
 
 
 def folder(lib: Library, where: str = FOLDER) -> Path:
-    return lib.root / where
+    return lib.data / where
 
 
 def companions(pdf: Path) -> list[Path]:
@@ -213,7 +213,7 @@ def move(lib: Library, pid: str, pdf_name: str, where: str = FOLDER) -> dict:
     if piece_dir.is_dir() and not any(piece_dir.iterdir()):
         piece_dir.rmdir()  # empty now: an empty folder would show as a piece with no files
     return {"ok": True, "message": f"moved {pid}/{pdf_name} ({len(files)} file{'s' if len(files) != 1 else ''}) to {where}",
-            "moved": [p.relative_to(lib.root).as_posix() for p in files]}
+            "moved": [lib.rel(p) for p in files]}
 
 
 def put_back(lib: Library, pid: str, pdf_name: str, where: str = FOLDER) -> dict:
@@ -252,7 +252,7 @@ def put_back(lib: Library, pid: str, pdf_name: str, where: str = FOLDER) -> dict
 def split_done(lib: Library) -> list[tuple[str, str]]:
     """(piece_id, pdf) of every PDF marked split in the app's To split list that is still in the library."""
     try:
-        data = json.loads((lib.root / SPLIT_FILE).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / SPLIT_FILE).read_text(encoding="utf-8"))
         entries = data.get("entries") or {}
     except (OSError, ValueError, AttributeError):
         return []
@@ -284,7 +284,7 @@ def move_split(lib: Library) -> dict:
 
 
 def requests(lib: Library) -> list[Path]:
-    d = lib.root / REQUESTS
+    d = lib.data / REQUESTS
     return sorted(d.glob(f"{REQ_PREFIX}*.json")) if d.is_dir() else []
 
 
@@ -339,7 +339,7 @@ def handle_requests(lib: Library, on_each: Callable[[int, int], None] | None = N
     if on_each and todo:
         on_each(len(todo), len(todo))
     if results:
-        answers = lib.root / REQUESTS / ANSWERS
+        answers = lib.data / REQUESTS / ANSWERS
         try:
             old = json.loads(answers.read_text(encoding="utf-8")).get("recent", [])
         except (OSError, ValueError, AttributeError):

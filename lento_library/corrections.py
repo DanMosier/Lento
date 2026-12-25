@@ -62,7 +62,7 @@ LEARN_AFTER = 3  # a clef mistake corrected the same way in this many scores bec
 
 
 def folder(lib: Library) -> Path:
-    return lib.root / FOLDER
+    return lib.data / FOLDER
 
 
 def _stamp(*paths: Path) -> list[list[int]]:
@@ -270,7 +270,7 @@ def records(lib: Library) -> list[dict[str, Any]]:
             except (OSError, ValueError):
                 continue
             if isinstance(rec, dict) and rec.get("version") == RECORD_VERSION:
-                rec["_file"] = str(f.relative_to(lib.root)).replace("\\", "/")
+                rec["_file"] = lib.rel(f)
                 out.append(rec)
     return out
 

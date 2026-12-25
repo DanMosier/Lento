@@ -241,7 +241,7 @@ def trainable(lib) -> list[dict[str, Any]]:
         """Read from a full score and a separate part (score_and_part.py): its staves are not the PDF's, in order."""
         try:
             stem = Path(rec["score"]).stem
-            return SCORE_PAGES.encode() in (lib.root / "corrections" / rec["piece"] / f"{stem}.corrected.musicxml").read_bytes()
+            return SCORE_PAGES.encode() in (lib.data / "corrections" / rec["piece"] / f"{stem}.corrected.musicxml").read_bytes()
         except (OSError, KeyError):
             return False
 
@@ -267,7 +267,7 @@ def dataset(lib, root: Path, py: Path, gpu: str = "auto") -> dict[str, Any]:
             ok = json.loads(done.read_text(encoding="utf-8")).get("stamp") == stamp
         except (OSError, ValueError):
             ok = False
-        corrected = lib.root / "corrections" / rec["piece"] / f"{stem}.corrected.musicxml"
+        corrected = lib.data / "corrections" / rec["piece"] / f"{stem}.corrected.musicxml"
         if not ok:
             shutil.rmtree(folder, ignore_errors=True)
             print(f"reading {rec['pdf']} for staff pictures…", flush=True)

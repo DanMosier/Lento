@@ -28,8 +28,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from lento_library import drive_status, lanes
-from lento_library.library import Library
+from lento_library import app_data, drive_status, lanes
+from lento_library.library import APP_DATA, Library
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 STATUS_FILE_EVERY = 30.0  # seconds between writes of requests/_status.json: Drive for Desktop falls behind on a file that changes every few seconds
@@ -131,13 +131,16 @@ def launch(lib: Library, child_args: list[str], interval: float = 30, stop: thre
             return 0
     except KeyboardInterrupt:
         return 0
+    moved = app_data.at_start(lib)  # before the log and requests/ are in use, and while no lane runs
     if log:
-        watch.open_log(log)
+        watch.open_log(app_data.log_file(lib, log))
     elif sys.stdout is not None and sys.stdout.isatty() and not isinstance(sys.stdout, watch.LiveConsole):
         sys.stdout = watch.LiveConsole(sys.stdout)
+    for line in moved:
+        print(line, flush=True)
     started = time.time()
     caught = watch.record_crashes()
-    uploader = drive_status.StatusUploader(lib.root / watch.REQUESTS)
+    uploader = drive_status.StatusUploader(lib.data / watch.REQUESTS)
 
     def saved(data: dict) -> None:
         uploader.offer(data)
@@ -166,6 +169,7 @@ def launch(lib: Library, child_args: list[str], interval: float = 30, stop: thre
     last_ready = clock()
     next_update = clock() + min(watch.UPDATE_EVERY, 60)
     next_restart_look = 0.0
+    next_tidy = clock() + app_data.EVERY
     restarting: str | None = None  # why everything is restarting ("an update", "asked from the app"), once it is
     quitting = False
     quit_at = 0.0
@@ -222,6 +226,17 @@ def launch(lib: Library, child_args: list[str], interval: float = 30, stop: thre
                               "converting now is done (press Restart again to stop it too)", flush=True)
                         for p in procs.values():
                             p.tell("restart")
+                elif not restarting and t >= next_tidy:
+                    next_tidy = t + app_data.EVERY
+                    if app_data.wanted(lib):
+                        restarting = f"moving Lento's own files into {APP_DATA}"
+                        print(f"{restarting}: the quick lanes restart now, the conversions once the PDF converting now "
+                              "is done, and then the files move while nothing else runs", flush=True)
+                        for p in procs.values():
+                            p.tell("restart")
+                    else:
+                        for line in app_data.sweep(lib):
+                            print(line, flush=True)
                 elif auto_update and not restarting and t >= next_update:
                     from lento_library import update
 
@@ -314,7 +329,7 @@ def run_with_tray(lib: Library, child_args: list[str], interval: float = 30, log
         print("no tray icon (pystray isn't installed): watching without one", flush=True)
         return launch(lib, child_args, interval, log=log, auto_update=auto_update)
     stop = threading.Event()
-    icon = tray.Tray(lib.root, log or tray.log_path(lib.root), stop.set)
+    icon = tray.Tray(lib.root, log or tray.log_path(lib), stop.set)
     code = [0]
 
     def work() -> None:

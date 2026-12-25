@@ -6,7 +6,7 @@ import { store } from "../app";
 import { GoogleAuth } from "./auth";
 import { Drive, IdbCache } from "./drive";
 import { DriveLibrary } from "./library";
-import { folderIdFromLink } from "./model";
+import { APP_DATA, folderIdFromLink } from "./model";
 
 export const auth = new GoogleAuth();
 export const cache = new IdbCache();
@@ -36,17 +36,20 @@ export function library(): DriveLibrary | null {
 
 /**
  * Finds the library in the user's Drive by itself, so a new device needs nothing typed in: the folder holding a
- * library.json beside a pieces/ folder (the newest, if there are several). Signs in first if needed, so call it from
+ * library.json beside a pieces/ folder, or in its "Lento App Data" folder (the newest, if there are several). Signs in first if needed, so call it from
  * a click. Saves the folder on this device only and returns its ID, or null if there is no library.json anywhere.
  */
 export async function findLibrary(drive = new Drive((fresh) => auth.getToken(clientId(), fresh))): Promise<string | null> {
   const found = (await drive.find("library.json")).filter((f) => f.parents?.length);
   let pick: string | null = null;
   for (const f of found) {
-    if (await drive.child(f.parents![0], "pieces")) {
-      pick = f.parents![0];
-      break;
+    const parent = f.parents![0];
+    if (await drive.child(parent, "pieces")) pick = parent;
+    else {
+      const above = await drive.parentIf(parent, APP_DATA);
+      if (above && (await drive.child(above, "pieces"))) pick = above;
     }
+    if (pick) break;
   }
   pick ??= found[0]?.parents?.[0] ?? null;
   if (pick) store.set("library.folder", `https://drive.google.com/drive/folders/${pick}`);

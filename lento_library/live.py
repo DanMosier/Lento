@@ -27,7 +27,7 @@ def _now() -> str:
 
 
 def folder(lib: Library) -> Path:
-    return lib.root / REQUESTS / LIVE
+    return lib.data / REQUESTS / LIVE
 
 
 def bars_path(lib: Library) -> Path:
@@ -69,7 +69,7 @@ def write_state(lib: Library, state: dict) -> None:
     bars = bars_path(lib)
     try:
         state = {**state, "at": _now(), "bars": f"{REQUESTS}/{LIVE}/{BARS}" if bars.is_file() else ""}
-        path = lib.root / REQUESTS / STATE
+        path = lib.data / REQUESTS / STATE
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(state) + "\n", encoding="utf-8")

@@ -106,7 +106,7 @@ def plan(lib: Library, now: datetime.datetime | None = None, grace: float = GRAC
 
 def _read_keep(lib: Library) -> dict[str, str]:
     try:
-        data = json.loads((lib.root / REQUESTS / KEEP).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / KEEP).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return {k: v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
@@ -133,13 +133,13 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
 def write_plan(lib: Library, now: datetime.datetime | None = None) -> list[dict]:
     """The dry run: writes requests/rejected-musicxml-plan.csv. Nothing moves."""
     entries = plan(lib, now)
-    _write_csv(lib.root / REQUESTS / PLAN_CSV, PLAN_COLUMNS, entries)
+    _write_csv(lib.data / REQUESTS / PLAN_CSV, PLAN_COLUMNS, entries)
     return entries
 
 
 def apply(lib: Library, now: datetime.datetime | None = None, grace: float = GRACE) -> dict:
     """Moves every rejected MusicXML the plan says to move. Returns {"ok", "message", "moved": [paths], "problems"}."""
-    moved, problems, log = [], [], _read_csv(lib.root / REQUESTS / MOVED_CSV)
+    moved, problems, log = [], [], _read_csv(lib.data / REQUESTS / MOVED_CSV)
     stamp = (now or _now()).isoformat(timespec="seconds")
     for e in plan(lib, now, grace):
         if e["action"] != "move":
@@ -152,7 +152,7 @@ def apply(lib: Library, now: datetime.datetime | None = None, grace: float = GRA
         elif not res["ok"]:
             problems.append(res["message"])
     if moved:
-        _write_csv(lib.root / REQUESTS / MOVED_CSV, MOVED_COLUMNS, log)
+        _write_csv(lib.data / REQUESTS / MOVED_CSV, MOVED_COLUMNS, log)
     n = sum(1 for r in log if r["at"] == stamp)
     msg = f"moved {n} rejected MusicXML ({len(moved)} files) to {originals.DELETED}" if n else "no rejected MusicXML to move"
     if problems:
@@ -162,7 +162,7 @@ def apply(lib: Library, now: datetime.datetime | None = None, grace: float = GRA
 
 def undo(lib: Library) -> dict:
     """Puts back every MusicXML this cleanup moved (newest first) that is still in Deleted (recoverable)."""
-    path = lib.root / REQUESTS / MOVED_CSV
+    path = lib.data / REQUESTS / MOVED_CSV
     log = _read_csv(path)
     back, problems = [], []
     keep = _read_keep(lib)
@@ -181,7 +181,7 @@ def undo(lib: Library) -> dict:
     if log:
         _write_csv(path, MOVED_COLUMNS, log)
     if back:
-        (lib.root / REQUESTS / KEEP).write_text(json.dumps(keep, indent=1, sort_keys=True), encoding="utf-8")
+        (lib.data / REQUESTS / KEEP).write_text(json.dumps(keep, indent=1, sort_keys=True), encoding="utf-8")
     msg = f"put back {len(back)} file(s)"
     if problems:
         msg += "; " + "; ".join(problems[:5]) + (f" (+{len(problems) - 5} more)" if len(problems) > 5 else "")

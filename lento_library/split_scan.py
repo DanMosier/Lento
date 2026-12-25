@@ -156,7 +156,7 @@ def suggested(entry: dict) -> bool:
 
 def read_results(lib: Library) -> dict:
     try:
-        data = json.loads((lib.root / REQUESTS / RESULTS).read_text(encoding="utf-8"))
+        data = json.loads((lib.data / REQUESTS / RESULTS).read_text(encoding="utf-8"))
         if data.get("format") == "lento-split-scan" and isinstance(data.get("files"), dict):
             if data.get("rules") != VERSION:
                 data["files"] = {}  # new rules: read everything again
@@ -174,7 +174,7 @@ def write_results(lib: Library, data: dict, pdfs: list[Path] | None = None) -> N
             del files[k]
         data["total"] = len(pdfs)
     data.update(rules=VERSION, at=_now(), checked=len(files), suggested=sum(1 for e in files.values() if suggested(e)))
-    path = lib.root / REQUESTS / RESULTS
+    path = lib.data / REQUESTS / RESULTS
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
@@ -210,7 +210,7 @@ def to_check(lib: Library, data: dict, pdfs: list[Path]) -> list[Path]:
 
 
 def requests(lib: Library) -> list[Path]:
-    d = lib.root / REQUESTS
+    d = lib.data / REQUESTS
     return sorted(d.glob(f"{REQ_PREFIX}*.json")) if d.is_dir() else []
 
 

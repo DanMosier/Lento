@@ -255,7 +255,7 @@ export function editPanel(p: Piece, host: EditHost, found?: Check): HTMLElement 
     if (!l) return;
     try {
       await l.originalRequest(step, p.id, file);
-      say(`Deleted ${what}. Your PC moves it to "Deleted (recoverable)" in your library folder within a minute or so. `);
+      say(`Deleted ${what}. Your PC moves it to "Deleted (recoverable)" in Lento App Data within a minute or so. `);
       note.append(btn("Undo", () => void undo(step, what, file), "link"));
       del.hidden = true;
       host.refresh();
@@ -278,10 +278,10 @@ export function editPanel(p: Piece, host: EditHost, found?: Check): HTMLElement 
   const madeFrom = (x: string): boolean => p.files.some((f) => f.rendered && f.musicxml === x); // its PDF was drawn from it on the PC
   for (const x of xmls)
     del.append(btn(xmls.length > 1 ? `Delete ${x}…` : "Delete MusicXML…", () =>
-      confirm(`Are you sure you want to delete the MusicXML${xmls.length > 1 ? ` ${x}` : ""} of "${p.title}"? ${madeFrom(x) ? "The PDF was made from it, so it goes too" : "The PDF stays"}. Your PC moves the MusicXML (with ${madeFrom(x) ? "that PDF and " : ""}its review files) to "Deleted (recoverable)" in your library folder, so you can still get it back.`,
+      confirm(`Are you sure you want to delete the MusicXML${xmls.length > 1 ? ` ${x}` : ""} of "${p.title}"? ${madeFrom(x) ? "The PDF was made from it, so it goes too" : "The PDF stays"}. Your PC moves the MusicXML (with ${madeFrom(x) ? "that PDF and " : ""}its review files) to "Deleted (recoverable)" in Lento App Data, so you can still get it back.`,
         "Yes, delete", () => move("delete", xmls.length > 1 ? x : "the MusicXML", x)), "danger"));
   del.append(btn("Delete whole piece…", () =>
-    confirm(`Are you sure you want to delete "${p.title}", with ${p.files.length === 1 ? "its file" : `all ${p.files.length} of its files`}? Your PC moves the whole folder to "Deleted (recoverable)" in your library folder, so you can still get it back.`,
+    confirm(`Are you sure you want to delete "${p.title}", with ${p.files.length === 1 ? "its file" : `all ${p.files.length} of its files`}? Your PC moves the whole folder to "Deleted (recoverable)" in Lento App Data, so you can still get it back.`,
       "Yes, delete it all", async () => {
         await move("delete-piece", `"${p.title}"`);
       }), "danger"));
@@ -317,7 +317,7 @@ export function batchWrites(pieces: Piece[], changed: Details): Record<string, D
 /** What the batch Delete asks before deleting the pieces. */
 export function deleteQuestion(pieces: Piece[]): string {
   const files = pieces.reduce((n, p) => n + p.files.length, 0);
-  return `Are you sure you want to delete these ${pieces.length} pieces, with ${files === 1 ? "1 file" : `${files} files`} in all? Your PC moves each piece's whole folder to "Deleted (recoverable)" in your library folder, so you can still get them back. A work loses only the movements deleted here.`;
+  return `Are you sure you want to delete these ${pieces.length} pieces, with ${files === 1 ? "1 file" : `${files} files`} in all? Your PC moves each piece's whole folder to "Deleted (recoverable)" in Lento App Data, so you can still get them back. A work loses only the movements deleted here.`;
 }
 
 /** Sends one recoverable delete (or undo) request per piece, each on its own: what went and what didn't. */
@@ -387,7 +387,7 @@ export function batchPanel(pieces: Piece[], host: EditHost): HTMLElement {
     }, "danger"));
     ask.hidden = false;
     ask.scrollIntoView({ block: "nearest" }); // on a phone it opens below the fold
-  }, "danger", "Move every ticked piece's folder to \"Deleted (recoverable)\" in your library folder");
+  }, "danger", "Move every ticked piece's folder to \"Deleted (recoverable)\" in Lento App Data");
   del.append(delBtn);
   box.append(el("hr"), del, ask);
 
@@ -401,7 +401,7 @@ export function batchPanel(pieces: Piece[], host: EditHost): HTMLElement {
       return say(`Couldn't delete them: ${r.error}. Nothing changed.`, true);
     }
     const n = r.done.length;
-    say(`Deleted ${n} ${n === 1 ? "piece" : "pieces"}${r.failed.length ? ` (${r.failed.length} couldn't be: ${r.error})` : ""}. Your PC moves them to "Deleted (recoverable)" in your library folder within a minute or so. `, r.failed.length > 0);
+    say(`Deleted ${n} ${n === 1 ? "piece" : "pieces"}${r.failed.length ? ` (${r.failed.length} couldn't be: ${r.error})` : ""}. Your PC moves them to "Deleted (recoverable)" in Lento App Data within a minute or so. `, r.failed.length > 0);
     note.append(btn("Undo", () => void undo(r.done), "link"));
     del.hidden = true;
     host.refresh();
