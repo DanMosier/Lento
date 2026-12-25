@@ -9,12 +9,13 @@ from __future__ import annotations
 import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from types import SimpleNamespace
 
 import pypdf
 import pytest
 from PIL import Image, ImageDraw
 
-from lento_convertpdf import layout_check, omr_engines
+from lento_convertpdf import layout_check, omr_engines, piano_only
 from lento_convertpdf import score_and_part as S
 from lento_convertpdf.homr_runner import EngineAvailability, OMRConfig
 from lento_convertpdf.models import PdfConversionItem
@@ -169,3 +170,67 @@ def test_the_scores_missing_solo_line_is_no_problem_but_a_missing_line_of_music_
     assert layout_check.missing_staves([9], trace) == [(1, 6, 9)]
     assert layout_check.missing_staves([9], trace, part_apart=True) == []
     assert layout_check.missing_staves([12], trace, part_apart=True) == [(1, 6, 12)]
+
+
+def test_when_the_best_readings_do_not_line_up_another_engines_does(tmp_path, monkeypatch):
+    """Audiveris looks surer of the score but lost most of its bars: homr's reading of it is the one to join."""
+    pdf = draw_pdf(tmp_path / "piece.pdf", [draw_page(4, 3), draw_page(4, 3), draw_page(9, 1)])
+    read: list[tuple[str, int]] = []
+
+    def run_engine(engine, pdf_path, target, cfg, status):
+        pages = len(pypdf.PdfReader(str(pdf_path)).pages)
+        read.append((engine, pages))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if pages == 1:
+            target.write_text(score_xml([("Cello", NOTES, 1)]), encoding="utf-8")
+            return ["Cello"], QualityReport(1.0, "good", len(NOTES))
+        notes, report = {"homr": (NOTES, QualityReport(0.85, "review", 24)), "audiveris": (NOTES[:9], QualityReport(0.99, "review", 9))}[engine]
+        target.write_text(score_xml([("Piano", notes, 2)]), encoding="utf-8")
+        return ["Piano"], report
+
+    monkeypatch.setattr(omr_engines, "run_engine", run_engine)
+    monkeypatch.setattr(omr_engines, "check_engine", lambda config, engine=None: EngineAvailability(engine or "homr", True, "", "Ready", "", cuda=True))
+    config = OMRConfig(cleanup="off", engines=("homr", "audiveris"), fallback="review")
+    item = omr_engines.convert_single_pdf(PdfConversionItem(pdf_path=pdf, relative_path=pdf.name), config)
+    assert item.status == "converted", item.error_message
+    assert read == [("homr", 1), ("homr", 2), ("audiveris", 2)]  # never read whole
+    root = ET.parse(tmp_path / "piece.musicxml").getroot()
+    assert [len(p.findall("measure")) for p in root.findall("part")] == [len(NOTES)] * 2
+    assert item.engine_used == "homr"
+    assert "the score by homr" in item.quality.problems[1]
+    assert sorted(p.name for p in tmp_path.glob("*.musicxml")) == ["piece.musicxml"]
+
+
+class Staff:
+    def __init__(self, top: float, size: float = 14.0, grand: bool = False) -> None:
+        self.min_y, self.average_unit_size, self.is_grandstaff = top, size, grand
+
+    def merge(self, other: Staff) -> Staff:
+        return Staff(self.min_y, self.average_unit_size, True)
+
+
+def rows(*systems: list[Staff]) -> list[SimpleNamespace]:
+    return [SimpleNamespace(staffs=s) for s in systems]
+
+
+def test_picks_the_piano_whether_or_not_the_small_line_above_it_was_found():
+    page = rows(
+        [Staff(100, 9.4), Staff(200, grand=True)],
+        [Staff(500, grand=True)],
+        [Staff(800, 9.4), Staff(900), Staff(1000)],
+        [Staff(1200), Staff(1300)],
+        [Staff(1500, 9.4)],
+    )
+    found = piano_only.pianos(page)
+    assert [(s.min_y, s.is_grandstaff) for s in found] == [(200, True), (500, True), (900, True), (1200, True)]
+
+
+@pytest.mark.parametrize("page", [
+    rows([Staff(100), Staff(200, grand=True)], [Staff(500), Staff(600)]),  # the solo line is as big as the piano's
+    rows([Staff(100, 9.4), Staff(200, grand=True)], [Staff(500, 9.4), Staff(600)]),  # one of the piano's is missing
+    rows([Staff(100, 9.4), Staff(200, grand=True)], [Staff(500)]),
+    rows([Staff(100, grand=True), Staff(300, grand=True)]),
+    rows([Staff(100)], [Staff(200)]),
+])
+def test_never_guesses_which_staves_are_the_pianos(page):
+    assert piano_only.pianos(page) is None

@@ -419,11 +419,11 @@ def run_homr(
                 config.on_page(pdf_path, int(m.group(1)), int(m.group(2)))
 
         produced = work / "score.musicxml"
-        lone = {"LENTO_LONE_LINES": "1"} if layout_check.one_line_per_system(source) else {}
+        lone = {"LENTO_LONE_LINES": "1"} if not config.part_apart and layout_check.one_line_per_system(source) else {}
 
         def attempt() -> tuple[int, str]:
             try:
-                extra = {**model_env(config), **lone}
+                extra = {**model_env(config), **lone, **({"LENTO_PART_APART": "1"} if config.part_apart else {})}
                 code, text = (_stream_in_homr_env(python, args, work, timeout, on_line, extra) if extra
                               else _stream_in_homr_env(python, args, work, timeout, on_line))
             except subprocess.TimeoutExpired as exc:
@@ -458,6 +458,8 @@ def run_homr(
         report = check_score(produced, trace, config.review_below)
         if trace and trace.get("model"):
             report.problems.append(f"read with homr retrained on your corrections ({trace['model']})")
+        if trace and trace.get("piano_only"):
+            report.problems.append("read the piano's staves only: the small solo line above them was found in some lines and missed in others")
         if trace and trace.get("lines_parted"):
             pages = ", ".join(map(str, trace["lines_parted"]))
             report.problems.append(f"page {pages}: homr took separate lines for instruments playing together; kept them apart")

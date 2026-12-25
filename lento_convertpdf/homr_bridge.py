@@ -9,6 +9,7 @@ If homr's internals move in an update, the trace holds an error and homr still r
 
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -21,6 +22,10 @@ import homr.main as homr_main  # noqa: E402
 
 class LayoutChanged(BaseException):
     """Ends homr's own run. Not an Exception, so that homr does not report it as a failure."""
+
+
+class PianoUnclear(BaseException):
+    """Ends a run that reads the piano alone (piano_only.py): on some page it isn't plain which staves are the piano's."""
 
 
 def load(name: str):
@@ -36,6 +41,7 @@ def observe() -> None:
     import numpy as np
     from homr import pdf_utils, staff_parsing
     from homr.autocrop import autocrop_with_offset
+    from homr.model import MultiStaff
     from homr.system_repair import _layout
     from homr.transformer.decoder_inference import ScoreDecoder
 
@@ -114,7 +120,31 @@ def observe() -> None:
             raise
         if not done:
             trace["pages"] = []
+            if os.environ.get("LENTO_PART_APART") and read_piano_only(images, config, xml_generator_args):
+                return
             run_homr(images, config, xml_generator_args)  # no labels to go by: homr's own reading, flagged
+
+    def read_piano_only(images, config, xml_generator_args) -> bool:
+        """The solo line is read from its own part: without it, every line of music has the same staves."""
+        repair, pick = homr_main.repair_systems, load("piano_only").pianos
+
+        def only_pianos(debug, staffs):
+            found = pick(repair(debug, staffs))
+            if found is None:
+                raise PianoUnclear
+            return [MultiStaff([staff], []) for staff in found]
+
+        homr_main.repair_systems = only_pianos
+        try:
+            run_homr(images, config, xml_generator_args)
+        except PianoUnclear:
+            trace["pages"] = []
+            return False
+        finally:
+            homr_main.repair_systems = repair
+        trace.pop("layout_changed", None)
+        trace["piano_only"] = True
+        return True
 
     def traced_parse_staffs(debug, staffs, *args, **kwargs):
         if watch["on"]:
@@ -201,8 +231,6 @@ def use_model(folder: str) -> None:
     """LENTO_HOMR_MODEL: read with a homr model retrained on Daniel's corrections (homr_training.py) instead of homr's
     own. The folder holds model.json and the encoder and decoder it names; homr looks its models up through
     FilePaths, so pointing those there is all it takes."""
-    import os
-
     from homr.transformer import configs
 
     info = json.loads((Path(folder) / "model.json").read_text(encoding="utf-8"))
@@ -315,8 +343,6 @@ def keep_lines_apart() -> None:
 
 
 def lento_options() -> None:
-    import os
-
     if os.environ.get("LENTO_LONE_LINES", ""):
         try:
             keep_lines_apart()

@@ -301,7 +301,10 @@ piano from the full score.
 - They are lined up bar by bar (`lento_library/join.py`), by the score's own cello line when it was read (the same notes,
   even if printed for an instrument in another key), else by the shape of the bars.
 - A bar only one of them has gets a bar of rest in the other, a check mark, and puts the score up for review.
-- When more than a quarter of the bars don't line up, the two are probably not the same music: the PDF is read whole, as
+- The small cello line in the score is easy to miss. When homr finds it in some lines of music and not in others, the
+  score is read again with the piano's two staves alone (`piano_only.py`); the cello comes from its own part anyway.
+- When the best readings of the two don't line up, the readings by the other engines tried are joined instead, if they do.
+- When still more than a quarter of the bars don't line up, the two are probably not the same music: the PDF is read whole, as
   is any other mix of pages (several pieces, each with its part: split those first).
 - The quality report says which pages were which. The MusicXML keeps them too (`lento-part-pages`,
   `lento-score-pages`), so the alpha practice screen follows along on the part's pages.

@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 from typing import Callable
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from . import agreement, cleanup, crop, score_and_part
 from .audiveris_runner import check_audiveris, discover_audiveris, run_audiveris
@@ -240,13 +240,24 @@ def _pct(report: QualityReport) -> str:
     return f"{report.estimate:.0%}"
 
 
+@dataclass
+class Spare:
+    """A reading by an engine whose result was not the one kept."""
+
+    engine: str
+    path: Path
+    report: QualityReport
+
+
 def convert_in_order(
     item: PdfConversionItem, target: Path, config: OMRConfig, order: list[str], known: dict[str, EngineAvailability],
-    source: Path | None = None,
+    source: Path | None = None, spare: list[Spare] | None = None,
 ) -> tuple[str, list[str], QualityReport]:
     """Tries the engines in order until one's result isn't flagged (see wants_next), and keeps the best result.
     Each engine writes into a scratch folder, so the target is only replaced once, by the winner. Returns
-    (engine kept, part names, its report). Raises when every engine failed."""
+    (engine kept, part names, its report). Raises when every engine failed. spare: gets the readings not kept, best
+    first, as files beside the target."""
+    read: list[tuple[str, QualityReport, Path]] = []
     tried: list[dict] = []
     errors: list[str] = []
     best: tuple[str, list[str], QualityReport, Path] | None = None
@@ -270,6 +281,7 @@ def convert_in_order(
                 errors.append(str(exc) if isinstance(exc, FlatOutOfCredits) else f"{engine_label(engine)}: {exc}")
                 continue
             tried.append({"engine": engine, "level": report.level, "estimate": round(report.estimate, 4)})
+            read.append((engine, report, out))
             if best is None or better(report, best[2]):
                 best = (engine, parts, report, out)
             if not wants_next(report, config.fallback):
@@ -292,6 +304,13 @@ def convert_in_order(
         finally:
             partial.unlink(missing_ok=True)
         write_report(target, report)
+        if spare is not None:
+            others = [r for r in read if r[0] != engine]
+            others.sort(key=lambda r: (not r[1].left_out, _LEVEL_RANK.get(r[1].level, 0), r[1].estimate), reverse=True)
+            for name, other, path in others:
+                copy = target.with_name(f"{target.stem}.{name}.musicxml")
+                shutil.copyfile(path, copy)
+                spare.append(Spare(name, copy, other))
     return engine, parts, report
 
 
@@ -345,9 +364,9 @@ def convert_single_pdf(
 
 
 def read_pdf(item: PdfConversionItem, pdf: Path, target: Path, config: OMRConfig, order: list[str],
-             known: dict[str, EngineAvailability]) -> None:
+             known: dict[str, EngineAvailability], spare: list[Spare] | None = None) -> None:
     """Cleans the PDF if it needs it, reads it with the engine (or the engine order) into target, and cross-checks it.
-    What was used and how it went is put on the item."""
+    What was used and how it went is put on the item. spare: see convert_in_order."""
     with tempfile.TemporaryDirectory(prefix="lento_read_", ignore_cleanup_errors=True) as tmp:
         source, cleaned = cleanup.prepare(pdf, Path(tmp), config.cleanup)
         if cleaned:
@@ -359,7 +378,7 @@ def read_pdf(item: PdfConversionItem, pdf: Path, target: Path, config: OMRConfig
             item.detected_instruments, item.quality = run_engine(order[0], source, target, config, status)
         else:
             item.engine_used, item.detected_instruments, item.quality = convert_in_order(
-                item, target, config, order, known, source)
+                item, target, config, order, known, source, spare)
         if cleaned:
             item.quality.problems.insert(0, cleaned)
         if config.crosscheck:
@@ -382,7 +401,8 @@ def read_score_and_part(item: PdfConversionItem, pdf: Path, target: Path, config
     print(f"      a separate part on page {_ranges(found.part)} and a full score on page {_ranges(found.score)}: "
           "reading each on its own", flush=True)
     readings: list[score_and_part.Reading] = []
-    kept: list[PdfConversionItem] = []
+    engines: list[str] = []
+    spares: list[list[Spare]] = []
     with tempfile.TemporaryDirectory(prefix="lento_halves_", ignore_cleanup_errors=True) as tmp:
         try:
             done = 0
@@ -396,13 +416,15 @@ def read_score_and_part(item: PdfConversionItem, pdf: Path, target: Path, config
                         config.on_page(path, before + page, total)
 
                 read_pdf(half, score_and_part.write_pages(pdf, pages, Path(tmp) / f"{name}-pdf"), out,
-                         replace(config, on_page=on_page, part_apart=name == "score"), order, known)
+                         replace(config, on_page=on_page, part_apart=name == "score"), order, known,
+                         spare := [])
                 assert half.quality is not None
                 readings.append(score_and_part.Reading(out, half.quality, pages))
-                kept.append(half)
+                engines.append(half.engine_used)
+                spares.append(spare)
                 done += len(pages)
             joined = Path(tmp) / target.name
-            names, report = score_and_part.join(*readings, joined, config.review_below)
+            names, report, engine = join_halves(readings, engines, spares, joined, config.review_below)
         except FlatOutOfCredits:
             raise
         except Exception as exc:  # noqa: BLE001 - reading it whole can still work
@@ -415,9 +437,37 @@ def read_score_and_part(item: PdfConversionItem, pdf: Path, target: Path, config
             os.replace(partial, target)
         finally:
             partial.unlink(missing_ok=True)
-    item.engine_used, item.detected_instruments, item.quality = kept[1].engine_used, names, report
+    item.engine_used, item.detected_instruments, item.quality = engine, names, report
     write_report(target, report)
     return True
+
+
+def join_halves(readings: list[score_and_part.Reading], engines: list[str], spares: list[list[Spare]], out: Path,
+                review_below: float) -> tuple[list[str], QualityReport, str]:
+    """Joins the part and the score. The reading that looks best on its own can still lack bars the other half has, so
+    when the two don't line up, the readings by the other engines are tried too. Returns (part names, report, the
+    engine that read the score). Raises the first failure when no two line up."""
+    choices = [
+        [(engine, reading)] + [(s.engine, score_and_part.Reading(s.path, s.report, reading.pages)) for s in others]
+        for reading, engine, others in zip(readings, engines, spares, strict=True)
+    ]
+    pairs = sorted(((i, j) for i in range(len(choices[0])) for j in range(len(choices[1]))), key=lambda p: (sum(p), p))
+    first: Exception | None = None
+    for i, j in pairs:
+        (part_engine, part), (score_engine, score) = choices[0][i], choices[1][j]
+        try:
+            names, report = score_and_part.join(part, score, out, review_below)
+        except Exception as exc:  # noqa: BLE001 - another reading may line up
+            first = first or exc
+            continue
+        if first:
+            note = (f"the best readings of the two did not line up ({first}); these do: the part read by "
+                    f"{engine_label(part_engine)}, the score by {engine_label(score_engine)}")
+            print(f"      {note}", flush=True)
+            report.problems.insert(1, note)
+        return names, report, score_engine
+    assert first is not None
+    raise first
 
 
 def note_crop(report: QualityReport, cropped: crop.Cropped) -> None:
