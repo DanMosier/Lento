@@ -23,8 +23,8 @@ import { DEFAULT_TEMPO, listParts, parseScore, scoreText } from "../core/score";
 import { cropOf, openCrop } from "../import/crop";
 import { cropName, keptOn, spansOf } from "../split/crop-note";
 import { REJECT_NOTE, saveVerdict } from "./verdict";
-import { noteCount, noteInfo } from "./note-edit";
-import { openPanel, showNote, tell, type Edit } from "./note-panel";
+import { addNote, firstNoteOf, noteCount, noteInfo } from "./note-edit";
+import { openPanel, showAdding, showNote, tell, type Edit } from "./note-panel";
 import { barPage, CLEFS, hasTwoStaves, INSTRUMENTS, KEYS, measureCount, measureNumber, pageXml, serialize, setClef, setInstrument, setKey, setTempo, setTime, splitPart, staves, tempoAt, unknownParts, warnings, type Clef } from "./fixes";
 
 export interface ReviewItem {
@@ -104,7 +104,7 @@ let doc: Document | null = null; // the MusicXML being reviewed, with any fixes 
 /** The score before a fix, for Undo. `at`: where a single note was edited, so only its page is drawn again. */
 interface Before {
   xml: string;
-  at?: { note: number; page: number };
+  at?: { note: number; page: number; changed: number; bars: boolean }; // `changed`: the note that was edited, added or deleted. `bars`: a bar was added or taken out, so all is matched again
 }
 let history: Before[] = [];
 let changes: string[] = [];
@@ -219,6 +219,11 @@ function overScore(d: Document): PdfScore {
   return { doc: d, starts: [], end: 0 };
 }
 
+function sheetSays(text: string): void {
+  ui.overNote.textContent = text;
+  if (editing) markUndrawn(); // lined up again: the chosen note may be drawn now, or not any more
+}
+
 /** Shows the score, as fixed so far, over its PDF. The first time, the PDF is downloaded and its pages read. */
 async function drawOver(): Promise<void> {
   const it = items[at];
@@ -239,7 +244,7 @@ async function drawOver(): Promise<void> {
     const { PdfSheet } = await import("../core/pdf-sheet");
     if (mine !== shown || sheet || !doc) return;
     sheetHas = version; // a fix made while the code loaded is in it
-    opened = sheet = new PdfSheet(ui.over, overScore(doc), (text) => (ui.overNote.textContent = text), () => 0, { scrolls: true, changes: true });
+    opened = sheet = new PdfSheet(ui.over, overScore(doc), sheetSays, () => 0, { scrolls: true, changes: true });
     opened.showNotes(true);
     overButtons();
     const from: PdfSource = { load: () => lib.downloadPdf(piece, pdf) };
@@ -290,7 +295,9 @@ function setEditing(on: boolean): void {
   if (on) edited = false;
   ui.dialog.toggleAttribute("data-edit", on);
   for (const b of [ui.edNotes, ui.fullEdit]) b.setAttribute("aria-pressed", String(on));
-  openPanel(on ? { edit: editNote, beside: (step) => choose(sheet?.noteBeside(chosen?.note ?? null, step) ?? chosen, true), undo } : null);
+  openPanel(on ? { edit: editNote, beside: stepTo, undo, adding: () => setAdding(!adding) } : null);
+  clearTimeout(relining);
+  setAdding(false);
   tell("");
   choose(null);
   if (on) {
@@ -303,16 +310,17 @@ function setEditing(on: boolean): void {
 /** Done: with notes put right, bars that couldn't be found on the PDF may be now, so those are looked for again. */
 function doneEditing(): void {
   setEditing(false);
-  if (!edited || !sheet?.unsure) return;
+  if (!sheet?.hasNotes || !edited || !sheet?.unsure) return;
   sheetHas = -1;
   void draw();
 }
 
 /** Chooses the note to edit. Play then starts from its bar. */
-function choose(to: typeof chosen, show = false): void {
+function choose(to: typeof chosen, show = false, fresh = true): void {
   chosen = to;
   sheet?.pick(to?.note ?? null, show);
   const info = to && doc ? noteInfo(doc, to.note) : null;
+  if (fresh) markUndrawn(show);
   if (info) {
     ui.playFrom.value = String(info.bar);
     showTempo();
@@ -320,17 +328,103 @@ function choose(to: typeof chosen, show = false): void {
   if (editing) showNote(info, history.length > 0);
 }
 
-function editNote(what: Edit): void {
-  if (!doc || !chosen) return status("Tap a note on the PDF first.");
-  const { note, page } = chosen;
+/** Highlights the chosen note's bar (or its line, where that is all that's known) when the note itself isn't drawn. */
+function markUndrawn(show = false): void {
+  if (playback?.isPlaying() || !doc) return;
+  sheet?.pickBar(chosen && sheet.hasNotes && !sheet.spotOf(chosen.note) ? noteInfo(doc, chosen.note).bar - 1 : null, show);
+}
+
+/** The note at a place in the file, on whichever page it is. */
+const noteOn = (note: number): { note: number; page: number } => ({ note, page: sheet?.spotOf(note)?.page ?? (doc && sheet?.placeOf(noteInfo(doc, note).bar - 1)?.page) ?? chosen?.page ?? 1 });
+
+/** The note before or after the chosen one, also where the overlay couldn't draw it. */
+function stepTo(step: 1 | -1): void {
+  if (!doc) return;
+  const to = chosen ? chosen.note + step : 0;
+  if (to >= 0 && to < noteCount(doc)) choose(noteOn(to), true);
+}
+
+let adding = false; // a tap adds the note printed there
+
+function setAdding(on: boolean): void {
+  adding = on;
+  ui.dialog.toggleAttribute("data-adding", on);
+  showAdding(on);
+  tell(on ? "Tap each missing note on the PDF. Press Add note again to stop." : "");
+}
+
+const WAIT = "Still lining the notes up with the PDF. Try again in a moment.";
+
+/** A tap while editing: chooses the note there, or adds the one printed there. */
+async function tapped(e: MouseEvent): Promise<void> {
+  if (!sheet || !doc) return;
+  if (!sheet.hasNotes) return tell(WAIT);
+  const under = sheet.noteUnder(e.clientX, e.clientY);
+  if (!adding) {
+    if (under) {
+      tell("");
+      return choose(under);
+    }
+    const bar = sheet.barUnder(e.clientX, e.clientY);
+    const note = bar === null ? null : firstNoteOf(doc, bar, chosen?.note ?? null);
+    if (note === null) return tell("There's no note there to choose.");
+    choose(noteOn(note));
+    return tell(sheet.spotOf(note) ? "" : "The notes of this bar aren't drawn, because it couldn't be found for certain. ‹ and › step through them.");
+  }
+  const bar = sheet.barUnder(e.clientX, e.clientY);
+  const was = version;
+  const print = await sheet.printUnder(e.clientX, e.clientY);
+  if (!sheet || !doc || was !== version || !adding) return;
+  if (bar === null || !print) return tell("Tap on or close to the staff, where the missing note is printed.");
+  let into = bar;
+  let after: number | null = null;
+  const own = chosen && noteInfo(doc, chosen.note).bar - 1;
+  if (!sheet.placeOf(bar)?.sure || (own !== null && !sheet.placeOf(own))) {
+    // which bar it is can only be told by the note that is chosen, such as the rest of a bar just added
+    if (own === null || (sheet.placeOf(own) && sheet.placeOf(own)!.line !== sheet.placeOf(bar)?.line)) return tell("Lento isn't sure which bar that is. Turn Add note off, step to a note in that bar with ‹ and ›, then add the note after it.");
+    into = own;
+    after = chosen!.note;
+  }
+  const page = (sheet.placeOf(into) ?? sheet.placeOf(bar))!.page;
+  const drawn = sheet;
+  editNote((d) => addNote(d, { bar: into, staff: print.staff, step: print.step, hollow: print.hollow, x: print.x, gap: print.size, xOf: (n) => (after === null ? drawn.spotOf(n) : null), after }), { note: chosen?.note ?? 0, page });
+}
+
+let relining = 0;
+
+/** An edited bar that couldn't be found on the PDF may be found now: looked for after a pause, not after every press. */
+function relineSoon(bar: number): void {
+  clearTimeout(relining);
+  if (!sheet?.hasNotes || sheet.placeOf(bar)?.sure) return;
+  const on = sheet;
+  relining = window.setTimeout(() => on === sheet && doc && on.rescore(overScore(doc)), 2000);
+}
+
+function editNote(what: Edit, where = chosen): void {
+  if (!doc || !where) return status("Tap a note on the PDF first.");
+  const { note, page } = where;
   const had = noteCount(doc);
+  const bars = measureCount(doc);
   const before = changes.length;
-  fix((d) => what(d, note), chosen);
+  let next: number | null = null;
+  const at: NonNullable<Before["at"]> = { note, page, changed: note, bars: false };
+  fix((d) => {
+    const done = what(d, note);
+    if (typeof done === "string") return done;
+    next = at.changed = done.note;
+    at.bars = measureCount(d) !== bars;
+    return done.said;
+  }, at);
   if (!doc || changes.length === before) return; // refused: the reason is in the status line
   edited = true;
   const now = noteCount(doc);
-  void sheet?.renote(overScore(doc), page, note, now - had);
-  choose({ note: Math.min(note, now - 1), page }); // after Delete, the one that took its place
+  const on = sheet;
+  if (at.bars) on?.rescore(overScore(doc));
+  else {
+    void on?.renote(overScore(doc), page, at.changed, now - had).then(() => on === sheet && editing && markUndrawn());
+    relineSoon(noteInfo(doc, next ?? Math.min(note, now - 1)).bar - 1);
+  }
+  choose(noteOn(next ?? Math.min(note, now - 1)), false, false); // after Delete, the one that took its place
   status(`${changes[changes.length - 1]}.`);
 }
 
@@ -572,12 +666,13 @@ function undo(): void {
   version++;
   stopPlay();
   fillStaffs();
-  if (last.at && sheet && ui.panes.dataset.show === "both" && sheetHas === version - 1) {
+  clearTimeout(relining);
+  if (last.at && !last.at.bars && sheet && ui.panes.dataset.show === "both" && sheetHas === version - 1) {
     sheetHas = version;
-    void sheet.renote(overScore(doc), last.at.page, last.at.note, noteCount(doc) - had);
+    void sheet.renote(overScore(doc), last.at.page, last.at.changed, noteCount(doc) - had).then(() => editing && markUndrawn());
   } else void draw();
   if (editing) {
-    choose(last.at ?? chosen, true);
+    choose(last.at ? { note: last.at.note, page: last.at.page } : chosen, true, false);
     status("Took back the last fix.");
   }
 }
@@ -913,12 +1008,11 @@ ui.xml.addEventListener("click", (e) => {
   void togglePlay({ pageFirst, beat });
 });
 
-// Tap a bar on the PDF (Both) to listen from there; while editing, tap a note to choose it
+// Tap a bar on the PDF (Both) to listen from there; while editing, tap a note to choose or add it
 ui.over.addEventListener("click", (e) => {
   if (editing) {
-    const note = sheet?.noteUnder(e.clientX, e.clientY) ?? null;
-    if (note) tell("");
-    return note ? choose(note) : tell("There's no note there to choose. Bars without red notes can't be edited here yet.");
+    void tapped(e);
+    return;
   }
   const beat = sheet?.beatUnder(e.clientX, e.clientY) ?? null;
   if (beat !== null) void togglePlay({ pageFirst: 0, beat });

@@ -645,13 +645,18 @@ body:has(#view-practice.focus:not([hidden])) .top { display: none; }
 .rv-ed .hint { flex: 1 1 200px; margin: 0; padding: 0; }
 .rv-ed .hint:empty { display: none; }
 .rv[data-edit] .rv-over .pdf-pages { cursor: pointer; }
+.rv[data-adding] .rv-over .pdf-pages { cursor: crosshair; }
+.rv-ed-row button { white-space: nowrap; }
+#rv-ed-bar-row:not([data-open]) { display: none; }
 .rv-panes:not([data-show="both"]) #rv-full-edit { display: none; }
 .rv[data-full][data-edit] > .rv-side { display: block !important; }
 .rv[data-full][data-edit] > .rv-side > :not(.rv-ed) { display: none; }
 @media (max-width: 760px), (max-height: 500px) {
   .rv-ed { gap: 4px; }
-  .rv-ed-row { flex: 1 1 100%; }
+  .rv-ed-row { flex: 1 1 100%; min-width: 0; }
   .rv-ed-row button { flex: 1 1 0; min-width: 0; }
+  .rv-ed-words { flex-wrap: wrap; }
+  .rv-ed-words button { flex: 1 1 auto; padding: 4px 5px; font-size: 0.92rem; }
   .rv-ed-title { font-size: 0.95rem; }
   /* while editing, the page gets what these take: Done brings them back */
   .rv[data-edit] :is(.rv-switch, .rv-found, .rv-ask, .rv-fix, .rv-bottom, .rv-over .pdf-look label, .rv-over .pdf-look .hint) { display: none; }

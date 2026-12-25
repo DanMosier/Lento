@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alterNote, deleteNote, dotNote, moveNote, noteInfo, setNoteLength, toggleRest } from "../src/convert/note-edit";
+import { addBar, addNote, alterNote, deleteBar, deleteNote, dotNote, moveNote, type NewNote, noteInfo, setNoteLength, toggleRest } from "../src/convert/note-edit";
 import { scoreNotes } from "../src/core/pdf-follow/score-notes";
 
 type Extra = { acc?: string; alter?: number; type?: string; dur?: number; beam?: string; tie?: string; marks?: string; chord?: boolean; voice?: number; dot?: boolean; triplet?: boolean };
@@ -160,4 +160,134 @@ it("the overlay names notes by their place in the file", async () => {
   const d = score(n("C3") + n("E3", { chord: true }) + n("r") + n("D3", quarter), n("G3", quarter));
   const { bars } = await scoreNotes(d);
   expect(bars.map((b) => b.map((o) => [...o.heads, ...o.rests].map((h) => h.note)))).toEqual([[[0, 1], [2], [3]], [[4]]]);
+});
+
+describe("adding notes", () => {
+  // where the notes are drawn: evenly, 10 apart, a staff's line gap being 1
+  const at = (x: number, step: number, more: Partial<NewNote> = {}): NewNote => ({ bar: 0, staff: 0, step, hollow: false, x, gap: 1, xOf: (i) => ({ x: i * 10, onPage: true }), after: null, ...more });
+
+  it("puts a note between its neighbors, as high as it is printed, and under their beam", () => {
+    const d = score(n("C3", { beam: "begin" }) + n("E3", { beam: "end" }) + n("G3", quarter));
+    expect(addNote(d, at(5, 6))).toEqual({ said: "Measure 1: F♯3 added", note: 1 }); // the key's sharp
+    expect(names(d)).toEqual(["C3", "F#3", "E3", "G3"]);
+    expect(all(d, "type")).toEqual(["eighth", "eighth", "eighth", "quarter"]);
+    expect(all(d, "beam")).toEqual(["begin", "continue", "end", ""]);
+    expect(noteInfo(d, 1).beats).toEqual({ has: 2.5, wants: 2 });
+    expect(inOrder(d)).toBe(true);
+  });
+
+  it("before the first and after the last, a half where the head is hollow", () => {
+    const d = score(n("C3", quarter));
+    expect(addNote(d, at(-5, 0)).note).toBe(0);
+    expect(addNote(d, at(99, 1, { hollow: true })).note).toBe(2);
+    expect(names(d)).toEqual(["G2", "C3", "A2"]);
+    expect(all(d, "duration")).toEqual(["2", "2", "4"]);
+  });
+
+  it("into a chord, once", () => {
+    const d = score(n("C3", quarter) + n("D3", quarter));
+    expect(addNote(d, at(0.3, 5)).said).toBe("Measure 1: E3 added to the chord");
+    expect(names(d)).toEqual(["C3", "E3", "D3"]);
+    expect(noteInfo(d, 1).beats).toEqual({ has: 2, wants: 2 });
+    expect(() => addNote(d, at(0, 5))).toThrow(/already/);
+    expect(inOrder(d)).toBe(true);
+  });
+
+  it("not into the chord of a note that is only guessed to be there", () => {
+    const d = score(n("C3", quarter) + n("D3", quarter));
+    addNote(d, at(10.3, 5, { xOf: (i) => ({ x: i * 10, onPage: i === 0 }) }));
+    expect(names(d)).toEqual(["C3", "D3", "E3"]);
+    expect(d.getElementsByTagName("chord")).toHaveLength(0);
+  });
+
+  it("in place of a rest printed there, or of a whole-bar rest", () => {
+    const d = score(n("C3") + n("r") + n("D3", quarter), '<note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>');
+    expect(addNote(d, at(10, 5)).said).toBe("Measure 1: E3 added in place of the rest");
+    addNote(d, at(33, 0, { bar: 1 }));
+    expect(names(d)).toEqual(["C3", "E3", "D3", "G2"]);
+    expect(all(d, "type")).toEqual(["eighth", "eighth", "quarter", "quarter"]);
+  });
+
+  it("after the chosen note where the bar's notes aren't drawn", () => {
+    const d = score(n("C3") + n("D3") + n("E3", quarter));
+    expect(addNote(d, at(500, 2, { xOf: () => null, after: 0 })).note).toBe(1);
+    expect(names(d)).toEqual(["C3", "B2", "D3", "E3"]);
+  });
+
+  it("on the right staff of the right part, leaving the other voice alone", () => {
+    const d = duo();
+    expect(addNote(d, at(99, 0, { staff: 2, bar: 0 })).said).toBe("Measure 1: G2 added");
+    const added = notes(d).find((e) => names(d)[notes(d).indexOf(e)] === "G2")!;
+    expect(get(added, "staff")).toBe("2");
+    expect(added.parentElement!.parentElement!.id).toBe("P2");
+    expect(() => addNote(d, at(0, 0, { staff: 3 }))).toThrow(/no part/);
+  });
+});
+
+/** A one-staff part and a piano, two bars. */
+function duo(): Document {
+  const time = "<time><beats>2</beats><beat-type>4</beat-type></time>";
+  const on = (s: string, staff: number) => s.replace("</note>", `<staff>${staff}</staff></note>`).replace(/(<staff>\d<\/staff>)/, "$1");
+  const half = { dur: 4, type: "half" };
+  const piano = on(n("C5", half), 1) + "<backup><duration>4</duration></backup>" + on(n("C3", { ...half, voice: 5 }), 2);
+  return new DOMParser().parseFromString(
+    `<score-partwise><part-list><score-part id="P1"/><score-part id="P2"/></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions>${time}<clef><sign>F</sign><line>4</line></clef></attributes>${n("C3", half)}</measure><measure number="2">${n("D3", half)}</measure></part><part id="P2"><measure number="1"><attributes><divisions>2</divisions>${time}<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>${piano}</measure><measure number="2">${piano}</measure></part></score-partwise>`,
+    "application/xml",
+  );
+}
+
+describe("adding and deleting bars", () => {
+  const numbers = (d: Document, part = 0) => Array.from(d.getElementsByTagName("part")[part].children).map((m) => m.getAttribute("number"));
+
+  it("adds an empty bar to every part and staff, and numbers the rest again", () => {
+    const d = duo();
+    expect(addBar(d, 0, "after")).toEqual({ said: "Empty measure 2 added", note: 1 });
+    expect([numbers(d), numbers(d, 1)]).toEqual([["1", "2", "3"], ["1", "2", "3"]]);
+    expect(names(d)).toEqual(["C3", "r", "D3", "C5", "C3", "r", "r", "C5", "C3"]);
+    expect(noteInfo(d, 1).beats).toEqual({ has: 2, wants: 2 });
+    expect(noteInfo(d, 6).beats).toEqual({ has: 2, wants: 2 });
+  });
+
+  it("before the first bar, the new one takes the clef, key and time", () => {
+    const d = score(n("C3", quarter) + n("D3", quarter), n("E3", quarter));
+    addBar(d, 0, "before");
+    expect(numbers(d)).toEqual(["1", "2", "3"]);
+    const [first, second] = Array.from(d.getElementsByTagName("measure"));
+    expect([first, second].map((m) => m.getElementsByTagName("attributes").length)).toEqual([1, 0]);
+    expect(first.firstElementChild!.localName).toBe("attributes");
+    expect(noteInfo(d, 1).beats).toEqual({ has: 2, wants: 2 });
+  });
+
+  it("keeps the double line at the end, and stops numbering where the next piece starts", () => {
+    const end = '<barline location="right"><bar-style>light-heavy</bar-style></barline>';
+    const d = score(n("C3"), n("D3"), n("E3") + end);
+    d.getElementsByTagName("measure")[2].setAttribute("number", "1");
+    addBar(d, 0, "after");
+    expect(numbers(d)).toEqual(["1", "2", "3", "1"]);
+    addBar(d, 3, "after");
+    expect(d.getElementsByTagName("measure")[4].lastElementChild!.localName).toBe("barline");
+    expect(d.getElementsByTagName("barline")).toHaveLength(1);
+  });
+
+  it("deletes a bar in every part", () => {
+    const d = duo();
+    expect(deleteBar(d, 0)).toEqual({ said: "Measure 1 taken out", note: 0 });
+    expect([numbers(d), numbers(d, 1)]).toEqual([["1"], ["1"]]);
+    expect(names(d)).toEqual(["D3", "C5", "C3"]);
+    expect(noteInfo(d, 0).beats).toEqual({ has: 2, wants: 2 }); // the divisions and time stay
+    expect(addNote(d, { bar: 0, staff: 0, step: 0, hollow: false, x: 9, gap: 1, xOf: () => ({ x: 0, onPage: true }), after: null }).said).toContain("G2"); // and the clef
+    expect(() => deleteBar(d, 0)).toThrow(/only bar/);
+  });
+
+  it("hands slurs, ties, hairpins and tempo on when a bar goes", () => {
+    const wedge = (type: string) => `<direction><direction-type><wedge type="${type}"/></direction-type></direction>`;
+    const tempo = '<direction><direction-type><words>Allegro</words></direction-type><sound tempo="120"/></direction>';
+    const d = score(n("C3", { ...quarter, marks: slur("start") }) + n("D3", { ...quarter, tie: "start" }), tempo + n("D3", { ...quarter, tie: "stop" }) + wedge("crescendo") + n("E3", { ...quarter, marks: slur("stop") }), n("F3", quarter) + wedge("stop"));
+    deleteBar(d, 2);
+    expect(names(d)).toEqual(["C3", "D3", "F3"]);
+    expect(notes(d).map((e) => e.getElementsByTagName("slur")[0]?.getAttribute("type") ?? "")).toEqual(["start", "stop", ""]);
+    expect(d.getElementsByTagName("tie")).toHaveLength(0);
+    expect(Array.from(d.getElementsByTagName("wedge")).map((w) => w.getAttribute("type"))).toEqual(["crescendo", "stop"]);
+    expect(d.getElementsByTagName("sound")[0].getAttribute("tempo")).toBe("120");
+  });
 });
