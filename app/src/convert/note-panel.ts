@@ -3,15 +3,16 @@
  * on the PDF and hands on what is pressed; review.ts changes the score (note-edit.ts) and draws it again.
  */
 import { $ } from "../core/app";
-import { alterNote, deleteNote, dotNote, LENGTHS, moveNote, setNoteLength, toggleRest, type Length, type NoteInfo } from "./note-edit";
+import { addBar, alterNote, deleteBar, deleteNote, dotNote, LENGTHS, moveNote, setNoteLength, toggleRest, type Done, type Length, type NoteInfo } from "./note-edit";
 
-/** Changes the score at a note and says what it did. */
-export type Edit = (doc: Document, note: number) => string;
+/** Changes the score at a note, and says what it did and, where that isn't the same one, which note to go on with. */
+export type Edit = (doc: Document, note: number) => string | Done;
 
 interface Told {
   edit: (what: Edit) => void;
   beside: (step: 1 | -1) => void;
   undo: () => void;
+  adding: () => void; // the Add note button
 }
 
 const box = $("rv-ed");
@@ -20,6 +21,9 @@ const beats = $("rv-ed-beats");
 const say = $("rv-ed-say");
 const rest = $<HTMLButtonElement>("rv-ed-rest");
 const undo = $<HTMLButtonElement>("rv-ed-undo");
+const add = $<HTMLButtonElement>("rv-ed-add");
+const bars = $<HTMLButtonElement>("rv-ed-bars");
+const barRow = $("rv-ed-bar-row");
 const dot = $<HTMLButtonElement>("rv-ed-dot");
 const lengths = new Map<Length, HTMLButtonElement>();
 const alters = new Map<number, HTMLButtonElement>();
@@ -42,11 +46,18 @@ const to = {
   delete: () => does(deleteNote),
   dot: () => does(dotNote),
   undo: () => told?.undo(),
+  add: () => told?.adding(),
+  "bar-before": () => does((d, n) => addBar(d, n, "before")),
+  "bar-after": () => does((d, n) => addBar(d, n, "after")),
+  "bar-delete": () => does(deleteBar),
   prev: () => told?.beside(-1),
   next: () => told?.beside(1),
 };
 
 for (const [name, act] of Object.entries(to)) $(`rv-ed-${name}`).addEventListener("click", act);
+bars.addEventListener("click", () => {
+  bars.setAttribute("aria-expanded", String(barRow.toggleAttribute("data-open")));
+});
 for (const b of box.querySelectorAll<HTMLButtonElement>("[data-alter]")) {
   const alter = Number(b.dataset.alter);
   alters.set(alter, b);
@@ -84,6 +95,9 @@ function keyed(e: KeyboardEvent): (() => void) | null {
       return () => does((d, n) => alterNote(d, n, -1));
     case "=":
       return () => does((d, n) => alterNote(d, n, 0));
+    case "n":
+    case "N":
+      return to.add;
     case ".":
       return to.dot;
     case "0":
@@ -119,7 +133,7 @@ export function showNote(note: NoteInfo | null, canUndo: boolean): void {
   const off = !!note?.beats && Math.abs(note.beats.has - note.beats.wants) > 0.01;
   beats.textContent = note?.beats ? `${count(note.beats.has)} of ${note.beats.wants} beats in the bar` : "";
   beats.toggleAttribute("data-off", off);
-  for (const b of box.querySelectorAll<HTMLButtonElement>(".rv-ed-row button")) b.disabled = !note && b.id !== "rv-ed-next";
+  for (const b of box.querySelectorAll<HTMLButtonElement>(".rv-ed-row button")) b.disabled = !note && !["rv-ed-next", "rv-ed-add", "rv-ed-bars"].includes(b.id);
   undo.disabled = !canUndo;
   for (const [type, b] of lengths) b.setAttribute("aria-pressed", String(note?.type === type));
   dot.setAttribute("aria-pressed", String(!!note?.dotted));
@@ -132,6 +146,11 @@ export function showNote(note: NoteInfo | null, canUndo: boolean): void {
   }
   $<HTMLButtonElement>("rv-ed-up").disabled = $<HTMLButtonElement>("rv-ed-down").disabled = note.rest;
   if (note.grace) rest.disabled = true;
+}
+
+/** Whether taps on the PDF add notes now. */
+export function showAdding(on: boolean): void {
+  add.setAttribute("aria-pressed", String(on));
 }
 
 export function tell(text: string): void {

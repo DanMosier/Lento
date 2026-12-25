@@ -271,13 +271,24 @@ page zooms in on a phone, and **‹ ›** step from note to note. Then:
 | ♭ ♮ ♯ | - = + | Makes it flat, natural or sharp, also for later notes in the bar that follow it |
 | Note pictures, • | 7 to 2 (whole to 32nd), . | Changes its length, with its whole chord. What follows in the bar moves along |
 | Rest / Note | 0 | Makes the note a rest, or a rest a note |
+| Add note | N | Then tap each missing note where it is printed. Press it again to stop |
 | Delete | Delete | Takes the note out. What follows in the bar moves up, so no gap is left |
+| Bar | | Shows **+ Bar before**, **+ Bar after** and **Delete bar**, for the chosen note's bar. They change every part |
 | Undo | Ctrl+Z | Takes back the last fix |
 | Done | Esc | Leaves editing. **Approve** then saves all fixes |
 
 The line above the buttons says how many beats the bar has, in yellow when that isn't what the time signature asks for.
-Missing notes and bars can't be added yet, and bars with no notes drawn over them can't be edited here. The fixes are
-saved like any other in Review, so they count as corrections homr can learn from ([homr-learning.md](homr-learning.md)).
+
+An added note takes its pitch from the staff line or space it is printed on (with the key and earlier accidentals in the
+bar), and its length from the notes beside it, so check the length. Tapped above or below another note, it joins that
+chord. A bar the converter left out: choose a note in the bar before it, press **+ Bar after**, wait a few seconds while
+the notes are lined up with the PDF again, then add its notes from left to right.
+
+Bars with no red notes over them couldn't be found on the PDF for certain. Reach them with **‹ ›**: the bar, or its whole
+line, is highlighted instead of the note. A note added there goes after the chosen one.
+
+The fixes are saved like any other in Review, so they count as corrections homr can learn from
+([homr-learning.md](homr-learning.md)).
 
 ## A full score and a separate part in one PDF
 

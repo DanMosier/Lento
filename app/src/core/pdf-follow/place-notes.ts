@@ -145,6 +145,36 @@ function placeBar({ mask, w, h, y: cutAt, pageH }: Strip, staves: Map<number, St
   return { score, spots, bar };
 }
 
+/** Where a tap on a line of music is: which staff, which step, and whether the page has a note head there. */
+export interface TapPlace {
+  staff: number; // counted from the top of the line of music, until match-all.ts makes it the score's count
+  step: number; // lines and spaces above the bottom line
+  x: number; // of the head, or of the tap where there is none; a fraction of the page's width
+  size: number; // between two staff lines, likewise
+  hollow: boolean;
+  onPage: boolean;
+}
+
+/** A finger is seldom quite on the note, so the best-looking head close by is taken. */
+export function headNear({ mask, w, h, y: cutAt, pageH, staves }: Strip, x: number, y: number): TapPlace | null {
+  const [px, py] = [x * w, y * pageH - cutAt];
+  const away = (s: Staff) => Math.max(lineY(s, 0, px) - py, py - lineY(s, 4, px), 0);
+  const staff = staves.reduce((a, b, k) => (away(b) < away(staves[a]) ? k : a), 0);
+  const s = staves[staff];
+  if (!s || away(s) > 6 * s.space) return null;
+  const row = (step: number, c: number) => lineY(s, 4, c) - (step * (lineY(s, 4, c) - lineY(s, 0, c))) / 8;
+  const exact = ((lineY(s, 4, px) - py) * 8) / (lineY(s, 4, px) - lineY(s, 0, px));
+  let best = { step: Math.round(exact), x: px, hollow: false, score: SEEN, look: 0 };
+  for (let step = Math.ceil(exact - 2.2); step <= exact + 2.2; step++)
+    for (let c = Math.round(px - 1.3 * s.space); c <= px + 1.3 * s.space; c++)
+      for (const hollow of [false, true]) {
+        const look = headAt(mask, w, h, c, row(step, c), s.space, hollow);
+        const score = look - 0.08 * Math.abs(step - exact) - (0.12 * Math.abs(c - px)) / s.space;
+        if (look >= SEEN && score > best.score - (best.look ? 0 : 0.35)) best = { step, x: c, hollow, score, look };
+      }
+  return { staff, step: best.step, x: (best.x + 0.5) / w, size: s.space / w, hollow: best.hollow, onPage: best.look > 0 };
+}
+
 /** The sample points of a head as steps through the strip's pixels, for one size of head. Worked out once: this is the inner loop. */
 interface Stencil {
   rim: Int32Array;

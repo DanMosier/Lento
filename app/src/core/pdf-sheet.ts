@@ -8,6 +8,7 @@ import { openDoc, type PdfDoc } from "./pdf";
 import { PdfPages } from "./pdf-pages";
 import type { BarPlace } from "./pdf-follow/match";
 import type { PageNotes } from "./pdf-follow/match-all";
+import type { TapPlace } from "./pdf-follow/place-notes";
 import { followed } from "./pdf-follow/part-pages";
 import { PageReader, type Stretch } from "./pdf-follow/read-bars";
 import { scoreBars } from "./pdf-follow/score-bars";
@@ -105,20 +106,21 @@ export class PdfSheet {
   rescore(score: PdfScore): void {
     this.score = score;
     if (!this.reader) return; // not open yet: it starts with this one
+    this.notes = null; // what is drawn no longer says which note is which
     this.turn++;
     void this.find();
   }
 
   /**
    * A note on `page` was edited, with the bars as they were: only that page's notes are placed again. `at` is the edited
-   * note's place in the file and `more` how many notes the file now has more (or less) after it.
+   * (or added, or deleted) note's place in the file and `more` how many notes the file now has more or less from there on.
    */
   async renote(score: PdfScore, page: number, at: number, more: number): Promise<void> {
     const { reader, notes } = this;
     if (!reader || !notes) return this.rescore(score); // still being matched: that starts again with this score
     this.score = score;
     this.stale.add(page);
-    if (more) for (const on of notes) for (const s of [...on.spots, ...on.rests]) if (s.note > at) s.note += more;
+    if (more) for (const on of notes) for (const s of [...on.spots, ...on.rests]) if (more > 0 ? s.note >= at : s.note > at) s.note += more;
     const turn = ++this.turn;
     const old = () => this.closed || turn !== this.turn;
     try {
@@ -162,13 +164,41 @@ export class PdfSheet {
     return best;
   }
 
-  /** The note drawn before or after one, in the file's order: along the same part. With null, the first one. */
-  noteBeside(note: number | null, step: 1 | -1): { note: number; page: number } | null {
-    let best: { note: number; page: number } | null = null;
-    this.notes?.forEach((on, i) => {
-      for (const s of [...on.spots, ...on.rests]) if ((note === null || (s.note - note) * step > 0) && (!best || (best.note - s.note) * step > 0)) best = { note: s.note, page: i + 1 };
-    });
-    return best;
+  /** Where a note is drawn, or null: how far across which page, and whether the print has it there. */
+  spotOf(note: number): { page: number; x: number; onPage: boolean } | null {
+    for (const [i, on] of (this.notes ?? []).entries()) {
+      const s = on.spots.find((q) => q.note === note);
+      const rest = on.rests.find((q) => q.note === note);
+      if (s || rest) return { page: i + 1, x: (s ?? rest)!.x, onPage: s?.onPage ?? true };
+    }
+    return null;
+  }
+
+  /** Where a bar (from 0) is. Not `sure`: only which line of music it is on, or not even that (null). */
+  placeOf(bar: number): BarPlace | null {
+    return this.places[bar] ?? null;
+  }
+
+  /** The bar under a point on the screen, a guess where it isn't sure. */
+  barUnder(clientX: number, clientY: number): number | null {
+    const p = this.pages?.at(clientX, clientY);
+    return p ? barAt(this.places, p.page, p.x, p.y) : null;
+  }
+
+  /** What is printed under a point on the screen, for adding the note there. */
+  async printUnder(clientX: number, clientY: number): Promise<TapPlace | null> {
+    const p = this.pages?.at(clientX, clientY);
+    return p && this.reader ? this.reader.tap(p.page, p.x, p.y) : null;
+  }
+
+  /** Highlights a bar whose notes aren't drawn (its line, where that is all that's known). */
+  pickBar(bar: number | null, show = false): void {
+    const place = bar === null ? null : this.places[bar];
+    if (!place) return this.pages?.unmark();
+    this.bar = null;
+    this.pages?.mark(place);
+    this.pages?.moveTo(null);
+    if (show) this.pages?.reveal(place);
   }
 
   /** Puts the ring around a note, or takes it away. A note that isn't drawn has none. With `show`, scrolls to it. */

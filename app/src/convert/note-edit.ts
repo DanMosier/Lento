@@ -498,6 +498,262 @@ export function deleteNote(doc: Document, index: number): string {
   return said(p, `${was} taken out`);
 }
 
+// ---- adding notes ----
+
+/** Where a note is to be added, as it is printed. */
+export interface NewNote {
+  bar: number; // from 0
+  staff: number; // counted from the top of the score, from 0
+  step: number; // lines and spaces above the staff's bottom line
+  hollow: boolean;
+  x: number; // how far across the page, and a staff's line gap, in the same measure as xOf gives
+  gap: number;
+  xOf: (note: number) => { x: number; onPage: boolean } | null; // where a note is drawn, and whether the print has it there: only then can the new one belong to its chord
+  after: number | null; // where the bar's notes aren't drawn: the note to put it after
+}
+
+const CLEF_NOTES: Record<string, [note: number, line: number]> = { G: [32, 2], F: [24, 4], C: [28, 3] }; // the note on the clef's own line, counted as letters from C0
+
+/** The note on a staff's bottom line, by the clef in force. */
+function bottomLine(part: Element, at: Element, staff: number): number {
+  return inForce(part, at, (a) => {
+    const c = kids(a, "clef").filter((x) => Number(x.getAttribute("number") || 1) === staff).pop();
+    if (!c) return null;
+    const [note, line] = CLEF_NOTES[text(c, "sign")] ?? CLEF_NOTES.G;
+    return note + 7 * num(c, "clef-octave-change") - 2 * ((num(c, "line") || line) - 1);
+  }, 30);
+}
+
+/** The part a staff of the score is in, and which of the part's staves it is, from 1. */
+function staffAt(doc: Document, staff: number): { part: Element; own: number } {
+  let left = staff;
+  for (const part of kids(doc.documentElement, "part")) {
+    const has = Math.max(1, ...kids(part, "measure").flatMap((m) => kids(m, "attributes")).map((a) => num(a, "staves")));
+    if (left < has) return { part, own: left + 1 };
+    left -= has;
+  }
+  throw new Error("There is no part for that line of music.");
+}
+
+/** What was done, and the note to go on with. */
+export interface Done {
+  said: string;
+  note: number;
+}
+
+const indexOf = (doc: Document, note: Element): number => Array.from(doc.getElementsByTagName("note")).indexOf(note);
+
+/**
+ * Adds a note where one is printed: into the chord at that place, in place of a rest there, or between the notes beside it.
+ * It is as long as its neighbor, as far as its head allows; its sharp or flat comes from the bar and the key.
+ */
+export function addNote(doc: Document, to: NewNote): Done {
+  const { part, own } = staffAt(doc, to.staff);
+  const measure = kids(part, "measure")[to.bar];
+  if (!measure) throw new Error("There is no bar there.");
+  const nth = new Map(Array.from(doc.getElementsByTagName("note")).map((n, i) => [n, i]));
+  const mine = kids(measure, "note").filter((n) => !isChord(n) && staffOf(n) === String(own));
+  const seen = mine.flatMap((note) => {
+    const at = to.xOf(nth.get(note)!);
+    return at ? [{ note, ...at }] : [];
+  });
+  const near = seen.length ? seen.reduce((a, b) => (Math.abs(b.x - to.x) < Math.abs(a.x - to.x) ? b : a)) : null;
+  const chosen = to.after === null ? null : doc.getElementsByTagName("note")[to.after];
+  const like = near?.note ?? (chosen?.parentElement === measure ? chordOf(chosen)[0] : mine[mine.length - 1]);
+  if (!like) throw new Error("That bar has nothing on this staff to put a note beside.");
+  const pitch = bottomLine(part, like, own) + to.step;
+  if (pitch < 0 || pitch >= 70) throw new Error("That is too far from the staff for a note.");
+  const p: Place = { note: like, measure, part };
+  const tell = (note: Element, how: string): Done => ({ said: said(p, `${nameOf(note)} added${how}`), note: indexOf(doc, note) });
+  const tune = (note: Element) => {
+    setPitch(note, pitch, 0);
+    setPitch(note, pitch, read(part, measure).get(note)!);
+  };
+
+  const alone = isRest(like) && (kid(like, "rest")!.getAttribute("measure") === "yes" || typeOf(like) < 0);
+  const here = !!near && near.onPage && Math.abs(near.x - to.x) < 0.8 * to.gap;
+  if (isRest(like) && (alone || here)) {
+    if (alone) {
+      kid(like, "rest")!.removeAttribute("measure");
+      setLength(p, to.hollow ? "half" : "quarter", 0);
+    }
+    kid(like, "rest")!.remove();
+    tune(like);
+    beamAgain(p, like, []);
+    return tell(like, " in place of the rest");
+  }
+  if (here) {
+    const chord = chordOf(like);
+    if (chord.some((n) => kid(n, "pitch") && pitchOf(n) === pitch)) throw new Error("That note is already there.");
+    const n = make(like, "note");
+    n.append(make(n, "chord"));
+    for (const c of Array.from(like.children)) if (["grace", "duration", "voice", "type", "dot", "time-modification", "stem", "staff"].includes(c.localName)) n.append(c.cloneNode(true));
+    const grace = kid(n, "grace");
+    if (grace) n.prepend(grace);
+    chord[chord.length - 1].after(n);
+    tune(n);
+    return tell(n, " to the chord");
+  }
+
+  const line = kids(measure, "note").filter((n) => !isChord(n) && voiceOf(n) === voiceOf(like));
+  const before = near ? line.filter((n) => (seen.find((s) => s.note === n)?.x ?? Infinity) < to.x).pop() : like;
+  const after = before ? line[line.indexOf(before) + 1] : line[0];
+  const model = [before, after, ...line].find((n) => n && !isGrace(n) && typeOf(n) >= 0) ?? null;
+  const known = model ? typeOf(model) : 2;
+  const type = to.hollow ? (known < 2 ? known : 1) : Math.max(2, known);
+  const mod = model && type === known ? kid(model, "time-modification") : null;
+  const ratio = mod ? (num(mod, "normal-notes") || 1) / (num(mod, "actual-notes") || 1) : 1;
+  const duration = whole(part, quarters(type, 0) * ratio * divisionsAt(part, like));
+  const n = make(like, "note");
+  n.append(make(n, "duration", String(duration)));
+  if (kid(like, "voice")) n.append(make(n, "voice", text(like, "voice")));
+  n.append(make(n, "type", LENGTHS[type]));
+  if (mod) n.append(mod.cloneNode(true));
+  if (kid(like, "staff")) n.append(make(n, "staff", String(own)));
+  // the beam it goes under: one that goes on past it, or that of a neighbor in the same beat
+  const place = (x: Element | undefined) => (x ? beamGroup(p, x) : []);
+  const [left, right] = [place(before), place(after)];
+  if (before) chordOf(before).pop()!.after(n);
+  else line[0].before(n);
+  keepOthers(n.nextElementSibling, duration);
+  tune(n);
+  const time = timeAt(part, n);
+  const beat = divisionsAt(part, n) * (time && time[1] === 8 && time[0] % 3 === 0 ? 1.5 : 4 / (time?.[1] ?? 4));
+  const at = new Map(voice(measure, n).map((t) => [t.note, Math.floor(t.at / beat + 1e-6)]));
+  const under = left.length && left === right ? left : [left, right].find((g) => g.length && (g.includes(before!) && g.includes(after!) ? true : g.some((x) => at.get(x) === at.get(n)))) ?? [];
+  beamAgain(p, n, under.length ? [...under, n] : []);
+  return tell(n, "");
+}
+
+// ---- bars ----
+
+/** The length of a bar by its time signature, in quarter notes. */
+const barLength = (part: Element, at: Element): number => {
+  const time = timeAt(part, at);
+  return time ? (time[0] * 4) / time[1] : 4;
+};
+
+/** Moves the numbers of the bars from `from` on, up to where they start again (the next piece in a book). */
+function renumber(measures: Element[], from: number, by: number): void {
+  let last = -Infinity;
+  for (const m of measures.slice(from)) {
+    const now = m.getAttribute("number") ?? "";
+    if (!/^\d+$/.test(now) || Number(now) <= last) return;
+    last = Number(now);
+    m.setAttribute("number", String(last + by));
+  }
+}
+
+/** Adds an empty bar before or after the note's bar, in every part. */
+export function addBar(doc: Document, index: number, where: "before" | "after"): Done {
+  const p = find(doc, index);
+  const at = kids(p.part, "measure").indexOf(p.measure) + (where === "after" ? 1 : 0);
+  const staff = staffOf(p.note);
+  let first: Element | null = null;
+  let number = "?";
+  for (const part of kids(doc.documentElement, "part")) {
+    const measures = kids(part, "measure");
+    const beside = measures[where === "after" ? at - 1 : at];
+    if (!beside) continue; // a part that ends sooner
+    const bar = make(part, "measure");
+    const long = whole(part, barLength(part, beside.lastElementChild ?? beside) * divisionsAt(part, beside.lastElementChild ?? beside));
+    const staves = Math.max(1, ...measures.flatMap((m) => kids(m, "attributes")).map((a) => num(a, "staves")));
+    for (let s = 1; s <= staves; s++) {
+      if (s > 1) {
+        const back = make(bar, "backup");
+        back.append(make(back, "duration", String(long)));
+        bar.append(back);
+      }
+      const n = make(bar, "note");
+      const r = make(n, "rest");
+      r.setAttribute("measure", "yes");
+      const same = Array.from(part.getElementsByTagName("note")).find((x) => staffOf(x) === String(s));
+      n.append(r, make(n, "duration", String(long)), make(n, "voice", (same && text(same, "voice")) || String(s)));
+      if (staves > 1) n.append(make(n, "staff", String(s)));
+      bar.append(n);
+      if (part === p.part && String(s) === staff) first = n;
+    }
+    const old = Number(beside.getAttribute("number"));
+    number = beside.getAttribute("number") ?? "";
+    if (/^\d+$/.test(number)) {
+      number = String(where === "after" ? old + 1 : old);
+      if (measures[at] && Number(measures[at].getAttribute("number")) >= Number(number)) renumber(measures, at, 1);
+    }
+    bar.setAttribute("number", number);
+    if (where === "after") {
+      beside.after(bar);
+      const end = kids(beside, "barline").find((b) => (b.getAttribute("location") ?? "right") === "right" && !kid(b, "ending"));
+      if (at === measures.length && end) bar.append(end); // the double line at the end of the piece
+    } else {
+      beside.before(bar);
+      // the clef, key and time of the first bar are now the new one's
+      if (at === 0) for (const el of Array.from(beside.children).slice(0, Math.max(0, Array.from(beside.children).findIndex((c) => c.localName === "note")))) if (["print", "attributes"].includes(el.localName)) bar.insertBefore(el, kid(bar, "note"));
+    }
+  }
+  return { said: `Empty measure ${number} added`, note: indexOf(doc, first!) };
+}
+
+const LINES = ["wedge", "octave-shift", "pedal", "dashes", "bracket"]; // marks that start in one place and stop in another
+
+/** Takes the note's bar out, in every part. What holds from there on (key, clef, tempo, repeats) goes to its neighbors. */
+export function deleteBar(doc: Document, index: number): Done {
+  const p = find(doc, index);
+  const at = kids(p.part, "measure").indexOf(p.measure);
+  if (kids(p.part, "measure").length < 2) throw new Error("This is the only bar there is.");
+  const number = p.measure.getAttribute("number") ?? "?";
+  for (const part of kids(doc.documentElement, "part")) {
+    const measures = kids(part, "measure");
+    const bar = measures[at];
+    if (!bar) continue;
+    const [prev, next] = [measures[at - 1], measures[at + 1]];
+    for (const base of kids(bar, "note").filter((n) => !isChord(n))) {
+      const chord = chordOf(base);
+      for (const n of chord) untie(part, n);
+      passSpans({ note: base, measure: bar, part }, base);
+      for (const n of chord) n.remove();
+    }
+    if (next) {
+      const holds = new Map<string, Element>(); // the last of each kind given in the bar
+      for (const a of kids(bar, "attributes")) for (const c of Array.from(a.children)) if (c.localName !== "measure-style") holds.set(`${c.localName} ${c.getAttribute("number") ?? ""}`, c);
+      let first = Array.from(next.children).find((c) => c.localName !== "print") ?? null;
+      if (holds.size) {
+        let own = first?.localName === "attributes" ? first : null;
+        if (!own) next.insertBefore((own = make(next, "attributes")), first);
+        const order = ["divisions", "key", "time", "staves", "part-symbol", "instruments", "clef", "staff-details", "transpose"];
+        for (const c of holds.values())
+          if (!kids(own, c.localName).some((x) => (x.getAttribute("number") ?? "") === (c.getAttribute("number") ?? "")))
+            own.insertBefore(c, Array.from(own.children).find((x) => order.indexOf(x.localName) > order.indexOf(c.localName)) ?? null);
+        first = own.nextElementSibling;
+      }
+      const page = kid(bar, "print");
+      if (page && !kid(next, "print")) next.prepend(page);
+      const marks = kids(bar, "direction").flatMap((d) => kids(d, "direction-type").flatMap((t) => Array.from(t.children)).filter((m) => LINES.includes(m.localName)).map((m) => ({ d, m })));
+      const stop = (m: Element) => m.getAttribute("type") === "stop";
+      for (const { d, m } of marks) {
+        const other = marks.some((o) => o.m.localName === m.localName && stop(o.m) !== stop(m) && (o.m.getAttribute("number") ?? "1") === (m.getAttribute("number") ?? "1"));
+        if (other) continue; // all of it was in this bar
+        if (!stop(m)) next.insertBefore(d, first);
+        else if (prev) prev.append(d);
+      }
+      for (const d of kids(bar, "direction")) if (d.getElementsByTagName("metronome").length || kid(d, "sound")?.hasAttribute("tempo")) next.insertBefore(d, first);
+    }
+    for (const line of kids(bar, "barline")) {
+      const side = line.getAttribute("location") ?? "right";
+      const to = side === "left" ? next : side === "right" ? prev : null;
+      if (!to || (!kid(line, "repeat") && !kid(line, "ending") && next)) continue;
+      if (kids(to, "barline").some((b) => (b.getAttribute("location") ?? "right") === side)) continue;
+      if (side === "right") to.append(line);
+      else to.insertBefore(line, Array.from(to.children).find((c) => !["print"].includes(c.localName)) ?? null);
+    }
+    bar.remove();
+    tidy(kids(part, "measure").flatMap((m) => kids(m, "note")));
+    if (next && Number(next.getAttribute("number")) === Number(bar.getAttribute("number")) + 1) renumber(measures, at + 1, -1);
+  }
+  const left = kids(p.part, "measure");
+  const beside = left[Math.min(at, left.length - 1)];
+  return { said: `Measure ${number} taken out`, note: Math.max(0, indexOf(doc, kid(beside, "note")!)) };
+}
+
 // ---- telling about a note ----
 
 export interface NoteInfo {
@@ -533,3 +789,10 @@ export function noteInfo(doc: Document, index: number): NoteInfo {
 }
 
 export const noteCount = (doc: Document): number => doc.getElementsByTagName("note").length;
+
+/** The first note of a bar (from 0) of the part that `like` is in, or of the first part. Null when it has none. */
+export function firstNoteOf(doc: Document, bar: number, like: number | null): number | null {
+  const part = (like === null ? null : doc.getElementsByTagName("note")[like]?.parentElement?.parentElement) ?? kid(doc.documentElement, "part");
+  const note = part && kids(part, "measure")[bar] && kid(kids(part, "measure")[bar], "note");
+  return note ? indexOf(doc, note) : null;
+}
