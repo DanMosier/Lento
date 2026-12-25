@@ -1,6 +1,7 @@
 /**
  * The speed trainer's results card: how the last pass went, over the bottom of the score, with a countdown to the next
- * pass. "Next pass now" skips the wait and "Keep open" stops the countdown.
+ * pass. "Next pass now" skips the wait and "Keep open" stops the countdown. The arrow at the top folds the card down to
+ * one line, so the colored notes can be looked over; that stops the countdown too.
  */
 import { $ } from "./dom";
 import type { PassDetails, PassSummary } from "./trainer";
@@ -30,11 +31,14 @@ function changeFrom(before: PassSummary | null, now: PassSummary): string {
   return d === 0 ? " Same as the pass before." : ` ${Math.abs(d)} points ${d > 0 ? "better" : "lower"} than the pass before.`;
 }
 
-export function setUpTrainerCard(next: () => void) {
+export function setUpTrainerCard(next: () => void, onFold: () => void) {
   const card = $("tr-card");
   const body = $("tr-card-body");
   const go = $<HTMLButtonElement>("tr-next");
   const keep = $<HTMLButtonElement>("tr-keep");
+  const fold = $<HTMLButtonElement>("tr-fold");
+  const foldText = $("tr-fold-text");
+  let short = ""; // the pass in one line, for the folded card
   let timer = 0;
 
   const hide = (): void => {
@@ -55,6 +59,18 @@ export function setUpTrainerCard(next: () => void) {
     go.textContent = "Next pass";
     keep.hidden = true;
   };
+  const setFolded = (folded: boolean): void => {
+    card.classList.toggle("folded", folded);
+    body.hidden = folded;
+    fold.setAttribute("aria-expanded", String(!folded));
+    foldText.textContent = folded ? short : "Results";
+  };
+  fold.addEventListener("click", () => {
+    const folded = !card.classList.contains("folded");
+    if (folded) hold(); // looking at the score: no pass starts by itself
+    setFolded(folded);
+    if (folded) onFold();
+  });
   go.addEventListener("click", start);
   keep.addEventListener("click", hold);
 
@@ -80,6 +96,8 @@ export function setUpTrainerCard(next: () => void) {
         }
         body.append(list);
       }
+      short = `${p.percent}% right`;
+      setFolded(false);
       card.hidden = false;
       card.scrollTop = 0;
       clearTimeout(timer);

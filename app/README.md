@@ -31,7 +31,8 @@ several tries.
 The **speed trainer** loops the chosen measures and listens to each pass: a clean pass (80, 90 or 100% of notes in
 tune and on time, without falling behind) raises the tempo a step toward the target; two passes with mistakes in a
 row step it back. After each pass a results card shows the percent right, the kinds of mistakes and the measures that
-need work, for 10 seconds or as long as you choose, and the notes on the score take the color of their result. The score
+need work, for 10 seconds or as long as you choose, and the notes on the score take the color of their result. **Hide ▾**
+folds the card to one line so you can scroll through the colored notes; the next pass waits until you tap **Next pass**. The score
 is right notes ÷ notes checked, where right means in tune or slightly off, and on time. **Times at each speed** asks for that many clean passes before the
 tempo goes up (they needn't be in a row). Every piece opens at 100% tempo. It remembers the fastest clean pass for each passage. Untick **Listen and
 score each pass** to just play along: the microphone stays off and the tempo goes up every time.
