@@ -134,6 +134,21 @@ def test_no_trace_or_reading_by_system_is_not_checked() -> None:
     assert layout_check.missing_staves([4], {"pages": [{"systems": [1]}], "by_system": {}}) == []
 
 
+def joined_page() -> np.ndarray:
+    """Staves in pairs, each pair joined by a line at the left (a duet)."""
+    g = staff_page(24)
+    for top in (200, 800, 1400):
+        g[top: top + 300 + 4 * 24 + 2, 118:122] = 20
+    return g
+
+
+def test_one_line_per_system(tmp_path: Path) -> None:
+    solo, duet = save(tmp_path / "solo.pdf", staff_page(24)), save(tmp_path / "duet.pdf", joined_page())
+    assert layout_check.systems_on_pages(duet) == [[2, 2, 2]]
+    assert layout_check.one_line_per_system(solo) and not layout_check.one_line_per_system(duet)
+    assert not layout_check.one_line_per_system(tmp_path / "missing.pdf")
+
+
 # ---- cleaning a poor scan ----
 
 def staff_page(space: int, w: int = 1700, h: int = 2200) -> np.ndarray:
@@ -168,6 +183,25 @@ def test_a_crooked_small_print_scan_is_straightened_and_enlarged(tmp_path: Path)
     p = cleanup.plan(used)
     assert not p.straighten  # straight now
     assert pdf.read_bytes() == pdf.read_bytes()  # the library's PDF untouched (it was only read)
+
+
+def fan_page() -> np.ndarray:
+    """Level lines at the top, slanting down the page, as on a copy from a thick book."""
+    w, h = 1700, 2200
+    page = np.full((h, w), 255, dtype=np.uint8)
+    x = np.arange(120, w - 120)
+    for s, slant in enumerate((0, 0, 0.5, 2, 3, 3, 3)):
+        for k in range(5):
+            y = (150 + s * 280 + k * 20 + (x - 120) * np.tan(np.radians(slant))).astype(int)
+            for thick in range(2):
+                page[y[y + thick < h] + thick, x[y + thick < h]] = 20
+    return page
+
+
+def test_a_page_whose_lines_slant_unevenly_is_not_turned(tmp_path: Path) -> None:
+    p = cleanup.plan(save(tmp_path / "a.pdf", fan_page()))
+    assert p.bent == [0] and not p.straighten
+    assert "left page 1 unstraightened" in cleanup.Plan(levels=True, bent=[0]).describe()
 
 
 def test_cleanup_off_never_touches_it(tmp_path: Path) -> None:

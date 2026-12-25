@@ -409,10 +409,11 @@ def run_homr(
                 config.on_page(pdf_path, int(m.group(1)), int(m.group(2)))
 
         produced = work / "score.musicxml"
+        lone = {"LENTO_LONE_LINES": "1"} if layout_check.one_line_per_system(source) else {}
 
         def attempt() -> tuple[int, str]:
             try:
-                extra = model_env(config)
+                extra = {**model_env(config), **lone}
                 code, text = (_stream_in_homr_env(python, args, work, timeout, on_line, extra) if extra
                               else _stream_in_homr_env(python, args, work, timeout, on_line))
             except subprocess.TimeoutExpired as exc:
@@ -444,6 +445,9 @@ def run_homr(
         report = check_score(produced, trace, config.review_below)
         if trace and trace.get("model"):
             report.problems.append(f"read with homr retrained on your corrections ({trace['model']})")
+        if trace and trace.get("lines_parted"):
+            pages = ", ".join(map(str, trace["lines_parted"]))
+            report.problems.append(f"page {pages}: homr took separate lines for instruments playing together; kept them apart")
         report.problems.extend(split)
         if not split:
             doubt = _doubtful_pairs(produced, pdf_path.stem)
