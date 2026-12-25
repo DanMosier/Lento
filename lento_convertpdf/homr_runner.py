@@ -329,6 +329,16 @@ def _carry_tuplets(produced: Path) -> int:
         return 0
 
 
+def _missed_meters(produced: Path) -> list[tuple[int, tuple[int, int]]]:
+    """Time signature changes homr missed (meters.py). Never stops a conversion."""
+    from . import meters
+
+    try:
+        return meters.apply_if_enabled(produced)
+    except Exception:  # noqa: BLE001 - a reading that this can't handle is kept as homr wrote it
+        return []
+
+
 def _learned_fixes(produced: Path, rules: str) -> list[dict]:
     """Put right mistakes homr keeps making (learned_fixes.py). Never stops a conversion: a fix that fails is skipped."""
     from . import learned_fixes
@@ -409,10 +419,11 @@ def run_homr(
                 config.on_page(pdf_path, int(m.group(1)), int(m.group(2)))
 
         produced = work / "score.musicxml"
+        lone = {"LENTO_LONE_LINES": "1"} if not config.part_apart and layout_check.one_line_per_system(source) else {}
 
         def attempt() -> tuple[int, str]:
             try:
-                extra = model_env(config) | ({"LENTO_PART_APART": "1"} if config.part_apart else {})
+                extra = {**model_env(config), **lone, **({"LENTO_PART_APART": "1"} if config.part_apart else {})}
                 code, text = (_stream_in_homr_env(python, args, work, timeout, on_line, extra) if extra
                               else _stream_in_homr_env(python, args, work, timeout, on_line))
             except subprocess.TimeoutExpired as exc:
@@ -439,6 +450,9 @@ def run_homr(
         split = _split_pairs(produced, trace)
         expand_multirests(produced)
         carried = _carry_tuplets(produced)
+        meters = _missed_meters(produced)
+        if meters:
+            carried += _carry_tuplets(produced)  # bars that were judged by the wrong time signature before
         parts = check_output(produced)
         fixed = _learned_fixes(produced, config.learned_fixes)
         report = check_score(produced, trace, config.review_below)
@@ -446,6 +460,9 @@ def run_homr(
             report.problems.append(f"read with homr retrained on your corrections ({trace['model']})")
         if trace and trace.get("piano_only"):
             report.problems.append("read the piano's staves only: the small solo line above them was found in some lines and missed in others")
+        if trace and trace.get("lines_parted"):
+            pages = ", ".join(map(str, trace["lines_parted"]))
+            report.problems.append(f"page {pages}: homr took separate lines for instruments playing together; kept them apart")
         report.problems.extend(split)
         if not split:
             doubt = _doubtful_pairs(produced, pdf_path.stem)
@@ -455,6 +472,9 @@ def run_homr(
                     report.level = "review"
         if carried:
             report.problems.append(f"carried unmarked triplets on in {carried} bar{'s' if carried != 1 else ''}")
+        if meters:
+            report.problems.append("put back missed time signatures: "
+                                   + ", ".join(f"{beats}/{beat_type} from m. {bar}" for bar, (beats, beat_type) in meters))
         if fixed:
             report.learned_fixes = fixed
             report.problems.append("fixed homr's usual mistakes: " + "; ".join(f["text"] for f in fixed))

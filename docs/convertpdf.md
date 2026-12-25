@@ -38,6 +38,10 @@ flowchart LR
   printed nearby (9 beamed eighths in a 3/4 bar), but only in beamed groups of three, only where the part's other
   bars mostly fit the time signature, and never right after a rest of the same value. `LENTO_TUPLET_CARRY=0` turns
   it all off; `LENTO_TUPLET_DEDUCE=0` only the deducing.
+- Missed time signature changes: when homr misses or misreads one, every bar after it has the same wrong length.
+  `meters.py` looks for such runs (4 bars with notes in a row, or 3 right after a printed signature that no bar fits)
+  and puts the time signature they add up to where the run starts. It leaves runs alone that triplets or misread
+  barlines explain as well. The quality report says what it put back and where. `LENTO_METER_RUNS=0` turns it off.
 - Before the quality check, `repair.py` fixes marks that start and never end (or end and never start): slurs,
   ties, octave lines (8va), hairpins, tuplet and volta brackets. homr never says when it misses half of one, and a
   single such slur could leave the score blank in the app. Broken ones are left out (a volta bracket is closed),
@@ -74,6 +78,7 @@ flowchart LR
 | `homr_bridge.py` | Runs inside homr's environment, starts homr and records its confidence for the quality check |
 | `system_reader.py`, `system_merge.py`, `instruments.py` | Reading orchestral scores one system at a time, using the instrument labels beside the staves |
 | `pages.py`, `rests.py`, `multirests.py` | Leaving out pages without staves (title pages, blank pages); putting back the bars of multi-bar rests |
+| `tuplets.py`, `meters.py` | Bars of the wrong length: triplets the print stopped marking, and time signature changes homr missed |
 | `quality.py` | Rates each converted score OK, REVIEW or UNRELIABLE |
 | `learned_fixes.py`, `score_diff.py`, `homr_training.py` | Learning from your corrections: automatic fixes for homr's usual mistakes, and retraining homr ([homr-learning.md](homr-learning.md)) |
 | `musicxml_parser.py`, `audio_player.py`, `vst_catalog.py`, `models.py` | The window's MusicXML player and its instrument sounds |
@@ -233,6 +238,11 @@ Adding an engine later: its runner here, its name in `VALID_ENGINES` (`models.py
 - **Cleanup** (on by default; Settings › Clean poor scans first, or `--cleanup off`): before a poor scan is read, a
   cleaned copy is made in a temporary folder: enlarged when the print is small, straightened when it is crooked,
   darkened when it is faint, sharpened when it is blurry. The original PDF is never changed. Review says what was done.
+  A page whose lines slant by different amounts (a copy from a thick book) isn't straightened: one turn for the whole
+  page would tilt the lines that were level.
+- **Lines kept apart**: when no two staves anywhere in the PDF are joined by a line at the left, it is a part for one
+  instrument, and homr isn't allowed to read two of its lines as instruments playing together. Review says when it
+  tried to.
 - **Missing lines**: after homr reads a PDF, the staves it read on each page are compared with the staves counted on
   the page. When a line of music was left out, the score is flagged for review and the note names the page.
 - **Cross-check** (off by default; Settings, or `--cross-check`): a second engine reads every PDF too and the two

@@ -13,14 +13,14 @@ from pathlib import Path
 WIDTH = 1000  # pixels across each page is drawn at
 
 
-def staves_on_pages(pdf_path: Path) -> list[int]:
-    """How many staves each page of the PDF shows (0 for a page without music)."""
+def systems_on_pages(pdf_path: Path) -> list[list[int]]:
+    """How many staves each system on each page of the PDF has (an empty list for a page without music)."""
     import numpy as np
     import pypdfium2 as pdfium
 
     from lento_library.split_detect import analyze_page
 
-    counts: list[int] = []
+    counts: list[list[int]] = []
     doc = pdfium.PdfDocument(str(pdf_path))
     try:
         for i in range(len(doc)):
@@ -29,12 +29,33 @@ def staves_on_pages(pdf_path: Path) -> list[int]:
                 pw, _ = page.get_size()
                 arr = page.render(scale=WIDTH / pw, grayscale=True, fill_color=(255, 255, 255, 255)).to_numpy()
                 gray = np.ascontiguousarray(arr[..., 0] if arr.ndim == 3 else arr, dtype=np.uint8)
-                counts.append(sum(s.staves for s in analyze_page(gray).systems))
+                counts.append([s.staves for s in analyze_page(gray).systems])
             finally:
                 page.close()
     finally:
         doc.close()
     return counts
+
+
+def staves_on_pages(pdf_path: Path) -> list[int]:
+    """How many staves each page of the PDF shows (0 for a page without music)."""
+    return [sum(systems) for systems in systems_on_pages(pdf_path)]
+
+
+MIN_LONE = 3  # lines of music to go by before a piece counts as one line per system
+
+
+def one_line_per_system(pdf_path: Path) -> bool:
+    """Whether every line of music in the PDF stands alone: no two staves on any page are joined by a line at the
+    left, as they would be in a duet, a piano score or a full score. homr can take a dark scan edge for that line and
+    then plays two lines of a solo part at the same time. False when unsure."""
+    if pdf_path.suffix.lower() != ".pdf":
+        return False
+    try:
+        staves = [n for page in systems_on_pages(pdf_path) for n in page]
+    except Exception:
+        return False
+    return len(staves) >= MIN_LONE and set(staves) == {1}
 
 
 def missing_staves(page_staves: list[int], trace: dict | None, part_apart: bool = False) -> list[tuple[int, int, int]]:

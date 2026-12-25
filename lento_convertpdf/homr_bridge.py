@@ -316,7 +316,39 @@ def dump_staffs(folder: str) -> None:
     homr_main.parse_staffs = outer
 
 
+MIN_LONE = 3
+
+
+def keep_lines_apart() -> None:
+    """LENTO_LONE_LINES: the page itself shows no line joining any two staves (layout_check.py), so staves homr groups
+    into one system are separate lines of music. homr's model can take a dark scan edge for the line at the start of a
+    system. Only once homr too has seen a few lines standing alone, so a score Lento misjudged keeps its systems."""
+    from homr import staff_relations
+    from homr.model import MultiStaff
+
+    group = staff_relations.group_staffs
+    seen = {"lone": 0, "page": 0}
+
+    def parted(staffs, pairs, probabilities):
+        systems = group(staffs, pairs, probabilities)
+        seen["page"] += 1
+        lone = sum(1 for s in systems if len(s.staffs) == 1 and not s.staffs[0].is_grandstaff)
+        seen["lone"] += lone
+        if lone == len(systems) or seen["lone"] < MIN_LONE:
+            return systems
+        trace.setdefault("lines_parted", []).append(seen["page"])
+        return sorted((MultiStaff([s], []) for s in staffs), key=lambda system: system.staffs[0].min_y)
+
+    staff_relations.group_staffs = parted
+
+
 def lento_options() -> None:
+    if os.environ.get("LENTO_LONE_LINES", ""):
+        try:
+            keep_lines_apart()
+        except Exception as exc:  # homr's internals moved: homr's own grouping stands
+            trace["lone_lines_error"] = repr(exc)
+
     model = os.environ.get("LENTO_HOMR_MODEL", "")
     if model:
         try:
