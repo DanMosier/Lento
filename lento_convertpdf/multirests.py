@@ -133,7 +133,9 @@ def expand(debug: Any, voices: list[list[Any]], rows: Sequence[Any], to_input: A
                 continue
             x, y = to_page(*symbol.image_coordinates)
             staff = _staff_at(staffs, x, y)
-            if staff is None:
+            # In a score, the number of bars is the same for every staff, and one of them nearly always plays: a number
+            # above a bar of rest there is the bar number at the start of the line, not how many bars to rest.
+            if staff is None or any(len(row.staffs) > 1 and any(s is staff for s in row.staffs) for row in rows):
                 continue
             n = _read(reader, image, staff, x)
             if n:
