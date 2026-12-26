@@ -114,11 +114,23 @@ def test_better_level_wins_before_estimate():
     assert not better(report("unreliable", 0.60), report("unreliable", 0.60))  # a tie keeps the earlier engine
 
 
-def test_a_reading_with_music_left_out_never_beats_a_whole_one():
+def test_a_reading_with_much_music_left_out_never_beats_a_whole_one():
     first_movement_only = report("review", 1.0)
-    first_movement_only.left_out = True
+    first_movement_only.left_out, first_movement_only.measures = True, 3
     assert not better(first_movement_only, report("unreliable", 0.69))
     assert better(report("unreliable", 0.69), first_movement_only)
+
+
+def test_a_reading_missing_only_a_few_bars_can_win():
+    short, whole = report("review", 0.83), report("unreliable", 0.0)
+    short.left_out, short.measures, whole.measures = True, 6, 7
+    assert better(short, whole) and not better(whole, short)
+    short.measures = 3
+    assert not better(short, whole)
+    short.measures, whole.instruments_read = 6, 2  # the cello part without its piano
+    assert not better(short, whole)
+    whole.instruments_read, whole.level = 0, "review"  # no better level: the whole one stays
+    assert better(whole, short)
 
 
 # --- converting -----------------------------------------------------------------------------------------------

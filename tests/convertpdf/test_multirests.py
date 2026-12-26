@@ -47,6 +47,25 @@ def test_number_must_be_large_and_over_the_rest():
     assert mr.pick_number([(80, 0, 100, 20, "4")], 45.0, unit) == 4  # wide-set digit (1.0), 4.5 spaces off  # printed 3.3 spaces right of the rest
 
 
+def test_one_bar_of_rest_beats_a_rehearsal_number_further_off():
+    # Elektra: "1" over the rest, the rehearsal number 227 above the next bar
+    texts = [(103, -7, 202, 57, "227"), (93, 58, 121, 93, "1")]
+    assert mr.pick_number(texts, 105.0, 16.1) is None
+
+
+def test_a_number_in_a_frame_is_a_rehearsal_number():
+    cv2 = pytest.importorskip("cv2")
+    page = np.full((200, 300), 255, np.uint8)
+    cv2.putText(page, "25", (100, 100), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 0, 2)
+    box = (98.0, 74.0, 140.0, 104.0)
+    assert not mr.framed(page, box, 12.0)
+    cv2.rectangle(page, (92, 68), (146, 110), 0, 2)
+    assert mr.framed(page, box, 12.0)
+    page[:] = 255
+    cv2.putText(page, "8", (100, 100), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 0, 2)  # its holes aren't a frame
+    assert not mr.framed(page, (98.0, 74.0, 120.0, 104.0), 12.0)
+
+
 class Staff:
     min_x, max_x, min_y, max_y, average_unit_size = 0.0, 400.0, 100.0, 140.0, 10.0
 

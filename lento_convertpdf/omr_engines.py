@@ -157,6 +157,7 @@ ENGINE_LABELS = {"homr": "homr", "legato": "Legato-2", "audiveris": "Audiveris",
 # the second opinion for --cross-check, best first; Flat is left out because every page costs a credit
 CROSSCHECK_ENGINES = ("audiveris", "homr", "legato")
 FALLBACK_MODES = ("off", "unreliable", "review")
+SMALL_LOSS = 0.8  # a reading with music left out can still win when it holds this share of the whole one's bars
 _LEVEL_RANK = {"good": 2, "review": 1, "unreliable": 0}
 
 
@@ -191,10 +192,14 @@ def wants_next(report: QualityReport, fallback: str) -> bool:
 
 def better(a: QualityReport, b: QualityReport) -> bool:
     """Is result a strictly better than b? One that holds all the music beats one with some left out: what is left
-    can look consistent and still be the cello part without its piano. Then a better level wins (good > review >
+    can look consistent and still be the cello part without its piano. When every instrument is there and only a few bars
+    are missing (a variation at the end), that alone doesn't decide it. Then a better level wins (good > review >
     unreliable), then the higher estimate. On a tie the earlier engine (the one higher in the order) is kept."""
     if a.left_out != b.left_out:
-        return b.left_out
+        part, whole = (a, b) if a.left_out else (b, a)
+        if (part.measures < SMALL_LOSS * whole.measures or part.instruments_read < whole.instruments_read
+                or part.level == whole.level):
+            return b.left_out
     return (_LEVEL_RANK.get(a.level, 0), a.estimate) > (_LEVEL_RANK.get(b.level, 0), b.estimate)
 
 
@@ -273,6 +278,7 @@ def convert_in_order(
                 if status.installed:
                     announce(engine, item.pdf_path.name)
                 parts, report = run_engine(engine, source or item.pdf_path, out, config, status)
+                report.instruments_read = len(parts)
             except Exception as exc:
                 if isinstance(exc, FlatOutOfCredits):
                     flat_out_of_credits(exc, known)
