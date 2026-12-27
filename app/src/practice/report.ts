@@ -46,6 +46,18 @@ export function describe(r: NoteResult): string {
 const played = (a: Analysis) => a.results.filter((r) => r.status !== "not_played");
 const severity = (r: NoteResult) => (SEVERITY[r.status] ?? 0) + (r.timing ? 1 : 0);
 
+/** One result for each note on the page: for a note played more than once (a repeat), the time that went worst. */
+export function worstPerNote(a: Analysis): NoteResult[] {
+  const rank = (r: NoteResult) => (r.status === "not_played" ? -1 : r.status === "score_suspect" ? 0.5 : severity(r));
+  const worst = new Map<number, NoteResult>();
+  for (const r of a.results) {
+    const i = r.note.writtenIndex ?? r.index;
+    const had = worst.get(i);
+    if (!had || rank(r) > rank(had)) worst.set(i, r);
+  }
+  return [...worst.values()];
+}
+
 export interface Spot {
   fromMeasure: string;
   toMeasure: string;
@@ -136,7 +148,7 @@ function insertBefore(parent: Element, el: Element, before: string[]): void {
 /** Color and label each checked note in the analysis's score document; returns the MusicXML text. */
 export function coloredScore(a: Analysis, labels = true): string {
   const doc = a.score.doc;
-  for (const r of a.results) {
+  for (const r of worstPerNote(a)) {
     const color = COLORS[r.status];
     if (!color) continue;
     r.note.elements.forEach((el, i) => {
