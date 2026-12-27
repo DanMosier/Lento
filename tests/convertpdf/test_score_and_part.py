@@ -38,6 +38,7 @@ def test_tells_the_pages_apart(staves, score, part):
     [], [0, 0], [1, 1, 1], [3, 3, 3], [2, 2, 1],  # no music, a part, a score, piano music and something else
     [1, 3, 3, 1],  # a part on both sides
     [3, 1, 3, 1],  # several pieces, each with its part
+    [0] + [3] * 7 + [1] * 3 + [0] + [3] * 7 + [1] * 3,  # the same, with few enough part pages to look like misread ones
 ])
 def test_reads_anything_else_whole(staves):
     assert S.halves(staves) is None
@@ -199,6 +200,21 @@ def test_when_the_best_readings_do_not_line_up_another_engines_does(tmp_path, mo
     assert item.engine_used == "homr"
     assert "the score by homr" in item.quality.problems[1]
     assert sorted(p.name for p in tmp_path.glob("*.musicxml")) == ["piece.musicxml"]
+
+
+@pytest.mark.parametrize("line, joins", [("Voice", True), (None, False)])
+def test_a_reading_with_music_left_out_joins_only_by_its_notes(tmp_path, line, joins):
+    """The first movement alone can have as many bars as another piece's part."""
+    part, score = tmp_path / "part.musicxml", tmp_path / "score.musicxml"
+    part.write_text(score_xml([("Cello", NOTES, 1)]), encoding="utf-8")
+    score.write_text(score_xml([*([(line, NOTES, 1)] if line else []), ("Piano", NOTES[::-1], 2)]), encoding="utf-8")
+    readings = [S.Reading(part, QualityReport(1.0, "good", 24), [3]),
+                S.Reading(score, QualityReport(0.9, "review", 24, left_out=True), [1, 2])]
+    if joins:
+        assert S.join(*readings, tmp_path / "out.musicxml", 0.8)[0] == ["Cello", "Piano"]
+    else:
+        with pytest.raises(S.NotTheSameMusic, match="left out"):
+            S.join(*readings, tmp_path / "out.musicxml", 0.8)
 
 
 class Staff:
