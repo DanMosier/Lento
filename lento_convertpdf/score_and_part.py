@@ -5,8 +5,8 @@ one score: the cello line from its own part, the piano from the full score, line
 (lento_library/join.py). The PDF in the library is never changed.
 
 Only the plain cases are taken: all the score's pages together and all the part's pages together. Anything else (a part
-inside the score, one page shared by both) is read whole, as before, and so is a PDF whose two halves turn out not to
-be the same music: nothing printed is ever left out without a word.
+inside the score, two pieces that each have a score and a part, one page shared by both) is read whole, as before, and
+so is a PDF whose two halves turn out not to be the same music: nothing printed is ever left out without a word.
 """
 
 from __future__ import annotations
@@ -106,7 +106,8 @@ def halves(staves: list[int]) -> Halves | None:
 
 def _change(kinds: list[str]) -> int | None:
     """Where the one kind of page gives way to the other. A few pages may look like the wrong kind (a faint line at
-    the left end of the staves joins nothing), but not next to the change or at either end, where they may be right."""
+    the left end of the staves joins nothing), but not next to the change or at either end, where they may be right, nor
+    two in a row: that is another piece's part or score."""
     if not kinds or kinds[0] == kinds[-1]:
         return None
     first, last = kinds[0], kinds[-1]
@@ -117,7 +118,8 @@ def _change(kinds: list[str]) -> int | None:
     at = min(range(1, len(kinds)), key=lambda i: len(odd(i)))
     wrong = odd(at)
     beside = {at - 2, at - 1, at, at + 1, 1, len(kinds) - 2}
-    return None if len(wrong) > MAX_MISREAD * len(kinds) or beside & set(wrong) else at
+    in_a_row = any(b - a == 1 for a, b in zip(wrong, wrong[1:]))
+    return None if len(wrong) > MAX_MISREAD * len(kinds) or beside & set(wrong) or in_a_row else at
 
 
 def find(pdf: Path) -> Halves | None:
@@ -155,6 +157,9 @@ def join(part: Reading, score: Reading, out: Path, review_below: float) -> tuple
     alone = len(joined.added_to_part) + len(joined.added_to_score)
     if alone > max(2, MAX_UNMATCHED * joined.joined_bars):
         raise NotTheSameMusic(f"{alone} of {joined.joined_bars} bars are in only one of the two")
+    if (part.report.left_out or score.report.left_out) and not joined.by_line:
+        # what is left can have about as many bars as another piece's part: only the same notes say it belongs to it
+        raise NotTheSameMusic("some of the music was left out of one of the two, and their notes can't be matched")
     _write_fields(out, {PART_PAGES: _ranges(part.pages, limit=MAX_PAGES), SCORE_PAGES: _ranges(score.pages, limit=MAX_PAGES)})
 
     report = check_score(out, None, review_below)

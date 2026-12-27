@@ -299,9 +299,12 @@ the cello part on pages of its own. Read from start to end, the music would come
 pages are together, reads the two on their own and joins them into one MusicXML: the cello line from its own part, the
 piano from the full score.
 
+- A PDF with two pieces, each a score and its part, is read whole: split it first.
 - They are lined up bar by bar (`lento_library/join.py`), by the score's own cello line when it was read (the same notes,
   even if printed for an instrument in another key), else by the shape of the bars.
 - A bar only one of them has gets a bar of rest in the other, a check mark, and puts the score up for review.
+- A reading that left music out (Audiveris keeps only the first movement) is joined only when its cello line has the
+  same notes as the part.
 - The small cello line in the score is easy to miss. When homr finds it in some lines of music and not in others, the
   score is read again with the piano's two staves alone (`piano_only.py`); the cello comes from its own part anyway.
 - When the best readings of the two don't line up, the readings by the other engines tried are joined instead, if they do.
