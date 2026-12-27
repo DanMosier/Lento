@@ -1,4 +1,5 @@
 /** Practice: open a score, choose parts, play, change tempo, transpose, marks, hide controls, Wait mode. */
+import type { Page } from "@playwright/test";
 import { DUET_XML, SOLO_XML, expectNothingBlocking, openScoreFile, openScreen, scoreReady, test, expect } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
@@ -397,4 +398,70 @@ test("the cursor waits in an empty bar whose rest the file hides, not on the nex
   const cursor = page.locator('#sheet img[id^="cursorImg"]');
   await expect.poll(() => cursor.evaluate(left)).toBeGreaterThan(before);
   expect(await cursor.evaluate(left)).toBeLessThan(after - 15); // the cursor is a little wider than a note
+});
+
+/** Watches the cursor until playback stops: the bars it was in, in order. */
+async function barsPlayed(page: Page, start: () => Promise<unknown>, timeout = 20_000): Promise<string> {
+  await page.evaluate(() => {
+    const w = window as unknown as { barsSeen: string[] };
+    const watched = !!w.barsSeen;
+    w.barsSeen = [];
+    if (watched) return;
+    const look = () => {
+      const c = document.querySelector('#sheet img[id^="cursorImg"]')?.getBoundingClientRect();
+      if (c?.width && document.querySelector("#play")!.textContent === "Stop") {
+        const [x, y] = [c.left + c.width / 2, c.top + c.height / 2];
+        const bar = [...document.querySelectorAll("#sheet .vf-measure")].find((m) => {
+          const b = m.getBoundingClientRect();
+          return x >= b.left && x <= b.right && y >= b.top - 20 && y <= b.bottom + 20;
+        });
+        const number = bar && String(+bar.id.split("-")[1].slice(1) + 1); // osmd-m0-0 is bar 1
+        if (number && w.barsSeen.at(-1) !== number) w.barsSeen.push(number);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await start();
+  await expect(page.locator("#play")).toHaveText("Stop");
+  await expect(page.locator("#play")).toHaveText("Play", { timeout });
+  return page.evaluate(() => (window as unknown as { barsSeen: string[] }).barsSeen.join(" "));
+}
+
+/** Bars 1 and 2 (a first ending) repeated, then bar 3 (the second ending). */
+function repeatXml(tempo: number): string {
+  const notes = ["C", "D", "E", "F"].map((s) => `<note><pitch><step>${s}</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>`).join("");
+  const start = `<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes><sound tempo="${tempo}"/>`;
+  const ending = (n: number, end: string) => `<barline location="left"><ending number="${n}" type="start"/></barline>${notes}<barline location="right">${end}</barline>`;
+  const bars = [start + notes, ending(1, '<ending number="1" type="stop"/><repeat direction="backward"/>'), ending(2, '<ending number="2" type="stop"/>')];
+  return `<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Cello</part-name></score-part></part-list><part id="P1">${bars.map((b, i) => `<measure number="${i + 1}">${b}</measure>`).join("")}</part></score-partwise>`;
+}
+
+test("plays repeats with their first and second endings, or straight through", async ({ page }) => {
+  await openScoreFile(page, repeatXml(240));
+  await scoreReady(page);
+  await page.uncheck("#count-in");
+  await expect(page.locator("#repeats")).toBeChecked();
+  await expectNothingBlocking(page, "Practice with a score that has repeats");
+  expect(await barsPlayed(page, () => page.click("#play"))).toBe("1 2 1 3");
+  await page.uncheck("#repeats");
+  expect(await barsPlayed(page, () => page.click("#play"))).toBe("1 2 3");
+});
+
+test("a pause the second time round carries on the second time round", async ({ page }) => {
+  await openScoreFile(page, repeatXml(120));
+  await scoreReady(page);
+  await page.uncheck("#count-in");
+  const seen = () => page.evaluate(() => (window as unknown as { barsSeen: string[] }).barsSeen.join(" "));
+  const watching = barsPlayed(page, () => page.click("#play")); // ends at the pause, when Play is back
+  await expect.poll(seen, { timeout: 15_000, intervals: [100] }).toBe("1 2 1");
+  await page.click("#float-play");
+  expect(await watching).toBe("1 2 1");
+  expect(await barsPlayed(page, () => page.click("#float-play"))).toBe("1 3");
+});
+
+test("offers no repeats switch for a score without repeat signs", async ({ page }) => {
+  await openScoreFile(page, SOLO_XML);
+  await scoreReady(page);
+  await expect(page.locator("#repeats-label")).toBeHidden();
 });

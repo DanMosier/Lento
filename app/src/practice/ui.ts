@@ -19,7 +19,7 @@ import { SoundBank } from "../core/sounds";
 import { partInstrument, Player } from "../core/player";
 import { reportedDelay, TapTest } from "./latency";
 import { decodeFile, encodeWav, Recorder, toAnalysisRate } from "./recorder";
-import { coloredScore, COLORS, describe, LABELS, problemSpots, summarize, type Spot } from "./report";
+import { coloredScore, COLORS, describe, LABELS, problemSpots, summarize, worstPerNote, type Spot } from "./report";
 import { aiPanel } from "./ai-panel";
 import { celloWhere, stepName, WaitJudge, waitSteps } from "./wait";
 import { clearNote, emptyMarks, marksIn, newer, parseMarks, toggleMark, type MarkKind, type MarkSet } from "./marks";
@@ -34,6 +34,7 @@ import { setUpFocus } from "./focus";
 import { setUpFloatPlay } from "./float-play";
 import { guardRenderer, skippedNote } from "../core/osmd-safety";
 import { beatAt, beatPlaces, measureAt, tapPlay, type BeatPlace, type TapPlay } from "../core/tap";
+import { hasJumps, hasRepeats, inPlayedOrder, repeatOrder, type PlayedScore } from "../core/repeats";
 import { openBeta } from "../core/beta";
 import { openPlayLive } from "../core/play-live";
 import { droneOn, isExercise, KeyDrone, keyNotes, setDroneOn, type KeyNote } from "./key-drone";
@@ -53,6 +54,8 @@ const ui = {
   from: $<HTMLSelectElement>("from"),
   to: $<HTMLSelectElement>("to"),
   loop: $<HTMLInputElement>("loop"),
+  repeats: $<HTMLInputElement>("repeats"),
+  repeatsLabel: $("repeats-label"),
   countIn: $<HTMLInputElement>("count-in"),
   countInBars: $("count-in-bars"),
   click: $<HTMLSelectElement>("click"),
@@ -235,6 +238,7 @@ function fitPage(sheet: OpenSheetMusicDisplay): void {
 function layOut(sheet: OpenSheetMusicDisplay, name: string): void {
   const t = performance.now();
   timed(name, () => sheet.render());
+  sheet.EngravingRules.CursorIgnoreRepetitions = true; // the cursor goes where playback says (see core/repeats), never back by itself
   sheet.cursor.SkipInvisibleNotes = false; // some files hide the rest in an empty bar: the cursor waits there, not on the next note
   layoutMs = performance.now() - t;
   showFitOffer();
@@ -453,6 +457,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   if (liveVideo) ui.ytBtn.title = `Hear this piece played on YouTube${liveVideo.start ? `, from ${formatTime(liveVideo.start)}` : ""} (set in Library › piece › Edit)`;
   ui.partsBtn.textContent = choiceLabel(s.parts, choice);
   ui.accompLabel.hidden = !heardOthers(s.parts, choice).length;
+  ui.repeatsLabel.hidden = !hasRepeats(s.full) && !hasJumps(s.full);
   exerciseKeys = isExercise(s.full) ? keyNotes(s) : [];
   ui.keyDroneLabel.hidden = !exerciseKeys.length;
   if (exerciseKeys.length) showKey(exerciseKeys[0]);
@@ -657,6 +662,21 @@ let frame = 0;
 let lastBeat = -1;
 /** Where playback was paused (a tap on a note, or the floating Pause), in beats; Play carries on from here. */
 let pausedAt: number | null = null;
+/** The score as it's being played when that takes repeats (see core/repeats), or null when it goes straight through. */
+let played: PlayedScore | null = null;
+/** Where the last playback started and was paused, in `played`'s beats: which time round it was. */
+let startedIn = 0;
+let pausedIn = 0;
+
+/** `s` with the repeats inside these measures taken, or null: there are none, or "Play repeats" is off. */
+function withRepeats(s: Score, from = +ui.from.value, to = +ui.to.value): PlayedScore | null {
+  if (!ui.repeats.checked || !fullDoc) return null;
+  const order = repeatOrder(fullDoc, s.measures.length, from, to);
+  return order && inPlayedOrder(s, order);
+}
+
+/** The place on the page of a beat of playback. */
+const onPage = (beat: number): number => (played ? played.writtenBeat(beat) : beat);
 
 function moveCursorTo(beat: number): void {
   if (!osmd) return;
@@ -673,7 +693,7 @@ function moveCursorTo(beat: number): void {
 
 function follow(): void {
   const beat = player?.currentBeat(+ui.delay.value / 1000);
-  if (beat !== null && beat !== undefined) moveCursorTo(beat);
+  if (beat !== null && beat !== undefined) moveCursorTo(onPage(beat));
   frame = requestAnimationFrame(follow);
 }
 
@@ -704,24 +724,35 @@ function gainsFor(parts: Score[]): number[] {
   return parts.map((p) => (choice ? partGain(choice, p.partId) : 1));
 }
 
-async function startPlayback(mute = false, tap?: TapPlay): Promise<void> {
-  return timed("start-playback", () => startPlaybackNow(mute, tap));
+async function startPlayback(mute = false, tap?: TapPlay, near?: number): Promise<void> {
+  return timed("start-playback", () => startPlaybackNow(mute, tap, near));
 }
 
-/** Plays the chosen measures, or what a tapped note plays (see tapPlay). */
-async function startPlaybackNow(mute = false, tap?: TapPlay): Promise<void> {
+/**
+ * Plays the chosen measures, or what a tapped note plays (see tapPlay). In a repeated passage a tapped note starts
+ * the first time round, or the time nearest `near` (a beat of `played`).
+ */
+async function startPlaybackNow(mute = false, tap?: TapPlay, near = 0): Promise<void> {
   if (!score) return;
   audio();
   roomOut(ctx!); // picks up the Room sound setting
-  const parts = [score, ...accompaniment()];
+  const [from, to] = [+ui.from.value, +ui.to.value];
+  const startBeat = tap?.fromBeat ?? score.measureStarts[from] ?? 0;
+  // a note tapped outside the chosen measures plays on to the end of the score, with the whole score's repeats
+  played = !tap || (tap.fromMeasure === from && tap.toMeasure === to) ? withRepeats(score) : withRepeats(score, 0, score.measures.length - 1);
+  const at = played && (tap ? played.playedBeat(startBeat, near) : 0);
+  if (at === null) played = null; // a tapped ending that this passage leaves out: straight through from there
+  startedIn = at ?? 0;
+  const order = played?.route;
+  const parts = [score, ...accompaniment()].map((p) => (order ? inPlayedOrder(p, order, score!) : p));
   const holds = holdSettings(); // Settings may have changed since the score opened
   for (const p of parts) p.setHolds(holds);
   pausedAt = null;
   await player!.play({
     parts,
-    fromMeasure: tap?.fromMeasure ?? +ui.from.value,
-    toMeasure: tap?.toMeasure ?? +ui.to.value,
-    fromBeat: tap?.fromBeat,
+    fromMeasure: played ? 0 : (tap?.fromMeasure ?? from),
+    toMeasure: played ? played.measures.length - 1 : (tap?.toMeasure ?? to),
+    fromBeat: played ? startedIn : tap?.fromBeat,
     tempoFactor: speed,
     countIn: ui.countIn.checked,
     countInBars: countInBars(),
@@ -730,7 +761,6 @@ async function startPlaybackNow(mute = false, tap?: TapPlay): Promise<void> {
     mute,
     gains: gainsFor(parts),
   });
-  const startBeat = tap?.fromBeat ?? score.measureStarts[+ui.from.value] ?? 0;
   followKeys(startBeat, mute);
   osmd?.cursor.show();
   osmd?.cursor.reset();
@@ -747,7 +777,12 @@ function followKeys(startBeat: number, mute: boolean): void {
   keyDrone?.stop();
   if (!exerciseKeys.length || mute) return; // muted: the microphone is listening, and would hear the drone as your playing
   keyDrone ??= new KeyDrone(ctx!, roomOut(ctx!), showKey);
-  keyDrone.follow(exerciseKeys, startBeat, player!, () => ui.keyDrone.checked);
+  keyDrone.follow(exerciseKeys, startBeat, { get playing() { return player!.playing; }, currentBeat: heardBeat }, () => ui.keyDrone.checked);
+}
+/** The beat on the page being heard now (see Player.currentBeat). */
+function heardBeat(delay?: number): number | null {
+  const beat = player!.currentBeat(delay);
+  return beat === null ? null : onPage(beat);
 }
 const showKey = (key: KeyNote): void => void (ui.keyDroneText.textContent = `Key drone (${key.name})`);
 
@@ -781,6 +816,7 @@ function cursorBeat(): number | null {
 function pausePlayback(beat?: number): void {
   if (recorder?.recording) return stopPlayback();
   const at = beat ?? cursorBeat();
+  const now = player?.currentBeat(+ui.delay.value / 1000) ?? startedIn;
   player?.stop();
   cancelAnimationFrame(frame);
   ui.play.textContent = "Play";
@@ -790,6 +826,8 @@ function pausePlayback(beat?: number): void {
   }
   moveCursorTo(at);
   pausedAt = cursorBeat() ?? at;
+  // Play carries on the same time round; a tapped note in a repeat is the time nearest to what was playing
+  if (played) pausedIn = beat === undefined ? now - (onPage(now) - pausedAt) : (played.playedBeat(pausedAt, now) ?? 0);
   floatPlay.refresh();
   status(`Paused at measure ${score.measures[measureAt(score.measureStarts, pausedAt)]}. Play carries on from here; tap a note to play from it.`);
 }
@@ -805,8 +843,16 @@ function clearPause(): void {
 /** Play, or carry on from a pause. */
 function playOrResume(): void {
   const tap = pausedAt !== null && score ? tapPlay(score.measureStarts, +ui.from.value, +ui.to.value, pausedAt, ui.loop.checked) : undefined;
-  startPlayback(false, tap).catch((e) => status((e as Error).message, "error"));
+  startPlayback(false, tap, played && tap ? pausedIn : undefined).catch((e) => status((e as Error).message, "error"));
 }
+
+ui.repeats.checked = store.get<boolean>("playRepeats") ?? true;
+ui.repeats.addEventListener("change", () => {
+  store.set("playRepeats", ui.repeats.checked);
+  if (waiting()) stopWait();
+  if (player?.playing && !recorder?.recording && !training()) stopPlayback(); // Play starts again with the new choice
+  clearPause();
+});
 
 ui.play.addEventListener("click", () => {
   if (player?.playing) stopPlayback();
@@ -1057,6 +1103,16 @@ function logTake(a: Analysis): void {
   logWriter().entry(takeId, `${takeKind} checked: ${s.span}`, takeLines({ right: judgePass(a, 100, 0, 0), summary: s, warnings: a.warnings, spots: problemSpots(a), issues }));
 }
 
+/** Checks a take against the chosen measures of a fresh copy of the shown parts (to color), with their repeats. */
+function analyzeTake(pitch: PitchTrack, s: ReturnType<typeof settings>): Analysis {
+  const fresh = parseScore(plainXml, score!.partId, score!.title, holdSettings(), fullDoc ?? undefined);
+  const inOrder = withRepeats(fresh);
+  if (!inOrder) return analyze(fresh, pitch, s);
+  inOrder.setHolds(holdSettings());
+  // the repeats are laid out for the chosen measures alone, so there's no range left to pick; results are shown on the page
+  return { ...analyze(inOrder, pitch, { ...s, measures: undefined }), score: fresh };
+}
+
 async function check(): Promise<void> {
   return timed("check", checkNow);
 }
@@ -1065,7 +1121,6 @@ async function checkNow(): Promise<void> {
   if (!take || !score) return;
   await new Promise((r) => setTimeout(r, 30)); // let the status paint
   try {
-    const fresh = parseScore(plainXml, score.partId, score.title, holdSettings(), fullDoc ?? undefined); // a copy of the shown parts, to color
     const s = settings();
     if (!track || track.take !== take || track.a4 !== s.a4) {
       const t = take;
@@ -1075,7 +1130,7 @@ async function checkNow(): Promise<void> {
       track = { take: t, a4: s.a4, pitch };
     }
     const pitch = track.pitch;
-    analysis = await timed("analyze", () => analyze(fresh, pitch, s));
+    analysis = await timed("analyze", () => analyzeTake(pitch, s));
     coloredScore(analysis);
     await render(new XMLSerializer().serializeToString(analysis.score.doc));
     showingColors = true;
@@ -1227,7 +1282,9 @@ const waiting = (): boolean => judge !== null;
 async function startWait(): Promise<void> {
   if (!score) return;
   if (player?.playing) stopPlayback();
-  const steps = waitSteps(score, +ui.from.value, +ui.to.value);
+  played = withRepeats(score);
+  const order = played?.route;
+  const steps = waitSteps(played ?? score, +ui.from.value, +ui.to.value);
   if (!steps.length) return status("There are no notes in these measures.", "error");
   const s = settings();
   const c = audio();
@@ -1239,8 +1296,8 @@ async function startWait(): Promise<void> {
   }
   mic = m;
   judge = new WaitJudge(steps, { cents: s.okCents, holdMs: 150 });
-  waitAccomp = accompaniment();
-  for (const p of [score, ...waitAccomp]) p?.setHolds(holdSettings());
+  waitAccomp = accompaniment().map((p) => (order ? inPlayedOrder(p, order, score!) : p));
+  for (const p of [played ?? score, ...waitAccomp]) p?.setHolds(holdSettings());
   mic.onFrame = (f) => onMicFrame(f, s.a4);
   waitStarted = performance.now();
   wrongInRow = 0;
@@ -1266,7 +1323,7 @@ function showStep(): void {
   wp.note.classList.remove("ok");
   wp.where.textContent = celloWhere(Math.min(...st.midis));
   wp.progress.textContent = `${judge!.index + 1} of ${judge!.steps.length}`;
-  moveCursorTo(st.beat);
+  moveCursorTo(onPage(st.beat));
 }
 
 function onMicFrame(f: MicFrame, a4: number): void {
@@ -1289,7 +1346,7 @@ function advanced(done: boolean): void {
   wrongInRow = 0;
   if (waitAccomp.length && score) {
     // the other parts play from the note you just found up to your next one
-    const next = judge!.current?.beat ?? score.measureStarts[+ui.to.value + 1] ?? score.totalBeats;
+    const next = judge!.current?.beat ?? played?.totalBeats ?? score.measureStarts[+ui.to.value + 1] ?? score.totalBeats;
     player!.playSpan(waitAccomp, prev.beat, next, speed, undefined, gainsFor(waitAccomp));
   }
   if (done) finishWait(true);
@@ -1301,9 +1358,10 @@ function playHint(): void {
   const st = judge?.current;
   if (!st || !score || !player) return;
   const n = st.notes[0];
-  const secs = score.secondsAt(n.beat + n.duration) - score.secondsAt(n.beat);
+  const part = played ?? score;
+  const secs = part.secondsAt(n.beat + n.duration) - part.secondsAt(n.beat);
   const factor = Math.max(1, secs / 1.2);
-  player.playSpan([score], st.beat, st.beat + 1e-3, factor, 0.9);
+  player.playSpan([part], st.beat, st.beat + 1e-3, factor, 0.9);
   quietUntil = performance.now() + (secs / factor) * 1000 + 350;
   status(`Listen: ${stepName(st)}. Then play it.`);
 }
@@ -1546,7 +1604,7 @@ async function trainerPass(t: Float32Array): Promise<void> {
   try {
     const s = settings();
     const pitch = await timed("track-pitch", () => trackPitchAsync(t, s.a4));
-    const a = await timed("analyze", () => analyze(parseScore(plainXml, score!.partId, score!.title, holdSettings(), fullDoc ?? undefined), pitch, s));
+    const a = await timed("analyze", () => analyzeTake(pitch, s));
     if (trainer !== run) return; // stopped while listening
     analysis = a;
     take = t;
@@ -1694,7 +1752,7 @@ function pushMarks(delay: number): void {
 /** Colors the drawn notes by the last check, if its colors are on show. Quick at any length: nothing is laid out again. */
 function showNoteColors(): void {
   if (!showingColors || !analysis || !osmd || !score || !choice) return;
-  const colors = new Map(analysis.results.flatMap((r) => (COLORS[r.status] ? [[r.index, COLORS[r.status]!] as const] : [])));
+  const colors = new Map(worstPerNote(analysis).flatMap((r) => (COLORS[r.status] ? [[r.note.writtenIndex ?? r.index, COLORS[r.status]!] as const] : [])));
   colorNotes(osmd, score, Math.max(0, choice.shown.indexOf(choice.practise)), colors);
 }
 
@@ -1895,7 +1953,7 @@ function syncLog(): void {
       if (!score) return null;
       const how = waiting() ? "wait mode" : training() && player?.playing ? "speed trainer" : recorder?.recording ? "recording" : player?.playing ? "playback" : null;
       if (!how) return null;
-      const bar = measureAt(score.measureStarts, Math.max(0, judge?.current?.beat ?? lastBeat));
+      const bar = measureAt(score.measureStarts, Math.max(0, judge?.current ? onPage(judge.current.beat) : lastBeat));
       const pct = waiting() ? null : speedPct();
       return { how, range: `${ui.from.value}-${ui.to.value}`, bar, name: score.measures[bar], pct, bpm: pct && shownBpm() };
     },

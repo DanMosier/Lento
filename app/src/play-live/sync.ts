@@ -7,6 +7,7 @@
  *
  * Pure functions, no page and no video. Beats are quarter notes, as in Score.
  */
+import { hasRepeats, playOrder } from "../core/repeats";
 
 /** A place on the route: the `at`-th measure played, and how many quarter notes into it. */
 export interface Place {
@@ -32,78 +33,12 @@ export const comparePlaces = (a: Place, b: Place): number => a.at - b.at || (Mat
 
 // ---- the route ----
 
-interface Bar {
-  forward: boolean;
-  backward: number; // how many times the passage is played (a repeat sign's `times`); 0 for no repeat sign
-  endingStart: number[] | null; // the numbers over a first/second ending that starts here
-  endingStop: boolean;
-}
-
 const kids = (el: Element, tag: string): Element[] => Array.from(el.children).filter((c) => c.localName === tag);
 
-/** Repeat signs and endings of each measure, from whichever part has them. */
-function readBars(doc: Document): Bar[] {
-  const bars: Bar[] = [];
-  for (const part of kids(doc.documentElement, "part"))
-    kids(part, "measure").forEach((m, i) => {
-      const b = (bars[i] ??= { forward: false, backward: 0, endingStart: null, endingStop: false });
-      for (const line of kids(m, "barline")) {
-        const r = kids(line, "repeat")[0];
-        if (r?.getAttribute("direction") === "forward") b.forward = true;
-        if (r?.getAttribute("direction") === "backward") b.backward = Math.max(b.backward, 2, Math.round(Number(r.getAttribute("times"))) || 0);
-        const e = kids(line, "ending")[0];
-        if (e?.getAttribute("type") === "start") b.endingStart = (e.getAttribute("number") ?? "1").split(/[^0-9]+/).filter(Boolean).map(Number);
-        else if (e) b.endingStop = true;
-      }
-    });
-  return bars;
-}
-
-export const hasRepeats = (doc: Document): boolean => readBars(doc).some((b) => b.backward > 0);
+export { hasRepeats };
 
 /** The measures in the order they're played: with the written repeats taken, or straight through (last endings only). */
-export function writtenRoute(doc: Document, count: number, repeats: boolean): number[] {
-  const bars = readBars(doc);
-  const lastOfEnding = (from: number): number => {
-    let i = from;
-    while (i + 1 < count && !bars[i]?.endingStop && !bars[i + 1]?.endingStart) i++;
-    return i;
-  };
-  const route: number[] = [];
-  let start = 0; // where the next repeat sign goes back to
-  let pass = 1;
-  for (let i = 0; i < count && route.length < 20000; ) {
-    const b = bars[i];
-    if (b?.forward && i !== start) [start, pass] = [i, 1];
-    if (b?.endingStart) {
-      const last = lastOfEnding(i);
-      const goesBack = bars.slice(i, last + 1).some((x) => x.backward > 0);
-      if (goesBack && (repeats ? !b.endingStart.includes(pass) : !!bars[last + 1]?.endingStart)) {
-        i = last + 1; // not this time round
-        continue;
-      }
-    }
-    route.push(i);
-    if (repeats && b?.backward) {
-      if (pass < b.backward || inEndingOf(bars, i, pass)) {
-        pass++;
-        i = start;
-        continue;
-      }
-      [start, pass] = [i + 1, 1];
-    } else if (b?.endingStop && pass > 1) [start, pass] = [i + 1, 1];
-    i++;
-  }
-  return route;
-}
-
-/** Is the repeat sign at `i` in an ending for this pass, with another ending after it? Then the music goes back again. */
-function inEndingOf(bars: Bar[], i: number, pass: number): boolean {
-  if (!bars[i + 1]?.endingStart) return false;
-  let k = i;
-  while (k > 0 && !bars[k].endingStart) k--;
-  return !!bars[k].endingStart?.includes(pass);
-}
+export const writtenRoute = (doc: Document, count: number, repeats: boolean): number[] => playOrder(doc, count, { repeats });
 
 /** The route as runs of measures ([first, last], both played), for a small file. */
 export function packRoute(route: number[]): [number, number][] {

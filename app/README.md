@@ -11,6 +11,8 @@ the PC and Drive, read [How Lento works](../docs/how-it-works.md) first.
 count-in and a metronome (whole notes down to 16ths) and a moving cursor that can allow for headphone delay, record yourself, and see every note colored by intonation and
 timing, judged as strictly as you choose (pitch and timing separately: a preset, or Custom for your own windows set in
 Settings, such as ±15 cents and ±80 ms).
+**Play repeats** (shown when the score has any) plays repeat signs, 1st and 2nd endings, D.C. and D.S. as written, for
+playback, recordings, Wait mode and the speed trainer; untick it to go through the score once.
 **Tempo** is in quarter notes a minute where the chosen measures start: type it, or step it with − and +. Beside it is
 how that compares with the written tempo (10% to 200%); tempo changes later in the piece keep their proportions.
 **Fermatas and caesuras** have no length in MusicXML, so playback holds a fermata 2× as long and pauses 1 beat at a

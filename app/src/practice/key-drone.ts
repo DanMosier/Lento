@@ -66,7 +66,7 @@ export class KeyDrone {
   }
 
   /** Call when playback has started, at `beat`. `on` is asked all along, so the drone can be switched while it plays. */
-  follow(keys: KeyNote[], beat: number, player: Player, on: () => boolean): void {
+  follow(keys: KeyNote[], beat: number, player: Pick<Player, "playing" | "currentBeat">, on: () => boolean): void {
     this.stop();
     const look = () => {
       if (!player.playing) return this.stop();

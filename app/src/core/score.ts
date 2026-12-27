@@ -11,6 +11,7 @@ import { cleanHolds, NO_HOLDS, type HoldSettings } from "./holds";
 const STEP: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 export const NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 export const DEFAULT_TEMPO = 90;
+export const REPEATS_READ_ONCE = "The score has repeat signs. Notes are read once, as written; play repeats only once.";
 const CELLO = /\b(cellos?|celli|violoncell[eio]s?|vc|vcs|vlc)\b/i; // English, Italian (Violoncelli) and French (Violoncelle) names
 const BEAT_UNITS: Record<string, number> = { whole: 4, half: 2, quarter: 1, eighth: 0.5, "16th": 0.25 };
 
@@ -33,6 +34,7 @@ export interface ScoreNote {
   inChord: boolean; // part of a double stop
   voice: string;
   elements: Element[];
+  writtenIndex?: number; // in a score laid out as it's played (core/repeats): this note's index in the written score
 }
 
 export interface PartInfo {
@@ -355,7 +357,7 @@ export function parseScore(
     if (furthest > cursor) cursor = furthest;
   });
 
-  if (sawRepeat) warnings.push("The score has repeat signs. Notes are read once, as written; play repeats only once.");
+  if (sawRepeat) warnings.push(REPEATS_READ_ONCE);
   // Tempo marks usually sit in the score's first part only, so they're read from every part, not just this one
   for (const [m, offset, bpm] of scoreTempoMarks(tempoDoc ?? doc)) if (m < measureStarts.length) tempos.push([measureStarts[m] + offset, bpm]);
   tempos.sort((a, b) => a[0] - b[0]);
