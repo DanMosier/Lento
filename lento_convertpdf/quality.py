@@ -53,6 +53,7 @@ class QualityReport:
     # read from a cropped copy ("Crop score area", crop.py): {"pages": the original page of each page read}
     crop: dict[str, Any] = field(default_factory=dict)
     left_out: bool = False  # the engine read more music than this file holds (Audiveris keeps its first movement only)
+    instruments_read: int = 0  # how many parts the reading has, set while engines are compared
 
     @property
     def summary(self) -> str:

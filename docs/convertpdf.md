@@ -27,7 +27,8 @@ flowchart LR
 
 - There is **no fallback**. If homr can't read a PDF, it is marked failed with homr's reason and nothing is written.
 - Multi-bar rests (a bar with "12" above it) count as all their bars. homr usually reads them as one bar of rest,
-  so `multirests.py` reads the number above each lone bar of rest with homr's text reader; and where homr writes
+  so `multirests.py` reads the number above each lone bar of rest with homr's text reader (not one in a frame:
+  that is a rehearsal number); and where homr writes
   a multi-bar rest as one measure, `rests.py` adds the missing bars back in every part. Both keep bar numbers in
   line with the printed score.
 - Triplets the print stops marking: engravers often print the "3" over the first few groups only. homr reads the

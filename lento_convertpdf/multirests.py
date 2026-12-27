@@ -52,21 +52,21 @@ def pick_number(texts: Sequence[tuple[float, float, float, float, str]], center_
 
     Multi-bar rest numbers are printed in the large time-signature digits, so a box must be well over one staff
     space tall; that keeps out fingerings and the small bar numbers at the start of a line. The closest one to
-    center_x wins, within MAX_OFFSET staff spaces."""
+    center_x wins, within MAX_OFFSET staff spaces. A "1" there means one bar of rest, so nothing further off counts."""
     best: tuple[float, int] | None = None
     for x0, y0, x1, y1, text in texts:
         digits = text.strip().replace(" ", "")
         if not re.fullmatch(r"\d{1,3}", digits):
             continue
         n, height = int(digits), y1 - y0
-        if not 2 <= n <= MAX_BARS or height < 1.2 * unit:
+        if not 1 <= n <= MAX_BARS or height < 1.2 * unit:
             continue
         if x1 - x0 > 1.1 * height * len(digits):
             continue  # wider than digits are: a fermata, which the text reader takes for a "3"
         off = abs((x0 + x1) / 2 - center_x)
         if off <= MAX_OFFSET * unit and (best is None or off < best[0]):
             best = (off, n)
-    return best[1] if best else None
+    return best[1] if best and best[1] > 1 else None
 
 
 def _staff_at(staffs: Sequence[Any], x: float, y: float) -> Any | None:
@@ -82,6 +82,35 @@ def _staff_at(staffs: Sequence[Any], x: float, y: float) -> Any | None:
         if best is None or gap < best[0]:
             best = (gap, staff)
     return best[1] if best else None
+
+
+def framed(image: Any, box: tuple[float, float, float, float], unit: float) -> bool:
+    """Is the text in box (x0, y0, x1, y1, in image) printed inside a frame? Then it is a rehearsal number ("227"),
+    not a count of bars. A frame is one piece of ink with a line on all four sides and other ink inside it."""
+    import cv2
+    import numpy as np
+
+    gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    left, top = max(0, int(box[0] - 3 * unit)), max(0, int(box[1] - 3 * unit))
+    area = gray[top : int(box[3] + 3 * unit), left : int(box[2] + 3 * unit)]
+    if not area.size:
+        return False
+    count, labels, stats, _ = cv2.connectedComponentsWithStats((area < 140).astype(np.uint8), connectivity=8)
+    for i in range(1, count):
+        x, y, w, h, _ink = (int(v) for v in stats[i])
+        if not (x < cx - left < x + w and y < cy - top < y + h and h >= unit):
+            continue
+        ink = labels[y : y + h, x : x + w] == i
+        mx, my = max(2, w // 6), max(2, h // 6)
+        sides = (ink[:, :mx].any(1), ink[:, -mx:].any(1), ink[:my].any(0), ink[-my:].any(0))
+        if min(float(side.mean()) for side in sides) < 0.9:
+            continue
+        for j in range(1, count):
+            jx, jy, jw, jh, _ink = (int(v) for v in stats[j])
+            if j != i and x < jx and jx + jw < x + w and y < jy and jy + jh < y + h and jh >= 0.3 * h:
+                return True
+    return False
 
 
 def _inverse(mapping: Callable[[tuple[float, float]], tuple[float, float]]) -> Callable[[float, float], tuple[float, float]]:
@@ -114,7 +143,11 @@ def _read(reader: Any, image: Any, staff: Any, x: float) -> int | None:
     texts = []
     for box, text in zip(result.boxes, result.txts):
         xs, ys = (np.asarray(box)[:, 0] - pad) / scale, (np.asarray(box)[:, 1] - pad) / scale
-        texts.append((float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max()), str(text)))
+        box_at = float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())
+        on_page = box_at[0] + x0, box_at[1] + y0, box_at[2] + x0, box_at[3] + y0
+        if any(c.isdigit() for c in str(text)) and framed(image, on_page, unit):
+            continue
+        texts.append((*box_at, str(text)))
     return pick_number(texts, x - x0, unit)
 
 
