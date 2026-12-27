@@ -1,5 +1,5 @@
 /** The beta practice screen: a separate copy of Practice that can play along on the piece's original PDF. */
-import { openScreen, scoreReady, test, expect } from "./fixtures";
+import { openScoreFile, repeatXml, barsPlayed, openScreen, scoreReady, test, expect } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 const settings = (page: Page) => page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => k.startsWith("lento.") && !k.startsWith("lento.beta."))));
@@ -164,4 +164,18 @@ test("the beta's speed trainer has the results card and the no-listening mode", 
   await page.uncheck("#beta-tr-listen");
   await page.click("#beta-tr-go");
   await expect(page.locator("#beta-status")).toContainText("you reached 200%", { timeout: 15_000 });
+});
+
+test("plays repeats in the alpha screen, or straight through", async ({ page }) => {
+  await openScoreFile(page, repeatXml(240));
+  await expect(page.locator("#title")).toHaveText("test"); // in place of the Minuet
+  await expect(page.locator("#loading")).toBeHidden();
+  await page.click("#beta-btn");
+  await expect(page.locator("#beta-sheet svg").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("#beta-loading")).toBeHidden();
+  await page.uncheck("#beta-count-in");
+  await expect(page.locator("#beta-repeats")).toBeChecked();
+  expect(await barsPlayed(page, () => page.click("#beta-play"), "beta-")).toBe("1 2 1 3");
+  await page.uncheck("#beta-repeats");
+  expect(await barsPlayed(page, () => page.click("#beta-play"), "beta-")).toBe("1 2 3");
 });

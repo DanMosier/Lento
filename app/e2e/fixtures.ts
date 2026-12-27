@@ -281,6 +281,45 @@ export async function scoreReady(page: Page): Promise<void> {
   await expect(page.locator("#sheet svg").first()).toBeVisible();
 }
 
+// ---- repeats ----
+
+/** Watches the cursor until playback stops: the bars it was in, in order. `on` starts the screen's ids ("beta-"). */
+export async function barsPlayed(page: Page, start: () => Promise<unknown>, on = "", timeout = 20_000): Promise<string> {
+  await page.evaluate((on) => {
+    const w = window as unknown as { barsSeen: string[] };
+    const watched = !!w.barsSeen;
+    w.barsSeen = [];
+    if (watched) return;
+    const look = () => {
+      const c = document.querySelector(`#${on}sheet img[id^="cursorImg"]`)?.getBoundingClientRect();
+      if (c?.width && document.querySelector(`#${on}play`)!.textContent === "Stop") {
+        const [x, y] = [c.left + c.width / 2, c.top + c.height / 2];
+        const bar = [...document.querySelectorAll(`#${on}sheet .vf-measure`)].find((m) => {
+          const b = m.getBoundingClientRect();
+          return x >= b.left && x <= b.right && y >= b.top - 20 && y <= b.bottom + 20;
+        });
+        const number = bar && String(+bar.id.split("-")[1].slice(1) + 1); // osmd-m0-0 is bar 1
+        if (number && w.barsSeen.at(-1) !== number) w.barsSeen.push(number);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  }, on);
+  await start();
+  await expect(page.locator(`#${on}play`)).toHaveText("Stop");
+  await expect(page.locator(`#${on}play`)).toHaveText("Play", { timeout });
+  return page.evaluate(() => (window as unknown as { barsSeen: string[] }).barsSeen.join(" "));
+}
+
+/** Bars 1 and 2 (a first ending) repeated, then bar 3 (the second ending). */
+export function repeatXml(tempo: number): string {
+  const notes = ["C", "D", "E", "F"].map((s) => `<note><pitch><step>${s}</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>`).join("");
+  const start = `<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes><sound tempo="${tempo}"/>`;
+  const ending = (n: number, end: string) => `<barline location="left"><ending number="${n}" type="start"/></barline>${notes}<barline location="right">${end}</barline>`;
+  const bars = [start + notes, ending(1, '<ending number="1" type="stop"/><repeat direction="backward"/>'), ending(2, '<ending number="2" type="stop"/>')];
+  return `<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Cello</part-name></score-part></part-list><part id="P1">${bars.map((b, i) => `<measure number="${i + 1}">${b}</measure>`).join("")}</part></score-partwise>`;
+}
+
 // ---- the checks for things that block taps ----
 
 export interface Blocked {
