@@ -38,6 +38,7 @@ import { hasJumps, hasRepeats, inPlayedOrder, repeatOrder, type PlayedScore } fr
 import { openBeta } from "../core/beta";
 import { openPlayLive } from "../core/play-live";
 import { droneOn, isExercise, KeyDrone, keyNotes, setDroneOn, type KeyNote } from "./key-drone";
+import { NextBars, nextBarsOn, setNextBarsOn } from "./next-bars";
 import { applyView, CLEF_LABELS, cleanView, isPlain, MAX_TRANSPOSE, PLAIN_VIEW, transposeLabel, type ClefChoice, type ScoreView } from "./view";
 
 const ui = {
@@ -675,6 +676,19 @@ function withRepeats(s: Score, from = +ui.from.value, to = +ui.to.value): Played
   return order && inPlayedOrder(s, order);
 }
 
+const nextBars = new NextBars(ui.sheet, () => osmd);
+
+function hideCursor(): void {
+  osmd?.cursor.hide();
+  nextBars.follow(null);
+}
+
+/** Tells the next-bars highlight which measures are about to play, in what order (`played`'s, when it takes repeats). */
+function showNextBars(from: number, to: number, loop: boolean): void {
+  const order = played?.route ?? Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  nextBars.follow({ order, starts: played?.measureStarts ?? order.map((m) => score!.measureStarts[m]), loop });
+}
+
 /** The place on the page of a beat of playback. */
 const onPage = (beat: number): number => (played ? played.writtenBeat(beat) : beat);
 
@@ -693,7 +707,10 @@ function moveCursorTo(beat: number): void {
 
 function follow(): void {
   const beat = player?.currentBeat(+ui.delay.value / 1000);
-  if (beat !== null && beat !== undefined) moveCursorTo(onPage(beat));
+  if (beat !== null && beat !== undefined) {
+    moveCursorTo(onPage(beat));
+    nextBars.moveTo(beat);
+  }
   frame = requestAnimationFrame(follow);
 }
 
@@ -766,6 +783,8 @@ async function startPlaybackNow(mute = false, tap?: TapPlay, near = 0): Promise<
   osmd?.cursor.reset();
   lastBeat = -1;
   moveCursorTo(startBeat);
+  showNextBars(tap?.fromMeasure ?? from, tap?.toMeasure ?? to, (tap ? tap.loop : ui.loop.checked) && !recorder!.recording);
+  nextBars.moveTo(played ? startedIn : startBeat);
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(follow);
   ui.play.textContent = "Stop";
@@ -795,7 +814,7 @@ ui.keyDrone.addEventListener("change", () => {
 function stopPlayback(): void {
   player?.stop();
   cancelAnimationFrame(frame);
-  osmd?.cursor.hide();
+  hideCursor();
   pausedAt = null;
   ui.play.textContent = "Play";
   floatPlay.refresh();
@@ -828,6 +847,7 @@ function pausePlayback(beat?: number): void {
   pausedAt = cursorBeat() ?? at;
   // Play carries on the same time round; a tapped note in a repeat is the time nearest to what was playing
   if (played) pausedIn = beat === undefined ? now - (onPage(now) - pausedAt) : (played.playedBeat(pausedAt, now) ?? 0);
+  nextBars.moveTo(played ? pausedIn : pausedAt);
   floatPlay.refresh();
   status(`Paused at measure ${score.measures[measureAt(score.measureStarts, pausedAt)]}. Play carries on from here; tap a note to play from it.`);
 }
@@ -836,7 +856,7 @@ function pausePlayback(beat?: number): void {
 function clearPause(): void {
   if (pausedAt === null) return;
   pausedAt = null;
-  if (!player?.playing) osmd?.cursor.hide();
+  if (!player?.playing) hideCursor();
   floatPlay.refresh();
 }
 
@@ -1308,6 +1328,7 @@ async function startWait(): Promise<void> {
   osmd?.cursor.show();
   osmd?.cursor.reset();
   lastBeat = -1;
+  showNextBars(+ui.from.value, +ui.to.value, ui.loop.checked);
   showStep();
   status(
     waitAccomp.length
@@ -1324,6 +1345,7 @@ function showStep(): void {
   wp.where.textContent = celloWhere(Math.min(...st.midis));
   wp.progress.textContent = `${judge!.index + 1} of ${judge!.steps.length}`;
   moveCursorTo(onPage(st.beat));
+  nextBars.moveTo(st.beat);
 }
 
 function onMicFrame(f: MicFrame, a4: number): void {
@@ -1375,7 +1397,7 @@ function stopWait(): void {
   ui.wait.classList.remove("on");
   ui.play.disabled = ui.record.disabled = false;
   wp.panel.hidden = true;
-  osmd?.cursor.hide();
+  hideCursor();
 }
 
 function finishWait(completed: boolean): void {
@@ -1646,7 +1668,7 @@ function stopTrainer(): void {
   if (recorder?.recording) recorder.stop(); // discard the unfinished pass
   player?.stop();
   cancelAnimationFrame(frame);
-  osmd?.cursor.hide();
+  hideCursor();
   ui.play.textContent = "Play";
   tr.go.textContent = "Start trainer";
   tr.go.classList.remove("on");
@@ -1921,6 +1943,13 @@ export function closeScore(): void {
   ui.welcome.hidden = false;
   status("Open a score to start.");
 }
+
+const nextBarsBox = $<HTMLInputElement>("next-bars");
+nextBarsBox.checked = nextBarsOn();
+nextBarsBox.addEventListener("change", () => {
+  setNextBarsOn(nextBarsBox.checked);
+  nextBars.draw();
+});
 
 // ---- keep the screen on while a score is open ----
 

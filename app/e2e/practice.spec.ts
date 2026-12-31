@@ -427,3 +427,41 @@ test("offers no repeats switch for a score without repeat signs", async ({ page 
   await scoreReady(page);
   await expect(page.locator("#repeats-label")).toBeHidden();
 });
+
+test("highlights the next 4 bars in the order they're played, once switched on", async ({ page }) => {
+  await openScoreFile(page, repeatXml(120));
+  await scoreReady(page);
+  await page.uncheck("#count-in");
+  const next = () => page.locator("#sheet .next-bar:not([hidden])").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.bar + (e.classList.contains("jump") ? "!" : "")).join(" "));
+  await page.click("#play");
+  await expect(page.locator("#play")).toHaveText("Stop");
+  expect(await next()).toBe(""); // off to begin with
+  await page.click("#play");
+
+  await page.locator("#controls summary", { hasText: "Settings" }).click();
+  const box = page.getByLabel("Highlight the next 4 bars");
+  await box.check();
+  await expectNothingBlocking(page, "Practice settings with the next bars highlighted");
+  await page.locator("#controls summary", { hasText: "Settings" }).click();
+  await page.click("#play");
+  await expect.poll(next, { intervals: [50] }).toBe("2 1! 3!"); // in bar 1: the first ending, back to 1, then the second ending
+  // each highlight lies on its own bar
+  const off = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("#sheet .next-bar:not([hidden])")].map((e) => {
+      const [a, b] = [e.getBoundingClientRect(), document.querySelector(`#sheet [id^="osmd-m${+e.dataset.bar! - 1}-"]`)!.getBoundingClientRect()];
+      return Math.abs((a.left + a.right - b.left - b.right) / 2);
+    }),
+  );
+  expect(Math.max(...off)).toBeLessThan(15);
+  await expect.poll(next, { intervals: [50] }).toBe("1! 3!");
+  await expect.poll(next, { intervals: [50] }).toBe("3!");
+  await expect(page.locator("#play")).toHaveText("Play", { timeout: 15_000 });
+  expect(await next()).toBe("");
+
+  await page.reload();
+  await openScreen(page, "practice");
+  await openScoreFile(page, repeatXml(120));
+  await scoreReady(page);
+  await page.locator("#controls summary", { hasText: "Settings" }).click();
+  await expect(box).toBeChecked(); // remembered
+});

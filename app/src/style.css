@@ -320,6 +320,14 @@ input[type="number"] { width: 5.5em; padding: 6px 8px; min-height: 36px; }
 .sheet.marking { cursor: crosshair; }
 .marks-layer { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; pointer-events: none; }
 .marks-layer.off { display: none; }
+/* a layer of its own (will-change), so a change of bar doesn't paint a long score again */
+.next-bars { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; pointer-events: none; contain: size layout style; will-change: transform; }
+.next-bar { position: absolute; border-radius: 4px; background: rgb(255 170 0 / 0.42); }
+.next-bar[data-ahead="2"] { background: rgb(255 170 0 / 0.3); }
+.next-bar[data-ahead="3"] { background: rgb(255 170 0 / 0.2); }
+.next-bar[data-ahead="4"] { background: rgb(255 170 0 / 0.13); }
+.next-bar.jump { border-left: 5px solid #e07b00; } /* the music jumps here: a repeat, an ending, a D.C. */
+@media print { .next-bars { display: none; } }
 .mark { position: absolute; transform: translate(-50%, -50%); font: 700 1em/1 Georgia, "Times New Roman", serif; color: #1f4fbf; white-space: nowrap; }
 .mark-text { font: italic 600 1em/1 system-ui, sans-serif; color: #8a3a00; }
 .mark-ring { position: absolute; border: 2px solid #d0342c; border-radius: 50%; }
