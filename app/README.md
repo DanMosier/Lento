@@ -43,6 +43,10 @@ score each pass** to just play along: the microphone stays off and the tempo goe
 **Marks** add fingerings, bowings (down and up bow), string numbers, lifts, circles and short notes on top of the
 score: pick a mark and tap notes (tap again to take it off). Marks belong to notes, not page positions, so they
 stay put at any size, and they're saved on the device and, for library scores, beside the MusicXML in Drive.
+**Dynamics**, under a checked take, says whether the written dynamics came through: marked passages (p, f...) are
+compared with the one before, and crescendos with their own start, with a line of how loud you played. It only compares
+the take with itself, so the device and where it stands don't matter as long as neither moves, and it doesn't change the
+accuracy score. Crescendos are checked where the score's file has them; converting a PDF doesn't read them yet.
 **Ask Claude about this take** (optional) sends the checked take's note-by-note report to Claude with your own API
 key (Settings → AI feedback; the key stays on the device) and shows written advice on what to practise and how,
 with follow-up questions. Claude reads the report, not the recording. Each answer shows its model and cost.
@@ -173,7 +177,7 @@ screen. Features never import each other.
   the measures are played in, taps, and video time to score place and back), `youtube-player.ts` (YouTube's IFrame
   player, fetched from YouTube only when a video is shown) and `live-file.ts` (the saved `<score>.live.json`).
 - `src/practice/` Practice: `pitch.ts` (YIN pitch tracking, in a worker), `align.ts` and `analyze.ts` (ports of
-  `lento_practice` in Python, which stays the reference), `report.ts`, `ai-prompt.ts` (the take report and
+  `lento_practice` in Python, which stays the reference), `report.ts`, `dynamics.ts` and `dynamics-view.ts` (did the written dynamics come through), `ai-prompt.ts` (the take report and
   instructions an AI model reads) and `ai-panel.ts` (the Ask Claude box),
   `parts.ts` (the part picker: practise, show, and hear each part with its own volume), `wait.ts` (wait mode's judging), `trainer.ts` (the speed trainer's rules), `trainer-card.ts` (its results card), `marks.ts` and `marks-view.ts` (score marks), `layout.ts` (score size for the screen), `view.ts` (transpose and clef), `next-bars.ts` (the highlight on the next 4 bars), `focus.ts` (the Hide controls mode), `recorder.ts`, `latency.ts` (headphone delay), `ui.ts`.
 - `src/library/` Library: browse and open scores. It hands a score to Practice with `requestOpenScore` from core.

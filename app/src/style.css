@@ -395,6 +395,18 @@ tr.score_suspect td:last-child { color: var(--score_suspect); }
 .dot.out_of_tune::before { background: var(--out_of_tune); }
 .dot.missed::before { background: var(--missed); }
 .dot.score_suspect::before { background: var(--score_suspect); }
+.dyn > summary { margin-top: 16px; font-weight: 700; }
+.dyn-head { margin: 8px 0; }
+.dyn p.hint { margin: 6px 0; font-size: 0.92rem; }
+.dyn-scroll { overflow-x: auto; margin-top: 12px; }
+.dyn-scroll svg { display: block; }
+.dyn-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.dyn-level { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 6 4; opacity: 0.7; }
+.dyn-bar { stroke: var(--line); }
+.dyn-swell { fill: var(--accent); opacity: 0.1; }
+.dyn-pin { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.dyn-mark { fill: var(--ink); font: italic 700 15px Georgia, serif; }
+.dyn-num { fill: var(--muted); font-size: 12px; }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
 .narrow-show { display: none; }

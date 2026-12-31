@@ -18,6 +18,8 @@ import { roomOut } from "../core/room";
 import { SoundBank } from "../core/sounds";
 import { partInstrument, Player } from "../core/player";
 import { reportedDelay, TapTest } from "./latency";
+import { checkDynamics, overloaded, recordingNotes } from "./dynamics";
+import { dynamicsSection } from "./dynamics-view";
 import { decodeFile, encodeWav, Recorder, toAnalysisRate } from "./recorder";
 import { coloredScore, COLORS, describe, LABELS, problemSpots, summarize, worstPerNote, type Spot } from "./report";
 import { aiPanel } from "./ai-panel";
@@ -126,6 +128,7 @@ let analysis: Analysis | null = null;
 const LOG_SCREEN = "Practice"; // this screen's name in the practice log
 let takeId = ""; // the last recording's entry in the practice log: checking it again replaces the entry
 let takeKind = "";
+let takeNotes: string[] = []; // what can make the take's loudness wrong
 let showingColors = false;
 // The score renderer is most of the app's code, so it loads only when needed (or once the app is idle).
 let osmd: OpenSheetMusicDisplay | null = null;
@@ -1091,6 +1094,7 @@ async function finishRecording(): Promise<void> {
   const t = await toAnalysisRate(samples, c.sampleRate);
   if (run) return trainer === run ? trainerPass(t) : undefined; // stopped meanwhile: another piece may be open
   take = t;
+  takeNotes = recordingNotes({ levelled: recorder!.levelled, overloaded: overloaded(samples), playedAlong: ui.playWhileRecording.checked });
   newTake("Recording");
   await check();
 }
@@ -1102,6 +1106,7 @@ ui.audioFile.addEventListener("change", async () => {
   try {
     status(`Reading ${f.name}…`);
     take = await timed("decode-audio", async () => decodeFile(audio(), await f.arrayBuffer()));
+    takeNotes = recordingNotes({ levelled: false, overloaded: overloaded(take), playedAlong: false });
     newTake("Recording from a file");
     await check();
   } catch (e) {
@@ -1120,7 +1125,9 @@ function logTake(a: Analysis): void {
   const issues = a.results
     .filter((r) => r.status !== "not_played" && r.status !== "double_stop" && (r.status !== "in_tune" || r.timing))
     .map((r) => `Measure ${r.measure}, beat ${+(r.beatInMeasure + 1).toFixed(2)}, ${r.written}: ${whatHappened(r)}`);
-  logWriter().entry(takeId, `${takeKind} checked: ${s.span}`, takeLines({ right: judgePass(a, 100, 0, 0), summary: s, warnings: a.warnings, spots: problemSpots(a), issues }));
+  const dyn = checkDynamics(a);
+  const dynamics = dyn?.checks.length ? [dyn.headline, ...dyn.checks.map((c) => c.text), ...takeNotes] : [];
+  logWriter().entry(takeId, `${takeKind} checked: ${s.span}`, takeLines({ right: judgePass(a, 100, 0, 0), summary: s, warnings: a.warnings, spots: problemSpots(a), issues, dynamics }));
 }
 
 /** Checks a take against the chosen measures of a fresh copy of the shown parts (to color), with their repeats. */
@@ -1228,8 +1235,11 @@ function showFeedback(a: Analysis, pass?: PassSummary): void {
     }
     box.append(list);
   }
+  const dyn = checkDynamics(a);
+  box.hidden = false; // shown first, so its width is known
+  if (dyn) box.append(dynamicsSection(dyn, takeNotes, a.score, box.clientWidth - 34, loopMeasures));
   const [log, id] = [logWriter(), takeId]; // the answer can come after another piece is open
-  box.append(aiPanel(a, (q, answer) => log.add(`${id}-ai`, "Claude's advice on this take", ["", ...(q ? [`Question: ${q.replace(/\s+/g, " ")}`, ""] : []), ...quoted(answer)])));
+  box.append(aiPanel(a, (q, answer) => log.add(`${id}-ai`, "Claude's advice on this take", ["", ...(q ? [`Question: ${q.replace(/\s+/g, " ")}`, ""] : []), ...quoted(answer)]), takeNotes));
 
   const issues = a.results.filter((r) => r.status !== "not_played" && r.status !== "double_stop" && (r.status !== "in_tune" || r.timing));
   if (issues.length) {
@@ -1630,6 +1640,7 @@ async function trainerPass(t: Float32Array): Promise<void> {
     if (trainer !== run) return; // stopped while listening
     analysis = a;
     take = t;
+    takeNotes = recordingNotes({ levelled: recorder!.levelled, overloaded: overloaded(t), playedAlong: ui.playWhileRecording.checked });
     coloredScore(a);
     showingColors = true;
     timed("color-notes", async () => showNoteColors()).catch(() => {}); // colors are a bonus: the pass still counts

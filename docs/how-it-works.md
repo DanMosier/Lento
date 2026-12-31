@@ -224,6 +224,10 @@ flowchart LR
    that usually means homr misread the clef. Code: `practice/analyze.ts`.
 4. **Results**: green in tune, amber slightly off, red out of tune or wrong note, purple missed, blue "score may be
    wrong". Code: `practice/report.ts`.
+5. **Dynamics** compares the take's loudness with itself: each marked passage's typical level with the one before (p to f
+   should be about 5 dB louder), and the slope of a crescendo or diminuendo (about 3 dB). Single notes aren't judged,
+   because on a cello equal effort gives different levels from note to note. The limits are at the top of
+   `practice/dynamics.ts`; `dynamics-view.ts` draws the loudness line.
 
 The **speed trainer** repeats this for every pass of a looped passage: enough clean passes raise the tempo a step,
 two passes with mistakes in a row lower it (`practice/trainer.ts`). With listening off nothing is recorded and every
@@ -275,7 +279,7 @@ Written in TypeScript (JavaScript with types), built with Vite, tested with Vite
 | `src/core/keep-awake.ts` | Keeps the phone or tablet screen on while music is open |
 | `src/core/perf.ts` | Timing marks the speed check reads |
 | `src/core/library/` | The Google Drive connection: sign-in (`auth.ts`), Drive calls (`drive.ts`), reading the library and offline copies (`library.ts`), the shape of `library.json` (`model.ts`), the saved folder link (`connection.ts`) |
-| `src/practice/` | Practice: screen (`ui.ts`), playback and metronome (`player.ts`), recording (`recorder.ts`), pitch tracking (`pitch*.ts`), alignment and judging (`align.ts`, `analyze.ts`, `report.ts`), part picker (`parts.ts`), wait mode (`wait.ts`), speed trainer (`trainer.ts`), marks (`marks.ts`, `marks-view.ts`), headphone delay (`latency.ts`), phone layout (`layout.ts`, `focus.ts`) |
+| `src/practice/` | Practice: screen (`ui.ts`), playback and metronome (`player.ts`), recording (`recorder.ts`), pitch tracking (`pitch*.ts`), alignment and judging (`align.ts`, `analyze.ts`, `report.ts`, `dynamics.ts`), part picker (`parts.ts`), wait mode (`wait.ts`), speed trainer (`trainer.ts`), marks (`marks.ts`, `marks-view.ts`), headphone delay (`latency.ts`), phone layout (`layout.ts`, `focus.ts`) |
 | `src/library/` | Library: the screen (`ui.ts`) and the fast scrolling table (`table.ts`) |
 | `src/convert/` | Import: the screen (`ui.ts`) and working out the queue from `_status.json` (`queue.ts`) |
 | `src/progress/` | Progress: reading the practice logs back and adding them up (`data.ts`), the charts (`charts.ts`), the screen (`ui.ts`) |

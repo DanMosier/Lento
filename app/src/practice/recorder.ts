@@ -18,6 +18,8 @@ export class Recorder {
   private source: MediaStreamAudioSourceNode | null = null;
   private chunks: Float32Array[] = [];
   private loaded = false;
+  /** The device evens out the volume by itself although it was asked not to (some phones don't say so). */
+  levelled = false;
 
   constructor(private readonly ctx: AudioContext) {}
 
@@ -31,6 +33,7 @@ export class Recorder {
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
     });
+    this.levelled = this.stream.getAudioTracks()[0]?.getSettings().autoGainControl === true;
     if (!this.loaded) {
       const url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
       await this.ctx.audioWorklet.addModule(url);

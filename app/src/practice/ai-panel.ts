@@ -75,7 +75,7 @@ const modelName = (id: string) => CLAUDE_MODELS.find((m) => id.startsWith(m.id))
 const FIRST = Symbol("first question");
 
 /** The box for one checked take. Call again to redraw it (it keeps the conversation). `answered` gets each answer. */
-export function aiPanel(a: Analysis, answered: (question: string | null, answer: string) => void = () => {}): HTMLElement {
+export function aiPanel(a: Analysis, answered: (question: string | null, answer: string) => void = () => {}, caveats: string[] = []): HTMLElement {
   let talk = talks.get(a);
   if (!talk) {
     talk = { turns: [], answers: [], busy: null, error: "", partial: "", redraw: () => {} };
@@ -206,7 +206,7 @@ export function aiPanel(a: Analysis, answered: (question: string | null, answer:
     t.redraw();
     try {
       const { ask, firstQuestion } = await import("./ai-ask");
-      if (question === FIRST) turn.content = firstQuestion(a);
+      if (question === FIRST) turn.content = firstQuestion(a, caveats);
       const answer = await ask(
         t.turns,
         (soFar) => {
