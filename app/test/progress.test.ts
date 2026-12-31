@@ -104,3 +104,12 @@ describe("trouble spots", () => {
 it("the time axis uses familiar steps", () => {
   expect([0, 4, 37, 100, 700].map((m) => minuteScale(m))).toEqual([{ step: 5, max: 5 }, { step: 5, max: 5 }, { step: 10, max: 40 }, { step: 30, max: 120 }, { step: 180, max: 720 }]);
 });
+
+it("keeps the movements of a suite apart", () => {
+  const issue = "Measure Menuet I m. 3, beat 1, D3: missed";
+  const bars = "Measures Menuet I m. 1 to Menuet I m. 8";
+  const [first] = readLog(log("2026-12-24", { bars, issues: [issue] }))!.sessions[0].takes;
+  expect(first).toMatchObject({ from: "Menuet I m. 1", to: "Menuet I m. 8", trouble: [{ bar: "Menuet I m. 3", note: "D3", what: "missed" }] });
+  const spots = troubleSpots(rows(log("2026-12-24", { id: "a", bars, issues: [issue] }), log("2026-12-25", { id: "b", bars }), log("2026-12-26", { id: "c", bars: "Measures Gigue m. 1 to Gigue m. 8" })));
+  expect(spots).toMatchObject([{ bar: "Menuet I m. 3", hits: 1, checks: 2, clean: true }]);
+});

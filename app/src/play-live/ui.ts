@@ -4,6 +4,7 @@
  * Practice as it was copied: slowed playback, loops, metronome, recording and note-by-note feedback.
  */
 import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
+import { shortRange } from "../core/movements";
 import { $, store } from "./dom";
 import { sharedAudio } from "../core/app";
 import { closePlayLive, takePlayLive } from "../core/play-live";
@@ -316,7 +317,7 @@ const scoreFocus = setUpFocus({
   view: ui.view,
   play: ui.play,
   record: ui.record,
-  info: () => (training() ? trainerInfo : score ? `${video.on ? "" : `${ui.tempo.value}% · `}m. ${score.measures[+ui.from.value]}–${score.measures[+ui.to.value]}` : ""),
+  info: () => (training() ? trainerInfo : score ? `${video.on ? "" : `${ui.tempo.value}% · `}${shortRange(score.measures[+ui.from.value], score.measures[+ui.to.value])}` : ""),
 });
 for (const el of [ui.tempo, ui.from, ui.to]) el.addEventListener("change", scoreFocus.refresh);
 

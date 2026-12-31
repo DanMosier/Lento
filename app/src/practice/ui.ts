@@ -1,5 +1,6 @@
 /** The Practice tab: slowed playback, loops, metronome, recording and note-by-note feedback. */
 import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
+import { movementAt, shortRange } from "../core/movements";
 import { $, sharedAudio, store, takeOpenScore } from "../core/app";
 import { formatTime, openYouTube, parseYouTube, type YouTubeLink } from "../core/library/youtube";
 import { timed } from "../core/perf";
@@ -39,6 +40,7 @@ import { openBeta } from "../core/beta";
 import { openPlayLive } from "../core/play-live";
 import { droneOn, isExercise, KeyDrone, keyNotes, setDroneOn, type KeyNote } from "./key-drone";
 import { NextBars, nextBarsOn, setNextBarsOn } from "./next-bars";
+import { drawBrackets } from "./range-brackets";
 import { applyView, CLEF_LABELS, cleanView, isPlain, MAX_TRANSPOSE, PLAIN_VIEW, transposeLabel, type ClefChoice, type ScoreView } from "./view";
 
 const ui = {
@@ -52,6 +54,7 @@ const ui = {
   tempoSlower: $<HTMLButtonElement>("tempo-slower"),
   tempoFaster: $<HTMLButtonElement>("tempo-faster"),
   tempoSave: $<HTMLButtonElement>("tempo-save"),
+  movement: $<HTMLSelectElement>("movement"),
   from: $<HTMLSelectElement>("from"),
   to: $<HTMLSelectElement>("to"),
   loop: $<HTMLInputElement>("loop"),
@@ -280,6 +283,7 @@ async function renderNow(text: string): Promise<void> {
   }
   clearPause(); // the score was drawn again, so the cursor is back at the start
   drawScoreMarks();
+  showRange();
 }
 
 /** Lays the loaded score out again (after the width or the size setting changed), keeping the scroll position. */
@@ -291,6 +295,7 @@ function relayout(): void {
   window.scrollTo({ top: document.body.scrollHeight * at, behavior: "instant" });
   clearPause();
   drawScoreMarks();
+  showRange();
 }
 
 /** Is the user playing, recording, in wait mode or training? A new layout then waits until they stop. */
@@ -342,7 +347,10 @@ for (const b of [ui.fitBtn, ui.miniFit])
 
 // Only a change of width needs a new layout. (The renderer's own auto-resize redrew the whole score on every
 // resize, including the phone's address bar sliding in and out while scrolling.)
-new ResizeObserver(() => scheduleFit()).observe(ui.sheet);
+new ResizeObserver(() => {
+  scheduleFit();
+  if (!rendering) showRange(); // a layout that is kept moves sideways to stay in the middle
+}).observe(ui.sheet);
 document.addEventListener("visibilitychange", () => scheduleFit());
 
 ui.scoreSize.replaceChildren(...SCORE_SIZES.map((v) => new Option(v === "auto" ? "Fit the screen" : `${v}%`, String(v))));
@@ -356,7 +364,7 @@ const scoreFocus = setUpFocus({
   view: ui.view,
   play: ui.play,
   record: ui.record,
-  info: () => (training() ? trainerInfo : score ? `${shownBpm()} BPM · m. ${score.measures[+ui.from.value]}–${score.measures[+ui.to.value]}` : ""),
+  info: () => (training() ? trainerInfo : score ? `${shownBpm()} BPM · ${shortRange(score.measures[+ui.from.value], score.measures[+ui.to.value])}` : ""),
 });
 for (const el of [ui.from, ui.to]) el.addEventListener("change", scoreFocus.refresh);
 
@@ -464,6 +472,7 @@ async function openScoreNow(name: string, text: string, picked?: PartChoice): Pr
   if (exerciseKeys.length) showKey(exerciseKeys[0]);
   ui.keyDrone.checked = droneOn();
   const opts = () => s.measures.map((m, i) => new Option(m, String(i)));
+  listMovements(s);
   ui.from.replaceChildren(...opts());
   ui.to.replaceChildren(...opts());
   ui.to.value = String(s.measures.length - 1);
@@ -651,11 +660,54 @@ ui.from.addEventListener("change", () => {
   clearPause();
   if (+ui.to.value < +ui.from.value) ui.to.value = ui.from.value;
   showTempo();
+  choseRange();
 });
 ui.to.addEventListener("change", () => {
   clearPause();
   if (+ui.to.value < +ui.from.value) ui.from.value = ui.to.value;
+  choseRange();
 });
+ui.loop.addEventListener("change", choseRange);
+
+// ---- the Movement menu, for a score whose bar numbers start again in each ----
+
+const SOME = "some"; // the menu's value when the chosen measures aren't one movement or the whole piece
+
+function listMovements(s: Score): void {
+  $("movement-group").hidden = !s.movements.length;
+  const some = new Option("Several", SOME);
+  some.hidden = some.disabled = true; // shown when that's what is chosen, never offered
+  ui.movement.replaceChildren(new Option("Whole piece", ""), ...s.movements.map((m, i) => new Option(m.name, String(i))), some);
+}
+
+/** Shows the movement the chosen measures are in. */
+function showMovement(s: Score): void {
+  const [from, to] = [+ui.from.value, +ui.to.value];
+  const m = movementAt(s.movements, from);
+  ui.movement.value = m === movementAt(s.movements, to) ? String(m) : from === 0 && to === s.measures.length - 1 ? "" : SOME;
+}
+
+ui.movement.addEventListener("change", () => {
+  if (!score) return;
+  const m = ui.movement.value;
+  const next = m && score.movements[+m + 1];
+  ui.from.value = String(m ? score.movements[+m].start : 0);
+  ui.to.value = String((next ? next.start : score.measures.length) - 1);
+  ui.from.dispatchEvent(new Event("change")); // everything that follows the measures hears of it
+});
+
+/** Puts the brackets on the score round the chosen measures. */
+function showRange(): void {
+  if (score) showMovement(score);
+  if (ui.sheet.hidden) return;
+  drawBrackets(ui.sheet, osmd, score && { from: +ui.from.value, to: +ui.to.value, last: score.measures.length - 1, loop: ui.loop.checked, pending: loopStartAt });
+}
+
+/** The measures or Loop were set: that replaces a loop half chosen by holding notes. */
+function choseRange(): void {
+  loopStartAt = null;
+  showRange();
+}
 
 // ---- playback and the moving cursor ----
 
@@ -921,14 +973,15 @@ function holdNote(x: number, y: number): void {
   const m = measureAt(score.measureStarts, beat);
   if (loopStartAt === null) {
     loopStartAt = m;
+    showRange();
     status(`Loop starts at measure ${score.measures[m]}. Now hold the last note of the loop.`);
     return;
   }
   const [from, to] = loopStartAt <= m ? [loopStartAt, m] : [m, loopStartAt];
-  loopStartAt = null;
   ui.from.value = String(from);
   ui.to.value = String(to);
   ui.loop.checked = true;
+  choseRange();
   showTempo();
   showBest();
   status(`Looping measures ${score.measures[from]} to ${score.measures[to]}. Tap a note in it, or press Play.`);
@@ -1186,6 +1239,7 @@ function loopMeasures(from: number, to: number): void {
   ui.from.value = String(from);
   ui.to.value = String(to);
   ui.loop.checked = true;
+  choseRange();
   showTempo();
   ui.controls.scrollIntoView({ behavior: "smooth" });
   status(`Looping measures ${score!.measures[from]} to ${score!.measures[to]}. Press Play, or Wait mode.`);
