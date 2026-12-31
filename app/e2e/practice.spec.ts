@@ -1,6 +1,5 @@
 /** Practice: open a score, choose parts, play, change tempo, transpose, marks, hide controls, Wait mode. */
-import type { Page } from "@playwright/test";
-import { DUET_XML, SOLO_XML, expectNothingBlocking, openScoreFile, openScreen, scoreReady, test, expect } from "./fixtures";
+import { DUET_XML, SOLO_XML, barsPlayed, repeatXml, expectNothingBlocking, openScoreFile, openScreen, scoreReady, test, expect } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await openScreen(page, "practice");
@@ -399,43 +398,6 @@ test("the cursor waits in an empty bar whose rest the file hides, not on the nex
   await expect.poll(() => cursor.evaluate(left)).toBeGreaterThan(before);
   expect(await cursor.evaluate(left)).toBeLessThan(after - 15); // the cursor is a little wider than a note
 });
-
-/** Watches the cursor until playback stops: the bars it was in, in order. */
-async function barsPlayed(page: Page, start: () => Promise<unknown>, timeout = 20_000): Promise<string> {
-  await page.evaluate(() => {
-    const w = window as unknown as { barsSeen: string[] };
-    const watched = !!w.barsSeen;
-    w.barsSeen = [];
-    if (watched) return;
-    const look = () => {
-      const c = document.querySelector('#sheet img[id^="cursorImg"]')?.getBoundingClientRect();
-      if (c?.width && document.querySelector("#play")!.textContent === "Stop") {
-        const [x, y] = [c.left + c.width / 2, c.top + c.height / 2];
-        const bar = [...document.querySelectorAll("#sheet .vf-measure")].find((m) => {
-          const b = m.getBoundingClientRect();
-          return x >= b.left && x <= b.right && y >= b.top - 20 && y <= b.bottom + 20;
-        });
-        const number = bar && String(+bar.id.split("-")[1].slice(1) + 1); // osmd-m0-0 is bar 1
-        if (number && w.barsSeen.at(-1) !== number) w.barsSeen.push(number);
-      }
-      requestAnimationFrame(look);
-    };
-    look();
-  });
-  await start();
-  await expect(page.locator("#play")).toHaveText("Stop");
-  await expect(page.locator("#play")).toHaveText("Play", { timeout });
-  return page.evaluate(() => (window as unknown as { barsSeen: string[] }).barsSeen.join(" "));
-}
-
-/** Bars 1 and 2 (a first ending) repeated, then bar 3 (the second ending). */
-function repeatXml(tempo: number): string {
-  const notes = ["C", "D", "E", "F"].map((s) => `<note><pitch><step>${s}</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>`).join("");
-  const start = `<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes><sound tempo="${tempo}"/>`;
-  const ending = (n: number, end: string) => `<barline location="left"><ending number="${n}" type="start"/></barline>${notes}<barline location="right">${end}</barline>`;
-  const bars = [start + notes, ending(1, '<ending number="1" type="stop"/><repeat direction="backward"/>'), ending(2, '<ending number="2" type="stop"/>')];
-  return `<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Cello</part-name></score-part></part-list><part id="P1">${bars.map((b, i) => `<measure number="${i + 1}">${b}</measure>`).join("")}</part></score-partwise>`;
-}
 
 test("plays repeats with their first and second endings, or straight through", async ({ page }) => {
   await openScoreFile(page, repeatXml(240));

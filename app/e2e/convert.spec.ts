@@ -1,6 +1,6 @@
 /** Convert: choose PDFs and queue them, the Review window (play, fix), and the splitter. */
 import type { Page } from "@playwright/test";
-import { expectNothingBlocking, expectOpensDriveFolder, openImport, pdfBytes, showReviewMore, test, expect } from "./fixtures";
+import { repeatXml, expectNothingBlocking, expectOpensDriveFolder, openImport, pdfBytes, showReviewMore, test, expect } from "./fixtures";
 import { sheetPdf } from "../perf/fixtures.mjs";
 import { readFileSync } from "node:fs";
 
@@ -712,4 +712,23 @@ test("tapping a piece in To convert opens its window, as in the Library; the che
   await expect(page.locator("#lib-detail")).not.toBeVisible();
   await expect(row.locator('input[type="checkbox"]')).toBeChecked(); // the tap didn't change the tick
   await expect(page.locator("#view-library #lib-detail")).toHaveCount(1); // back where the Library keeps it
+});
+
+test("Review plays the repeats, and says which measure is heard", async ({ page }) => {
+  await page.evaluate((xml) => Object.assign(window, { __xml: xml }), repeatXml(160));
+  await page.click("#cv-tab-review");
+  await page.click(".cv-rv-open");
+  await page.click('#rv [data-show="xml"]');
+  await expect(page.locator("#rv-xml svg").first()).toBeVisible({ timeout: 20_000 });
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { heard: string[] }).heard = [] as string[]);
+    new MutationObserver(() => {
+      const m = document.querySelector("#rv-play-at")!.textContent!.replace("m. ", "");
+      if (m && seen.at(-1) !== m) seen.push(m);
+    }).observe(document.querySelector("#rv-play-at")!, { childList: true, characterData: true, subtree: true });
+  });
+  await page.click("#rv-play");
+  await expect(page.locator("#rv-play")).toContainText("Stop");
+  await expect(page.locator("#rv-play")).toContainText("Play", { timeout: 20_000 });
+  expect(await page.evaluate(() => (window as unknown as { heard: string[] }).heard.join(" "))).toBe("1 2 1 3");
 });

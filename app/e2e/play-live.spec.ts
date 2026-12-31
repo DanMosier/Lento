@@ -1,5 +1,5 @@
 /** Play live (alpha): a copy of Practice whose score follows a performance on YouTube, once you've tapped along. */
-import { expect, expectNothingBlocking, openScreen, scoreReady, SOLO_XML, test } from "./fixtures";
+import { openScoreFile, repeatXml, barsPlayed, expect, expectNothingBlocking, openScreen, scoreReady, SOLO_XML, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 /**
@@ -233,4 +233,25 @@ test("adverts, videos that can't be shown and wrong links are handled, and Pract
   await page.goBack();
   await expect(page.locator("#view-practice")).toBeVisible();
   expect(await settings()).toEqual(before);
+});
+
+test("plays repeats in Play live, or straight through", async ({ page }) => {
+  await openScreen(page, "practice");
+  await openScoreFile(page, repeatXml(240));
+  await scoreReady(page);
+  await page.click("#live-open-btn");
+  await expect(page.locator("#live-sheet svg").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("#live-loading")).toBeHidden();
+  await expect(page.locator("#live-play-repeats")).toBeHidden(); // it is about Lento's sound, not the video's
+  await page.click("#live-mode-btn");
+  await page.uncheck("#live-count-in");
+  // on a wide screen the score gets wider without the video, and is fitted to that before the cursor lines up
+  await expect.poll(() => page.evaluate(() => {
+    const sheet = document.querySelector("#live-sheet")!;
+    return Math.abs(sheet.clientWidth - sheet.querySelector("svg")!.getBoundingClientRect().width);
+  }), { timeout: 10_000 }).toBeLessThan(40);
+  await expect(page.locator("#live-play-repeats")).toBeChecked();
+  expect(await barsPlayed(page, () => page.click("#live-play"), "live-")).toBe("1 2 1 3");
+  await page.uncheck("#live-play-repeats");
+  expect(await barsPlayed(page, () => page.click("#live-play"), "live-")).toBe("1 2 3");
 });
