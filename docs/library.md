@@ -569,7 +569,7 @@ then has one section per session:
   sound. The same piece opened again within 30 minutes carries the session on.
 - **What was played:** the measures, the speed and for how long.
 - **Checked recordings:** percent correct (in tune or slightly off, and on time), percent in tune, the feedback, the
-  spots to practise and the notes that need attention (the first 60). Checking a recording again with other settings
+  spots to practise, which dynamics came through, and the notes that need attention (the first 60). Checking a recording again with other settings
   replaces its entry.
 - **Speed trainer** passes, **Wait mode** results, and **Claude's advice** if you asked for it.
 

@@ -156,6 +156,7 @@ export interface TakeResult {
   warnings: string[];
   spots: { fromMeasure: string; toMeasure: string; notes: string[]; loopBpm: number | null }[];
   issues: string[];
+  dynamics?: string[]; // what the take's loudness said about the written dynamics
 }
 const MAX_ISSUES = 60;
 
@@ -169,6 +170,7 @@ export function takeLines(t: TakeResult): string[] {
   t.spots.forEach((p, i) => {
     out.push(`${i + 1}. ${measuresText(p.fromMeasure, p.toMeasure)}: ${p.notes.slice(0, 5).join("; ")}${p.loopBpm ? ` (suggested loop: ${p.loopBpm} bpm)` : ""}`);
   });
+  if (t.dynamics?.length) out.push("", "Dynamics:", "", ...t.dynamics.map((x) => `- ${x}`));
   if (t.issues.length) out.push("", "Notes that need attention:", "", ...t.issues.slice(0, MAX_ISSUES).map((x) => `- ${x}`));
   if (t.issues.length > MAX_ISSUES) out.push(`- and ${t.issues.length - MAX_ISSUES} more`);
   return out;

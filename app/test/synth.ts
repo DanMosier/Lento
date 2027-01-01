@@ -63,6 +63,7 @@ export interface Take {
   slowDown?: number;
   reverb?: boolean;
   seed?: number;
+  db?: (beat: number) => number; // how loud, in dB, at a beat of the score
 }
 
 function rng(seed: number) {
@@ -79,7 +80,7 @@ function rng(seed: number) {
 }
 
 export function render(score: Score, take: Take = {}): Float32Array {
-  const { tempo = 68, detune = {}, skip = [], shiftMs = {}, overallCents = 0, firstMeasure = 0, lastMeasure = 99, slowDown = 0, reverb = false, seed = 1 } = take;
+  const { tempo = 68, detune = {}, skip = [], shiftMs = {}, overallCents = 0, firstMeasure = 0, lastMeasure = 99, slowDown = 0, reverb = false, seed = 1, db } = take;
   const r = rng(seed);
   const notes = score.notes.filter((n) => n.measureIndex >= firstMeasure && n.measureIndex <= lastMeasure);
   const startBeat = Math.min(...notes.map((n) => n.beat));
@@ -118,7 +119,7 @@ export function render(score: Score, take: Take = {}): Float32Array {
       let s = 0;
       for (let k = 1; k <= 11 && freq * k < SR / 2 - 500; k++) s += Math.sin(k * phase + phases[k]) / k;
       const env = Math.min(1, t / 0.04, (dur - t) / 0.03);
-      let v = s * env * gain;
+      let v = s * env * gain * (db ? 10 ** (db(n.beat + (t / dur) * n.duration) / 20) : 1);
       if (t < 0.03) v += r.normal() * 0.15;
       y[i0 + i] += v;
     }

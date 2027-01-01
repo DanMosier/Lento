@@ -3,6 +3,7 @@
  * The model never hears the recording: it reads what the on-device analysis measured, so this report is all it knows.
  */
 import type { Analysis, NoteResult } from "./analyze";
+import { checkDynamics } from "./dynamics";
 import { describe, problemSpots, summarize } from "./report";
 
 export const AI_SYSTEM = `You are an experienced, encouraging string teacher (cello first, but any instrument) giving feedback on one practice take.
@@ -12,6 +13,7 @@ You can't hear the recording. You get a report from an automatic pitch and timin
 - "Score may be wrong" notes were all off by the same interval; the sheet music (made by music recognition software) was probably misread, so don't blame the player.
 - Timing is measured against the player's own steady tempo. Real bowing is rarely closer than about 60 ms, so small timing flags matter less than a clear rushing or dragging trend.
 - Double stops: only one note of each is measured.
+- Dynamics, when listed, compare the take's loudness with itself only, in dB. The microphone, the room and the string played on all colour it, so mention them only for a clear pattern, and never say how loud a passage was in itself.
 
 Write for the player, in plain words, in this shape:
 1. One or two sentences on how the take went overall, starting with something specific they did well.
@@ -88,7 +90,7 @@ function measureLines(a: Analysis, limit = 40): string[] {
 }
 
 /** The report the model reads, for the first question about a take. */
-export function takeReport(a: Analysis): string {
+export function takeReport(a: Analysis, caveats: string[] = []): string {
   const s = summarize(a);
   const set = a.settings;
   const lines = [
@@ -114,6 +116,8 @@ export function takeReport(a: Analysis): string {
       lines.push(`- ${where}: ${sp.notes.slice(0, 8).join("; ")}${sp.loopBpm ? ` (suggested loop tempo ${sp.loopBpm})` : ""}`);
     }
   }
+  const d = checkDynamics(a);
+  if (d?.checks.length) lines.push("", `Dynamics: ${d.headline}`, ...d.checks.slice(0, 20).map((c) => `- ${c.text}`), ...caveats.map((c) => `- Careful: ${c}`));
   const m = measureLines(a);
   if (m.length) lines.push("", "Every measure with an issue:", ...m);
   else lines.push("", "No note was flagged.");
@@ -122,6 +126,6 @@ export function takeReport(a: Analysis): string {
 }
 
 /** The first message: the report, and what to do with it. */
-export function firstQuestion(a: Analysis): string {
-  return `Here is the checker's report on my take.\n\n${takeReport(a)}\n\nWhat should I work on?`;
+export function firstQuestion(a: Analysis, caveats: string[] = []): string {
+  return `Here is the checker's report on my take.\n\n${takeReport(a, caveats)}\n\nWhat should I work on?`;
 }

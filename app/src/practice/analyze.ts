@@ -46,6 +46,7 @@ export interface NoteResult {
   timingMs: number | null; // + late, - early, against your local tempo
   timing: "early" | "late" | null;
   inChord: boolean;
+  loud?: number[]; // how loud it was, in dB below the take's loudest moment: a level for about every half beat of the note
   note: ScoreNote;
 }
 
@@ -70,7 +71,7 @@ const median = (v: number[]): number => {
 const round = (v: number, digits = 1) => Math.round(v * 10 ** digits) / 10 ** digits;
 
 /** Line through the median of pairwise slopes: a few early or late neighbours barely move it. */
-function theilSen(x: number[], y: number[]): [number, number] | null {
+export function theilSen(x: number[], y: number[]): [number, number] | null {
   const slopes: number[] = [];
   for (let i = 0; i < x.length; i++) for (let j = i + 1; j < x.length; j++) if (x[j] !== x[i]) slopes.push((y[j] - y[i]) / (x[j] - x[i]));
   if (!slopes.length) return null;
@@ -119,6 +120,20 @@ function measurePitch(track: PitchTrack, ev: Event): [number | null, number] {
   for (let t = a + head; t < b - tail; t++) if (Number.isFinite(track.midi[t])) mid.push(track.midi[t]);
   if (mid.length < 3) mid = all;
   return [median(mid), all.length];
+}
+
+/** The note's level in dB, for about every half beat of it, without the bow's attack and release. */
+function measureLoudness(track: PitchTrack, ev: Event): number[] {
+  const length = ev.endFrame - ev.startFrame;
+  const a = ev.startFrame + Math.floor(0.15 * length);
+  const b = Math.max(a + 1, ev.endFrame - Math.floor(0.15 * length));
+  const n = Math.max(1, Math.min(16, Math.round(ev.duration * 2), Math.floor((b - a) / 4)));
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const part = Array.from(track.rms.subarray(a + Math.floor(((b - a) * i) / n), a + Math.floor(((b - a) * (i + 1)) / n)));
+    out.push(round(20 * Math.log10(Math.max(1e-3, median(part)))));
+  }
+  return out;
 }
 
 function refineOnset(track: PitchTrack, frame: number): number {
@@ -235,6 +250,7 @@ export function analyze(score: Score, track: PitchTrack, settings: Settings = DE
       r.status = c <= settings.goodCents ? "in_tune" : c <= settings.okCents ? "slightly_off" : "out_of_tune";
     }
     r.onsetSec = round(track.times[refineOnset(track, ev.startFrame)], 3);
+    r.loud = measureLoudness(track, ev);
     onsets.push([ev.beat, r.onsetSec]);
     for (const other of ev.notes) {
       if (other === target) continue;
