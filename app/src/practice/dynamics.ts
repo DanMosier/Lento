@@ -6,6 +6,7 @@
  * start. The typical level of a passage is used, never its loudest or quietest moment, and the difference is judged in
  * decibels, so a take played all at one level isn't stretched to look like pp to ff. Kept apart from the accuracy score.
  */
+import { movementAt, shortRange } from "../core/movements";
 import type { Score } from "../core/score";
 import { theilSen, type Analysis } from "./analyze";
 
@@ -159,6 +160,7 @@ export function checkDynamics(a: Analysis): Dynamics | null {
   for (const h of heard) {
     const pin = hairpins.find((x) => h.at >= x.from - 1e-6 && h.at < x.to - 1e-6);
     let mark = marks.findLast((m) => m.beat <= h.at + 1e-6);
+    if (mark && mark.beat < score.measureStarts[score.movements[movementAt(score.movements, h.measureIndex)]?.start ?? 0] - 1e-6) mark = undefined; // the last movement's mark
     if (pin || (mark && hairpins.some((x) => x.from >= mark!.beat - 1e-6 && x.to <= h.at + 1e-6 && x.to > mark!.beat + 1e-6))) mark = undefined; // after a crescendo the level isn't known until the next mark
     const run = runs[runs.length - 1];
     const last = run?.all[run.all.length - 1];
@@ -167,7 +169,7 @@ export function checkDynamics(a: Analysis): Dynamics | null {
     else runs.push({ mark, pin, all: [h] });
   }
 
-  const name = (i: number, j: number): string => (score.measures[i] === score.measures[j] ? `measure ${score.measures[i]}` : `measures ${score.measures[i]}–${score.measures[j]}`);
+  const name = (i: number, j: number): string => (score.movements.length ? (i === j ? score.measures[i] : shortRange(score.measures[i], score.measures[j])) : score.measures[i] === score.measures[j] ? `measure ${score.measures[i]}` : `measures ${score.measures[i]}–${score.measures[j]}`);
   const dB = (v: number): string => (Math.abs(v) < 1 ? "less than 1 dB" : `${Math.round(Math.abs(v))} dB`);
   const passages: Passage[] = [];
   const swells: Swell[] = [];
@@ -208,7 +210,7 @@ export function checkDynamics(a: Analysis): Dynamics | null {
       const p: Passage = { text: LEVELS[mark.level], level: mark.level, db: median(all.map((h) => h.db)), pitch: median(all.map((h) => h.midi)), from: first.beat, to: last.beat, fromMeasure, toMeasure };
       const before = passages[passages.length - 1];
       passages.push(p);
-      if (!before || before.level === p.level) continue;
+      if (!before || before.level === p.level || movementAt(score.movements, before.toMeasure) !== movementAt(score.movements, fromMeasure)) continue;
       const louder = p.level > before.level;
       const diff = (p.db - before.db) * (louder ? 1 : -1);
       const ok = diff >= NEEDED[Math.min(3, Math.abs(p.level - before.level))];

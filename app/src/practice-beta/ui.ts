@@ -1,5 +1,6 @@
 /** The beta practice screen, a separate copy of practice/ui.ts with the PDF view added. Practice's own code is untouched by it. The tab: slowed playback, loops, metronome, recording and note-by-note feedback. */
 import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
+import { shortRange } from "../core/movements";
 import { $, store } from "./dom";
 import { sharedAudio } from "../core/app";
 import { closeBeta, takeBeta } from "../core/beta";
@@ -319,7 +320,7 @@ const scoreFocus = setUpFocus({
   view: ui.view,
   play: ui.play,
   record: ui.record,
-  info: () => (training() ? trainerInfo : score ? `${ui.tempo.value}% · m. ${score.measures[+ui.from.value]}–${score.measures[+ui.to.value]}` : ""),
+  info: () => (training() ? trainerInfo : score ? `${ui.tempo.value}% · ${shortRange(score.measures[+ui.from.value], score.measures[+ui.to.value])}` : ""),
 });
 for (const el of [ui.tempo, ui.from, ui.to]) el.addEventListener("change", scoreFocus.refresh);
 

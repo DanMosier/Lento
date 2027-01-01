@@ -67,6 +67,9 @@ function tendencies(a: Analysis): string[] {
   return out;
 }
 
+/** "m3", or "Courante m. 3" as it is. */
+const bar = (name: string): string => (name.includes(" ") ? name : `m${name}`);
+
 /** Measures that had problems, one line each, in order. */
 function measureLines(a: Analysis, limit = 40): string[] {
   const rows = new Map<number, NoteResult[]>();
@@ -77,7 +80,7 @@ function measureLines(a: Analysis, limit = 40): string[] {
     if (!bad.length) continue;
     const cents = rs.filter((r) => isGraded(r) && r.cents !== null && r.status !== "wrong_note").map((r) => r.cents!);
     const avg = cents.length ? `, average ${sign(mean(cents))} cents` : "";
-    lines.push(`m${a.score.measures[m]} (${rs.length} notes${avg}): ${bad.map(describe).join("; ")}`);
+    lines.push(`${bar(a.score.measures[m])} (${rs.length} notes${avg}): ${bad.map(describe).join("; ")}`);
     if (lines.length === limit) {
       lines.push(`(…more measures with issues not listed)`);
       break;
@@ -109,7 +112,7 @@ export function takeReport(a: Analysis, caveats: string[] = []): string {
   if (spots.length) {
     lines.push("", "Worst spots (the app offers to loop these):");
     for (const sp of spots) {
-      const where = sp.fromMeasure === sp.toMeasure ? `m${sp.fromMeasure}` : `m${sp.fromMeasure}-${sp.toMeasure}`;
+      const where = sp.fromMeasure === sp.toMeasure ? bar(sp.fromMeasure) : `${bar(sp.fromMeasure)}-${sp.toMeasure}`;
       lines.push(`- ${where}: ${sp.notes.slice(0, 8).join("; ")}${sp.loopBpm ? ` (suggested loop tempo ${sp.loopBpm})` : ""}`);
     }
   }

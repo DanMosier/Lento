@@ -5,6 +5,7 @@
  * Each note keeps its XML elements so results can be written back into a copy of
  * the score (for example colors). Mirrors lento_core/score.py.
  */
+import { barNames, findMovements, type Movement } from "./movements";
 import { unzipSync, strFromU8 } from "fflate";
 import { cleanHolds, NO_HOLDS, type HoldSettings } from "./holds";
 
@@ -54,7 +55,8 @@ export interface Score {
   notes: ScoreNote[];
   tempos: [number, number][]; // [beat, quarter notes per minute]
   timeSignature: [number, number];
-  measures: string[];
+  measures: string[]; // their names: the number, with the movement when numbers start again ("Courante m. 3")
+  movements: Movement[]; // none unless bar numbers start again
   measureStarts: number[];
   totalBeats: number;
   doc: Document;
@@ -283,8 +285,12 @@ export function parseScore(
   const openTies = new Map<string, ScoreNote>();
   let sawRepeat = false;
 
-  children(partEl, "measure").forEach((mEl, mIdx) => {
-    const mNum = mEl.getAttribute("number") ?? String(mIdx + 1);
+  const bars = children(partEl, "measure");
+  const numbers = bars.map((m, i) => m.getAttribute("number") ?? String(i + 1));
+  const movements = findMovements(numbers, tempoDoc ?? doc);
+  const names = barNames(numbers, movements);
+  bars.forEach((mEl, mIdx) => {
+    const mNum = names[mIdx];
     measures.push(mNum);
     measureStarts.push(cursor);
     let pos = cursor;
@@ -450,6 +456,7 @@ export function parseScore(
     tempos,
     timeSignature,
     measures,
+    movements,
     measureStarts,
     totalBeats: cursor,
     doc,

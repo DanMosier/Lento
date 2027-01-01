@@ -41,7 +41,7 @@ function chart(d: Dynamics, score: Score, width: number): SVGElement {
     const at = x(p.beat);
     s.append(svg("line", { x1: at, x2: at, y1: TOP, y2: BOTTOM, class: "dyn-bar" }));
     if (at - labelled < 30 || at > w - 16) continue;
-    s.append(svg("text", { x: at, y: HEIGHT - 8, class: "dyn-num" }, score.measures[bar]));
+    s.append(svg("text", { x: at, y: HEIGHT - 8, class: "dyn-num" }, score.measures[bar].replace(/^.* m\. /, "")));
     labelled = at;
   }
   for (const h of d.swells) {

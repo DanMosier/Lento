@@ -6,6 +6,7 @@
  */
 import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
 import { store } from "../core/app";
+import { barBox, drawingOrigin } from "./bar-box";
 
 export const BARS_AHEAD = 4;
 
@@ -92,38 +93,23 @@ export class NextBars {
 
   private place(bars: NextBar[]): void {
     const osmd = this.osmd();
-    const rows = osmd?.GraphicSheet?.MeasureList;
-    const svg = this.sheet.querySelector("svg");
-    if (!bars.length || !osmd || !rows || !svg) {
+    if (bars.length) this.origin ??= drawingOrigin(this.sheet);
+    if (!bars.length || !osmd || !this.origin) {
       for (const e of this.spans) e.hidden = true;
       return;
     }
-    const unit = 10 * osmd.zoom;
-    if (!this.origin) {
-      const c = this.sheet.getBoundingClientRect();
-      const s = svg.getBoundingClientRect();
-      this.origin = [s.left - c.left + this.sheet.scrollLeft, s.top - c.top + this.sheet.scrollTop];
-    }
-    const [ox, oy] = this.origin;
     const seen = new Set<number>();
     const free = [...this.boxes()];
     for (const { bar, ahead, jump } of bars) {
-      let m = bar;
-      while (m > 0 && !rows[m]?.some(Boolean)) m--; // inside a rest of several bars, which is drawn as one
-      const staves = rows[m]?.filter(Boolean) ?? [];
-      if (!staves.length || seen.has(m)) continue;
-      seen.add(m);
-      const top = staves[0].PositionAndShape;
-      const bottom = staves[staves.length - 1].PositionAndShape;
+      const box = barBox(osmd, this.origin, bar);
+      if (!box || seen.has(box.drawn)) continue;
+      seen.add(box.drawn);
       const e = free.shift()!;
       e.hidden = false;
       e.classList.toggle("jump", jump);
       e.dataset.ahead = String(ahead);
       e.dataset.bar = String(bar + 1);
-      e.style.left = `${ox + top.AbsolutePosition.x * unit}px`;
-      e.style.top = `${oy + (top.AbsolutePosition.y - 1.5) * unit}px`;
-      e.style.width = `${top.Size.width * unit}px`;
-      e.style.height = `${(bottom.AbsolutePosition.y - top.AbsolutePosition.y + 7) * unit}px`; // the staves and a little round them
+      for (const k of ["left", "top", "width", "height"] as const) e.style[k] = `${box[k]}px`;
     }
     for (const e of free) e.hidden = true;
   }

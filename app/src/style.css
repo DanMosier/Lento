@@ -327,7 +327,10 @@ input[type="number"] { width: 5.5em; padding: 6px 8px; min-height: 36px; }
 .next-bar[data-ahead="3"] { background: rgb(255 170 0 / 0.2); }
 .next-bar[data-ahead="4"] { background: rgb(255 170 0 / 0.13); }
 .next-bar.jump { border-left: 5px solid #e07b00; } /* the music jumps here: a repeat, an ending, a D.C. */
-@media print { .next-bars { display: none; } }
+.range-brackets { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; pointer-events: none; contain: size layout style; will-change: transform; }
+.range-brackets span { position: absolute; width: 11px; border: solid #1565c0; border-width: 4px 0 4px 4px; } /* [ */
+.range-brackets span + span { border-width: 4px 4px 4px 0; transform: translateX(-100%); } /* ] */
+@media print { .next-bars, .range-brackets { display: none; } }
 .mark { position: absolute; transform: translate(-50%, -50%); font: 700 1em/1 Georgia, "Times New Roman", serif; color: #1f4fbf; white-space: nowrap; }
 .mark-text { font: italic 600 1em/1 system-ui, sans-serif; color: #8a3a00; }
 .mark-ring { position: absolute; border: 2px solid #d0342c; border-radius: 50%; }

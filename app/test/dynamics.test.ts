@@ -6,6 +6,7 @@ import { checkDynamics, overloaded, readDynamics, recordingNotes, type Dynamics 
 import { trackPitch } from "../src/practice/pitch";
 import { takeReport } from "../src/practice/ai-prompt";
 import { render, scoreXml } from "./synth";
+import { suiteXml } from "../e2e/scores";
 
 const mark = (m: string) => `<direction><direction-type><dynamics><${m}/></dynamics></direction-type></direction>`;
 const wedge = (t: string) => `<direction><direction-type><wedge type="${t}"/></direction-type></direction>`;
@@ -93,6 +94,17 @@ describe("dynamics feedback", () => {
     expect(d.checks.length).toBe(3);
     expect(d.checks.every((c) => c.ok)).toBe(true);
     expect(d.points.at(-1)!.beat).toBeGreaterThan(28);
+  });
+
+  it("names the movement, and doesn't carry a mark or a comparison over from the one before", () => {
+    const f = '<direction><direction-type><dynamics><f/></dynamics></direction-type></direction>';
+    const bars = suiteXml().replace(/<words>cresc\.<\/words>/g, "<words>dolce</words>").split("<measure ");
+    bars[1] = bars[1].replace("<note>", `${mark("p")}<note>`); // Prélude 1
+    bars[3] = bars[3].replace("<note>", `${f}<note>`); // Prélude 3
+    bars[6] = bars[6].replace("<note>", `${mark("p")}<note>`); // Menuet II 3
+    const d = play(bars.join("<measure "), (b) => (b < 8 ? -10 : 0));
+    expect(d.checks.map((c) => c.text)).toEqual([expect.stringMatching(/^The f in Prélude m\. 3 was \d+ dB louder than the p before it \(Prélude m\. 1–2\)\.$/)]);
+    expect(d.passages.map((p) => [p.text, p.fromMeasure, p.toMeasure])).toEqual([["p", 0, 1], ["f", 2, 2], ["p", 5, 6]]);
   });
 
   it("is in Claude's report, with what could be wrong with the recording", () => {

@@ -1,5 +1,7 @@
 /** Practice: open a score, choose parts, play, change tempo, transpose, marks, hide controls, Wait mode. */
 import { DUET_XML, SOLO_XML, barsPlayed, repeatXml, expectNothingBlocking, openScoreFile, openScreen, scoreReady, test, expect } from "./fixtures";
+import { suiteXml } from "./scores";
+import type { Page } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await openScreen(page, "practice");
@@ -464,4 +466,75 @@ test("highlights the next 4 bars in the order they're played, once switched on",
   await scoreReady(page);
   await page.locator("#controls summary", { hasText: "Settings" }).click();
   await expect(box).toBeChecked(); // remembered
+});
+
+/** The bars the brackets are on, "3 ]7" style, checked to be drawn at those bars' own edges. */
+async function brackets(page: Page): Promise<string> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("#sheet .range-brackets span")]
+      .map((e, i) => {
+        if (e.hidden) return "-";
+        const bar = document.querySelector(`#sheet [id^="osmd-m${+e.dataset.bar! - 1}-"]`)!.getBoundingClientRect();
+        const b = e.getBoundingClientRect();
+        const off = i ? b.right - bar.right : b.left - bar.left;
+        return `${i ? "]" : "["}${e.dataset.bar}${Math.abs(off) < 15 && b.top < bar.bottom && b.bottom > bar.top ? "" : ` is ${off} px off`}`;
+      })
+      .join(" "),
+  );
+}
+
+test("brackets mark the chosen measures and the loop on the score", async ({ page }) => {
+  await openScoreFile(page, repeatXml(120));
+  await scoreReady(page);
+  expect(await brackets(page)).toBe("- -"); // the whole piece
+  await page.check("#loop");
+  expect(await brackets(page)).toMatch(/^\[1 \]\d+$/);
+  await page.uncheck("#loop");
+  await page.selectOption("#from", { label: "2" });
+  await page.selectOption("#to", { label: "3" });
+  expect(await brackets(page)).toBe("[2 ]3");
+  await page.selectOption("#from", { label: "3" });
+  expect(await brackets(page)).toBe("[3 ]3");
+
+  // holding a note puts up the start at once, and a second one the end
+  const hold = async (bar: number) => {
+    const m = page.locator(`#sheet [id^="osmd-m${bar - 1}-"]`).first();
+    await m.scrollIntoViewIfNeeded();
+    const b = (await m.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(700);
+    await page.mouse.up();
+  };
+  await hold(1);
+  expect(await brackets(page)).toBe("[1 -");
+  await hold(2);
+  expect(await brackets(page)).toBe("[1 ]2");
+  await expect(page.locator("#loop")).toBeChecked();
+
+  // still in place after the score is drawn at another size
+  await page.locator("#controls summary", { hasText: "Settings" }).click();
+  await page.selectOption("#score-size", "120");
+  await expect.poll(() => brackets(page)).toBe("[1 ]2");
+});
+
+test("a suite in one file: measures are named with their movement, and the Movement menu picks one", async ({ page }) => {
+  await openScoreFile(page, suiteXml());
+  await scoreReady(page);
+  const movement = page.locator("#movement");
+  const chosen = () => page.evaluate(() => ["movement", "from", "to"].map((id) => (document.getElementById(id) as HTMLSelectElement).selectedOptions[0]?.text).join(" / "));
+  expect(await chosen()).toBe("Whole piece / Prélude m. 1 / Movement 4 m. 2");
+  await movement.selectOption("Menuet I");
+  expect(await chosen()).toBe("Menuet I / Menuet I m. 1 / Menuet I m. 2");
+  expect(await brackets(page)).toBe("[4 ]5");
+  await expectNothingBlocking(page, "Practice with a movement chosen");
+  await page.selectOption("#to", { label: "Menuet II m. 3" });
+  expect(await chosen()).toBe("Several / Menuet I m. 1 / Menuet II m. 3");
+  await movement.selectOption("Whole piece");
+  expect(await brackets(page)).toBe("- -");
+
+  await openScoreFile(page, SOLO_XML); // one movement: no menu, plain numbers
+  await scoreReady(page);
+  await expect(movement).toBeHidden();
+  expect(await page.locator("#from option").allTextContents()).toEqual(["1", "2"]);
 });
