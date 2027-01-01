@@ -55,12 +55,12 @@ function whatIn(text: string): string {
 
 function readTake(head: string, body: string): Take | null {
   const right = /^- Correct: \d+% \((\d+) of (\d+) /m.exec(body);
-  const bars = /checked: Measures? (\S+)(?: to (\S+))?/.exec(head);
+  const bars = /checked: Measures? (.+?)(?: to (.+))?$/.exec(head);
   if (!right || !bars) return null;
   const [good, graded] = [Number(right[1]), Number(right[2])];
   const pitch = /^- Pitch: (\d+) notes: (\d+) in tune/m.exec(body);
   const trouble: Trouble[] = [];
-  for (const m of body.matchAll(/^- Measure (\S+), beat [\d.]+, ([^:\n]+): (.+)$/gm)) if (!/score may be wrong/.test(m[3])) trouble.push({ bar: m[1], note: m[2], what: whatIn(m[3]) });
+  for (const m of body.matchAll(/^- Measure (.+?), beat [\d.]+, ([^:\n]+): (.+)$/gm)) if (!/score may be wrong/.test(m[3])) trouble.push({ bar: m[1], note: m[2], what: whatIn(m[3]) });
   return {
     from: bars[1],
     to: bars[2] ?? bars[1],
@@ -206,7 +206,16 @@ export interface Spot {
 }
 
 const RECENT = 10; // older checks of a measure don't count: it may be fixed by now
-const barNo = (name: string): number => parseInt(name, 10);
+/** A measure's movement ("Courante m. ", or nothing) and number. */
+function place(name: string): [string, number] {
+  const cut = name.lastIndexOf(" m. ") + 1;
+  return [name.slice(0, cut), parseInt(name.slice(cut && cut + 3), 10)];
+}
+/** Whether `bar` is in `from` to `to`. Between two movements the ones in the middle aren't known, so they don't count. */
+function covers(from: string, to: string, bar: string): boolean {
+  const [[fm, f], [tm, t], [m, n]] = [from, to, bar].map(place);
+  return (m === fm && n >= f && (m !== tm || n <= t)) || (m === tm && m !== fm && n <= t);
+}
 
 /** The measures that go wrong most, worst first, judged by the last checks that covered each. */
 export function troubleSpots(rows: Row[]): Spot[] {
@@ -224,12 +233,11 @@ export function troubleSpots(rows: Row[]): Spot[] {
       const at = new Map<string, Trouble[]>();
       for (const x of t.trouble) at.set(x.bar, [...(at.get(x.bar) ?? []), x]);
       // what comes after a list that was cut short isn't known
-      const to = t.cut ? barNo(t.trouble[t.trouble.length - 1]?.bar ?? t.from) : barNo(t.to);
-      return { at, from: barNo(t.from), to };
+      const to = t.cut ? (t.trouble[t.trouble.length - 1]?.bar ?? t.from) : t.to;
+      return { at, from: t.from, to };
     });
     for (const bar of bars) {
-      const n = barNo(bar);
-      const seen = newest.filter((t) => t.at.has(bar) || (n >= t.from && n <= t.to)).slice(0, RECENT);
+      const seen = newest.filter((t) => t.at.has(bar) || covers(t.from, t.to, bar)).slice(0, RECENT);
       const bad = seen.flatMap((t) => t.at.get(bar) ?? []);
       if (!bad.length) continue;
       const tally = new Map<string, Spot["notes"][number]>();

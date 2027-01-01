@@ -130,6 +130,12 @@ sequenceDiagram
   lays the score out in that order, so playback, the checks of a recording and Wait mode see one long piece. A note
   played twice is colored by the time that went worst. A passage picked from the middle of a repeat is played once.
   Practice (alpha), Play live's own sound and the Review window do the same; Review has no switch for it.
+- Blue brackets on the score mark the first and last of the chosen measures, and so what **Loop** repeats
+  (`app/src/practice/range-brackets.ts`). The whole piece has none unless it loops. Holding a note to start a loop
+  puts up the first bracket straight away; holding another adds the second.
+- When one file holds several movements that each count their bars from 1 (a whole Bach suite), measures are named with
+  their movement ("Courante m. 3"), here, in the feedback and in the practice log, and a **Movement** menu picks a whole
+  one (`app/src/core/movements.ts`). The names are the titles printed over each start; one without is "Movement 2".
 - **Highlight the next 4 bars**, under Settings in Practice (off until you tick it), shades the bars coming up in the
   order they'll be played (`app/src/practice/next-bars.ts`), the very next one darkest. Where the music jumps, at a
   repeat, an ending, a D.C. or D.S., or the start of a loop, the bar it goes to has a thick left edge.
