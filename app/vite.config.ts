@@ -80,8 +80,8 @@ export default defineConfig({
         name: "Lento",
         short_name: "Lento",
         description: "Practise with your sheet music: slowed playback, loops, a metronome, a tuner, and note-by-note intonation and timing feedback.",
-        theme_color: "#7a3e1d",
-        background_color: "#faf7f2",
+        theme_color: "#14181f",
+        background_color: "#ffffff",
         display: "standalone",
         start_url: ".",
         icons: [
@@ -91,7 +91,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,svg,png}"],
+        globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
         maximumFileSizeToCacheInBytes: 6_000_000,
         // The SoundFont synthesizer (~300 KB) is only for people who choose "My own SoundFont": it isn't installed
         // with the app, but kept for offline use once it has loaded.

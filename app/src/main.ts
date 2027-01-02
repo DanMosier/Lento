@@ -91,6 +91,7 @@ function show(name: string): void {
   current = name;
   askBeforeRefresh(practising());
   shows++;
+  document.documentElement.dataset.screen = name; // its color: see the top of style.css
   $("screen-name").textContent = NAMES[name];
   document.title = name === "home" ? "Lento" : `${NAMES[name]} · Lento`;
   window.scrollTo(0, 0);
