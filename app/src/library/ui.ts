@@ -394,6 +394,7 @@ function fillRow(r: HTMLElement, row: Row, i: number): void {
   r.setAttribute("aria-rowindex", String(i + 2));
   r.classList.toggle("work", !!row.work);
   r.classList.toggle("mvt", !!row.of);
+  r.classList.toggle("odd", i % 2 === 1);
   if (row.work) r.setAttribute("aria-expanded", String(!!row.open));
   else r.removeAttribute("aria-expanded");
   r.style.transform = `translateY(${i * ROW}px)`;

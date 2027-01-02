@@ -103,3 +103,15 @@ test("home cards say which features need your PC, and the note leads to Settings
   await page.locator(".home-where button").click();
   await expect(page.locator("#set-pc-head")).toBeVisible();
 });
+
+test("every screen has its own color and the easy-to-read font, which comes with the app", async ({ page }) => {
+  const top = () => page.locator(".top").evaluate((e) => getComputedStyle(e).backgroundColor);
+  const seen = new Set([await top()]);
+  for (const screen of SCREENS) {
+    await openScreen(page, screen);
+    seen.add(await top());
+    await goHome(page);
+  }
+  expect(seen.size, "Home and each screen have different colors").toBe(SCREENS.length + 1);
+  expect(await page.evaluate(async () => (await document.fonts.load('18px "Atkinson Hyperlegible Next"')).length)).toBeGreaterThan(0);
+});

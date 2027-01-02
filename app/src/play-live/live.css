@@ -29,8 +29,9 @@ body:has(#view-play-live.focus:not([hidden])) .top { display: none; }
 .live-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .live-row label { display: inline-flex; align-items: center; gap: 6px; }
 .live-row button, .live-row select { padding-inline: 11px; }
+.live-row select { padding-right: 30px; }
 .live-link > label { flex-basis: 100%; font-weight: 600; }
-.live-link input { flex: 1 1 200px; min-width: 0; min-height: 44px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.live-link input { flex: 1 1 200px; min-width: 0; min-height: 44px; font: inherit; font-size: 1rem; color: var(--ink); background: var(--panel); border: 2px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .live-text { margin: 8px 0 0; }
 .live-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .live-check input { width: 18px; height: 18px; accent-color: var(--accent); }

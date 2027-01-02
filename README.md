@@ -125,3 +125,6 @@ failure. GitHub runs all of them on every pull request, and only publishes the a
 Lento is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
 as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
 It comes with no warranty. See [LICENSE](LICENSE).
+
+The app's typeface is Atkinson Hyperlegible Next by the Braille Institute, under the SIL Open Font License
+([app/src/fonts/OFL.txt](app/src/fonts/OFL.txt)).
